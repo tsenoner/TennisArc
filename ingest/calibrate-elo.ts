@@ -5,27 +5,13 @@
 // Byte-exact reproduction is impossible (TA's seed/penalty/code are unpublished — see the Elo plan);
 // this finds the closest documented-methodology approximation. Transcribe the winning seeds into
 // ingest/elo-config.ts. Network + sandbox-off:  npx tsx ingest/calibrate-elo.ts
-import { mkdirSync, readFileSync, writeFileSync, existsSync } from "node:fs";
-import { resolve } from "node:path";
 import type { Tour } from "../src/model";
-import { runMain } from "./main-guard";
-import { fetchMatchesCsv, fetchQualChallCsv, keepWtaQualItf } from "./durations";
-import {
-  parseEloMatchesCsv,
-  computeRatingsAsOfSorted,
-  dedupeEloRows,
-  keepForEloRow,
-  sortEloRows,
-  type EloMatchRow,
-} from "./historical-elo";
+import { computeRatingsAsOfSorted } from "./historical-elo";
 import { seedConfig } from "./elo-config";
 import { fullKey } from "../src/names";
 import { fetchElo } from "./elo";
-import { median } from "./elo-reverse/lib";
+import { loadCachedRows, median } from "./elo-reverse/lib";
 
-const CACHE = resolve(process.cwd(), "ingest/.cache/elo");
-mkdirSync(CACHE, { recursive: true });
-const START_YEAR = Number(process.env.ELO_START_YEAR) || 1968;
 // Full 1968+ history (the deeper the burn-in, the lower the seed needed). The injury/absence dock is ON
 // during calibration (seedConfig carries it), so the seed is no longer pulled down to mask docked
 // absentees. We choose by the HEADLINE overall meanAbs but also REPORT the single largest |deviation|
@@ -36,38 +22,6 @@ const TOP_N = 50;
 // "As of today" cutoff (a real date) — gates rows to <= today.
 const TODAY = Number(new Date().toISOString().slice(0, 10).replace(/-/g, ""));
 
-async function cachedCsv(name: string, fetcher: () => Promise<string | null>): Promise<string | null> {
-  const p = resolve(CACHE, name);
-  if (existsSync(p)) return readFileSync(p, "utf8") || null;
-  const csv = await fetcher();
-  writeFileSync(p, csv ?? ""); // cache empties too, so a 404 year isn't refetched every run
-  return csv;
-}
-
-// A 404 means Sackmann hasn't published that file (current year before publication / pre-coverage) — return
-// null so cachedCsv records it empty and we don't refetch. ANY other failure (429/5xx/network) MUST propagate:
-// caching a transient failure as an empty CSV would silently truncate that year on every later run, corrupting
-// both the seed fit and the opt-in regression fixture. (Mirrors backfill-elo.ts's abort-on-non-404.)
-const skip404 = (e: unknown): null => {
-  if (e instanceof Error && /HTTP 404/.test(e.message)) return null;
-  throw e;
-};
-
-/** Load + parse + sort ONCE per tour so the grid search only re-runs the (cheap) engine replay.
- *  Exported so the regression fixture reuses the same cached load. */
-export async function loadSorted(tour: Tour, maxYear: number): Promise<EloMatchRow[]> {
-  const rows: EloMatchRow[] = [];
-  const itf = tour === "WTA" ? keepWtaQualItf : undefined;
-  for (let y = START_YEAR; y <= maxYear; y++) {
-    const main = await cachedCsv(`${tour}_${y}.csv`, () => fetchMatchesCsv(tour, y).catch(skip404));
-    if (main) rows.push(...parseEloMatchesCsv(main));
-    const qc = await cachedCsv(`${tour}_qc_${y}.csv`, () => fetchQualChallCsv(tour, y).catch(skip404));
-    if (qc) rows.push(...parseEloMatchesCsv(qc, itf));
-  }
-  return sortEloRows(dedupeEloRows(rows.filter(keepForEloRow)));
-}
-
-// `median` (even length = average of the two middle elements) is shared from elo-reverse/lib.
 const meanAbs = (a: number[]): number => (a.length ? a.reduce((p, c) => p + Math.abs(c), 0) / a.length : NaN);
 /** The single largest |deviation| in a residual set, with the player it belongs to (the user's metric). */
 const maxAbsDev = (recs: { name: string; err: number }[]): { name: string; err: number } =>
@@ -75,7 +29,7 @@ const maxAbsDev = (recs: { name: string; err: number }[]): { name: string; err: 
 
 async function calibrate(tour: Tour): Promise<void> {
   const maxYear = new Date().getUTCFullYear();
-  const sorted = await loadSorted(tour, maxYear);
+  const sorted = await loadCachedRows(tour, maxYear);
   const ta = await fetchElo(tour);
   const taTop = [...ta.values()]
     .filter((e) => e.elo.overall != null)
@@ -117,8 +71,4 @@ async function calibrate(tour: Tour): Promise<void> {
   for (const r of recs.slice(0, 12)) console.log(`   ${(r.err >= 0 ? "+" : "") + r.err.toFixed(0)}\t${r.name.padEnd(22).slice(0, 22)} TA ${r.ta.toFixed(0)} -> ours ${r.ours.toFixed(0)}`);
 }
 
-// Only run the (slow, network) grid search when invoked directly — importing this module (e.g. from the
-// regression fixture) must NOT kick off a calibration.
-runMain(import.meta.url, async () => {
-  for (const tour of ["ATP", "WTA"] as const) await calibrate(tour);
-});
+for (const tour of ["ATP", "WTA"] as const) await calibrate(tour);

@@ -1,5 +1,6 @@
 import type { Player, PlayerElo } from "../src/model";
 import { fullKey, sigKey } from "../src/names";
+import { isRetirementRow, sortEloRows, type EloMatchRow } from "./elo-rows";
 
 // Surface-aware Elo computed from Jeff Sackmann's FULL match history (every event per tour, not just
 // slams). Ratings are frozen at each slam's start date, then joined into the snapshot players' `elo`
@@ -89,8 +90,7 @@ export function kFactor(priorMatches: number): number {
   return 250 / (priorMatches + 5) ** 0.4;
 }
 
-/** YYYYMMDD -> integer UTC day number, for layoff gap arithmetic. Exported (re-exported as `dayNum` from
- *  ingest/elo-reverse/lib.ts) so the reverse-engineering tooling shares one definition. */
+/** YYYYMMDD -> integer UTC day number, for layoff gap arithmetic. */
 export const dayNumber = (yyyymmdd: number): number =>
   Math.round(Date.UTC(Math.floor(yyyymmdd / 10000), (Math.floor(yyyymmdd / 100) % 100) - 1, yyyymmdd % 100) / 86_400_000);
 
@@ -142,119 +142,6 @@ export function resolveSurfaceElo(
 ): number | null {
   if (surfaceCount === 0) return null;
   return 0.5 * overall + 0.5 * surfaceRating;
-}
-
-export type EloSurface = "Hard" | "Clay" | "Grass";
-
-export interface EloMatchRow {
-  tourneyName: string;
-  tourneyDate: number; // YYYYMMDD as a number, e.g. 20160523
-  surface: EloSurface | null;
-  winnerId: string;
-  loserId: string;
-  winnerName: string;
-  loserName: string;
-  round: string;
-  level: string; // tourney_level (G grand slam, D Davis/team, F finals, M/A/etc.)
-  score?: string; // raw score; used for walkover/retirement scope (omit-safe: treated as "games played")
-}
-
-const SURFACES: Record<string, EloSurface> = { Hard: "Hard", Clay: "Clay", Grass: "Grass" };
-
-// TA's verified full-board inclusion scope, reverse-engineered from TA's own boards (docs/yelo-reproduction.md,
-// docs/elo-investigation-findings.md). The scope rule itself lives in the shared `keepForEloScope` primitive
-// below; ingest/elo-reverse/lib.ts `keepForElo` calls the SAME primitive, so the engine and the reverse-
-// engineering tooling genuinely share one definition (they differ only in how each row shape derives "games
-// played?": a row's UNDEFINED score is treated as played, while a Match always carries a string score).
-
-/** TA began counting RETIREMENTS in the full board at a one-time spring-2025 recompute (retroactive): a board
- *  frozen on/after this date counts RET for the WHOLE history; an earlier board excludes it. Walkovers are never
- *  counted. So RET inclusion is decided by the SNAPSHOT (cutoff) date, not the match date. */
-export const RET_ELO_ERA_START = 20250418;
-const isRetirementRow = (r: EloMatchRow): boolean => !!r.score && /\d/.test(r.score) && /\b(RET|DEF|ABD)\b/i.test(r.score);
-
-/** TA's verified inclusion scope, as ONE primitive shared by the reverse-engineering tooling (lib.ts
- *  `keepForElo`) and this engine (`keepForEloRow`): drop a pure WALKOVER (no games played) and sub-$50K ITF
- *  (numeric tourney_level < 50). `hasGames` is "were any games played?" — the only walkover discriminator;
- *  callers decide how to derive it from their row shape (a missing score is play-vs-walkover caller policy). */
-export function keepForEloScope(level: string, hasGames: boolean): boolean {
-  if (!hasGames) return false; // walkover / no games played (W/O, Walkover, empty)
-  const n = /^(\d+)/.exec(level)?.[1];
-  if (n && Number(n) < 50) return false; // sub-$50K ITF
-  return true;
-}
-
-/** Keep a row in the rating replay: drop pure WALKOVERS (no games played — "W/O"/"Walkover"/empty score) and
- *  sub-$50K ITF (numeric tourney_level < 50). Everything contested at tour / Challenger / ITF-$50K+ stays.
- *  A row with no score (hand-built/test) is treated as played. Retirements are kept HERE (era-gated at replay). */
-export function keepForEloRow(r: EloMatchRow): boolean {
-  // An UNDEFINED score is treated as PLAYED (kept) — hand-built/test rows omit it; a present-but-gameless
-  // score is a walkover. (lib.ts always has a string score, so it has no undefined case.)
-  return keepForEloScope(r.level, r.score === undefined || /\d/.test(r.score));
-}
-
-/** Drop exact-duplicate feed rows (Sackmann's WTA qualifying/Challenger feed re-lists every WTA-125 match
- *  twice). Keyed on date|round|winner|loser|score — a pair never legitimately collides on that key. */
-export function dedupeEloRows(rows: EloMatchRow[]): EloMatchRow[] {
-  const seen = new Set<string>();
-  return rows.filter((m) => {
-    const k = `${m.tourneyDate}|${m.round}|${m.winnerId}|${m.loserId}|${m.score ?? ""}`;
-    if (seen.has(k)) return false;
-    seen.add(k);
-    return true;
-  });
-}
-
-/**
- * Parse a Sackmann yearly matches CSV into Elo rows. Header-index lookup; the bare-`,` split is safe
- * for Sackmann's quote-free schema. Rows with an empty winner/loser id or a non-numeric tourney_date
- * are skipped (can't be played into the engine). Unknown/empty surface maps to null (overall-only).
- */
-export function parseEloMatchesCsv(
-  csv: string,
-  keepLevel: (level: string) => boolean = () => true,
-): EloMatchRow[] {
-  const lines = csv.split(/\r?\n/);
-  const header = lines[0]?.split(",") ?? [];
-  const col = (n: string): number => header.indexOf(n);
-  const iName = col("tourney_name");
-  const iSurf = col("surface");
-  const iDate = col("tourney_date");
-  const iWid = col("winner_id");
-  const iLid = col("loser_id");
-  const iWname = col("winner_name");
-  const iLname = col("loser_name");
-  const iRound = col("round");
-  const iLevel = col("tourney_level");
-  const iScore = col("score");
-  if ([iName, iDate, iWid, iLid, iWname, iLname, iRound, iLevel].includes(-1)) return [];
-
-  const out: EloMatchRow[] = [];
-  for (let i = 1; i < lines.length; i++) {
-    const line = lines[i];
-    if (!line) continue;
-    const cols = line.split(",");
-    const winnerId = cols[iWid] ?? "";
-    const loserId = cols[iLid] ?? "";
-    if (!winnerId || !loserId) continue;
-    const date = Number(cols[iDate]);
-    if (!Number.isFinite(date) || !cols[iDate]) continue;
-    const level = cols[iLevel] ?? "";
-    if (!keepLevel(level)) continue;
-    out.push({
-      tourneyName: cols[iName] ?? "",
-      tourneyDate: date,
-      surface: SURFACES[cols[iSurf] ?? ""] ?? null,
-      winnerId,
-      loserId,
-      winnerName: cols[iWname] ?? "",
-      loserName: cols[iLname] ?? "",
-      round: cols[iRound] ?? "",
-      level,
-      score: iScore === -1 ? undefined : cols[iScore] ?? "",
-    });
-  }
-  return out;
 }
 
 interface RatingState {
@@ -440,32 +327,6 @@ export interface ComputedElo extends PlayerElo {
 export interface ComputedRatings {
   byId: Map<string, ComputedElo>;
   byName: Map<string, ComputedElo>; // keyed by fullKey(name); ambiguous fullKeys are dropped
-}
-
-/** Chronological rank of a round WITHIN a tournament. Sackmann lists a tournament's matches FINAL-FIRST
- *  (the final has the highest match_num, R128 the lowest), so naive input order processes the final
- *  before its early rounds — letting a champion "beat" opponents still sitting at the entrant seed and
- *  collapsing every unbeaten run to one value. We must replay in PLAY order: qualifying → round-robin →
- *  R128 → … → F. Verified against TA's own boards (reverse-engineering, docs/yelo-reproduction.md): play
- *  order tightened the board-replay residual measurably. Unknown rounds sort at R16 (mid-draw). */
-// Exported (re-exported from ingest/elo-reverse/lib.ts) so the reverse-engineering tooling shares one rank table.
-export const ROUND_RANK: Record<string, number> = {
-  Q1: 1, Q2: 2, Q3: 3, Q4: 4, RR: 5, // qualifying then round-robin group stage (before the knockout)
-  R128: 10, R64: 11, R32: 12, R16: 13, QF: 14, SF: 15, BR: 16, F: 17,
-};
-export const roundRank = (round: string): number => ROUND_RANK[round] ?? 13;
-
-/**
- * Sort rows into the deterministic replay PLAY order: (tourneyDate, round-within-event, original input
- * index). Returns a NEW array (input untouched). Sackmann shares one date across a whole tournament and
- * lists its matches final-first, so we order by round (qualifying→F) before falling back to input index;
- * a shuffled input must still yield byte-identical output.
- */
-export function sortEloRows(rows: EloMatchRow[]): EloMatchRow[] {
-  return rows
-    .map((row, idx) => ({ row, idx }))
-    .sort((a, b) => a.row.tourneyDate - b.row.tourneyDate || roundRank(a.row.round) - roundRank(b.row.round) || a.idx - b.idx)
-    .map(({ row }) => row);
 }
 
 /** A same-name id must hold >= this multiple of the runner-up id's match count to be trusted as the

@@ -86,7 +86,7 @@ export interface Match {
   serving?: "p1" | "p2";
   durationSec: number | null; // Σ per-set seconds (provisional while live)
   durationProvisional: boolean;
-  /** Sticky: set once a stoppage is observed (live, via the currentPeriodStartTimestamp signal) or
+  /** Sticky: set once a stoppage is observed (live, when SofaScore stops updating the event) or
    *  inferred (a finished match whose per-set time.periodN carries a suspension-inflated set). Persists
    *  across refreshes (carryForwardSuspended) so a finished-but-once-suspended match stays flagged even
    *  after SofaScore drops back to a plain code-100 "finished" with no stoppage marker. Absent = false. */

@@ -1,8 +1,8 @@
-import { describe, it, test, expect } from "vitest";
+import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import {
-  parseMatchesCsv, applyDurations, keepWtaQualItf,
+  parseMatchesCsv, applyDurations,
   recoverLocalDurationSec, MAX_SET_SEC, MAX_LOCAL_SEC, type SlamDurationRow,
 } from "./durations";
 import type { Match, Player } from "../src/model";
@@ -202,14 +202,4 @@ describe("recoverLocalDurationSec", () => {
     expect(recoverLocalDurationSec({ period1: long, period2: long, period3: long, period4: long }))
       .toBeNull(); // ...but four of them sum past 6h, so the local value is dropped
   });
-});
-
-test("keepWtaQualItf keeps >=50K ITF tiers and all non-numeric (non-ITF) levels", () => {
-  expect(keepWtaQualItf("50")).toBe(true);
-  expect(keepWtaQualItf("60")).toBe(true);    // $60K is >= $50K (was previously omitted)
-  expect(keepWtaQualItf("100")).toBe(true);
-  expect(keepWtaQualItf("25")).toBe(false);   // sub-$50K ITF -> excluded
-  expect(keepWtaQualItf("15")).toBe(false);
-  expect(keepWtaQualItf("W")).toBe(true);      // non-ITF WTA level -> kept
-  expect(keepWtaQualItf("G")).toBe(true);
 });

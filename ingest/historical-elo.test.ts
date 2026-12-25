@@ -6,19 +6,17 @@ import {
   winProbability,
   kFactor,
   resolveSurfaceElo,
-  parseEloMatchesCsv,
   EloEngine,
   computeRatingsAsOf,
   computeRatingsAsOfSorted,
-  sortEloRows,
   applyHistoricalElo,
   activeLayoffDays,
   layoffPenalty,
   DEFAULT_ELO_CONFIG,
   type EloConfig,
-  type EloMatchRow,
   type LayoffDock,
 } from "./historical-elo";
+import { parseEloMatchesCsv, sortEloRows, type EloMatchRow } from "./elo-rows";
 
 const csv = readFileSync(resolve(__dirname, "fixtures/elo-matches-sample.csv"), "utf8");
 const rows = parseEloMatchesCsv(csv);
@@ -123,33 +121,6 @@ describe("resolveSurfaceElo", () => {
   });
 });
 
-describe("parseEloMatchesCsv", () => {
-  it("parses every playable row incl. W/O, RET, RR and team (level D) events", () => {
-    expect(rows).toHaveLength(10);
-    expect(rows.some((r) => r.round === "RR")).toBe(true);
-    expect(rows.some((r) => r.level === "D")).toBe(true); // Davis Cup team event included
-    expect(rows.find((r) => r.winnerId === "100" && r.loserId === "300")!.surface).toBe("Clay");
-  });
-
-  it("maps empty surface to null and keeps known surfaces", () => {
-    const empty = rows.find((r) => r.winnerId === "600" && r.loserId === "601")!;
-    expect(empty.surface).toBeNull();
-    expect(rows.find((r) => r.surface === "Grass")).toBeDefined();
-  });
-
-  it("skips rows with an empty id or a non-numeric tourney_date", () => {
-    const header = csv.split(/\r?\n/)[0];
-    const bad = [
-      header,
-      // empty winner_id
-      "x,Test,Hard,32,A,20200101,1,,,,W One,R,180,USA,25,2,,,L One,R,180,USA,25,6-0 6-0,3,F,60,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,100,2,90",
-      // non-numeric tourney_date
-      "x,Test,Hard,32,A,notadate,1,5,,,W Two,R,180,USA,25,6,,,L Two,R,180,USA,25,6-0 6-0,3,F,60,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,100,2,90",
-    ].join("\n");
-    expect(parseEloMatchesCsv(bad)).toHaveLength(0);
-  });
-});
-
 describe("computeRatingsAsOf — freeze cutoff", () => {
   it("strict < excludes same-date rows (an in-tournament match never feeds its own freeze)", () => {
     // The fixture's hard match is dated 20160201. With cutoff exactly 20160201 it must be excluded,
@@ -175,7 +146,7 @@ describe("computeRatingsAsOf — freeze cutoff", () => {
   });
 });
 
-describe("sortEloRows / computeRatingsAsOfSorted", () => {
+describe("computeRatingsAsOfSorted", () => {
   it("pre-sorting once and replaying matches computeRatingsAsOf for multiple cutoffs", () => {
     const sorted = sortEloRows(rows);
     for (const cutoff of [20160500, 99999999]) {
@@ -186,16 +157,6 @@ describe("sortEloRows / computeRatingsAsOfSorted", () => {
     }
   });
 
-  it("sortEloRows returns a new array sorted by (tourneyDate, original index) without mutating input", () => {
-    const shuffled = [...rows].reverse();
-    const snapshot = [...shuffled];
-    const out = sortEloRows(shuffled);
-    expect(out).not.toBe(shuffled);
-    expect(shuffled).toEqual(snapshot); // input untouched
-    for (let i = 1; i < out.length; i++) {
-      expect(out[i].tourneyDate).toBeGreaterThanOrEqual(out[i - 1].tourneyDate);
-    }
-  });
 });
 
 describe("computeRatingsAsOf — name join", () => {
@@ -269,29 +230,6 @@ describe("applyHistoricalElo", () => {
     applyHistoricalElo(players, all.byName);
     expect(Object.keys(players.p.elo!).sort()).toEqual(["clay", "grass", "hard", "overall"]);
   });
-});
-
-test("parseEloMatchesCsv drops rows whose level the predicate rejects", () => {
-  const csv = [
-    "tourney_name,surface,tourney_date,winner_id,loser_id,winner_name,loser_name,round,tourney_level",
-    "A,Hard,20240101,1,2,W A,L B,R32,C",   // level C -> kept by predicate below
-    "B,Hard,20240101,3,4,W C,L D,R32,15",  // level 15 -> rejected
-  ].join("\n");
-  const all = parseEloMatchesCsv(csv);
-  expect(all).toHaveLength(2); // default keeps everything
-  const filtered = parseEloMatchesCsv(csv, (lvl) => lvl !== "15");
-  expect(filtered).toHaveLength(1);
-  expect(filtered[0].level).toBe("C");
-});
-
-test("parseEloMatchesCsv carries round and level for seeding", () => {
-  const csv = [
-    "tourney_name,surface,tourney_date,winner_id,loser_id,winner_name,loser_name,round,tourney_level",
-    "Some Challenger,Hard,20240101,1,2,A B,C D,Q1,C",
-  ].join("\n");
-  const rows = parseEloMatchesCsv(csv);
-  expect(rows[0].round).toBe("Q1");
-  expect(rows[0].level).toBe("C");
 });
 
 const seedRow = (o: Partial<EloMatchRow> = {}) => ({

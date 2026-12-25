@@ -6,11 +6,10 @@
 //   npx tsx ingest/elo-burnin.ts
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { loadSorted } from "./calibrate-elo";
 import { computeRatingsAsOfSorted } from "./historical-elo";
-import { ATP_ELO_CONFIG, WTA_ELO_CONFIG } from "./elo-config";
+import { ELO_CONFIG } from "./elo-config";
 import { fullKey } from "../src/names";
-import { median } from "./elo-reverse/lib"; // even length = average of the two middle elements
+import { loadCachedRows, median } from "./elo-reverse/lib";
 
 interface Board { date: number; players: { name: string; overall: number }[] }
 const fixture: Record<string, Board[]> = JSON.parse(
@@ -20,8 +19,8 @@ const fixture: Record<string, Board[]> = JSON.parse(
   for (const tour of ["ATP", "WTA"] as const) {
     const boards = fixture[tour] ?? [];
     if (!boards.length) { console.log(`\n${tour}: no fixture boards`); continue; }
-    const sorted = await loadSorted(tour, 2026);
-    const config = tour === "ATP" ? ATP_ELO_CONFIG : WTA_ELO_CONFIG;
+    const sorted = await loadCachedRows(tour, 2026);
+    const config = ELO_CONFIG[tour];
     const perYear = new Map<number, number[]>();
     for (const b of boards) {
       const { byName } = computeRatingsAsOfSorted(sorted, b.date, config);

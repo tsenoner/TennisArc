@@ -1,18 +1,11 @@
 import type { Player, PlayerElo, Tour } from "../src/model";
+import { fullKey } from "../src/names";
+import { fetchText } from "./sources";
 
 const ELO_URL: Record<Tour, string> = {
   ATP: "https://tennisabstract.com/reports/atp_elo_ratings.html",
   WTA: "https://tennisabstract.com/reports/wta_elo_ratings.html",
 };
-
-/** Lowercase, strip accents and any non-letter, for matching names across data sources. */
-export function normalizeName(name: string): string {
-  return name
-    .normalize("NFD")
-    .replace(/\p{Diacritic}/gu, "")
-    .toLowerCase()
-    .replace(/[^a-z]/g, "");
-}
 
 export interface EloEntry {
   name: string;
@@ -34,7 +27,7 @@ export function parseEloTable(html: string): Map<string, EloEntry> {
     if (cells.length < 11) continue; // header / malformed rows have no <td>s
     const name = stripTags(cells[1]);
     if (!name) continue;
-    out.set(normalizeName(name), {
+    out.set(fullKey(name), {
       name,
       elo: {
         overall: numOrNull(cells[3]),
@@ -58,7 +51,7 @@ export function applyElo(
   let matched = 0;
   const unmatched: string[] = [];
   for (const p of Object.values(players)) {
-    const entry = elo.get(normalizeName(p.name));
+    const entry = elo.get(fullKey(p.name));
     if (entry) {
       p.elo = entry.elo;
       matched++;
@@ -72,7 +65,5 @@ export function applyElo(
 
 /** Fetch + parse the current Tennis Abstract Elo table for a tour (plain HTTPS, no Cloudflare). */
 export async function fetchElo(tour: Tour): Promise<Map<string, EloEntry>> {
-  const res = await fetch(ELO_URL[tour], { headers: { "User-Agent": "Mozilla/5.0 TennisArc/1.0" } });
-  if (!res.ok) throw new Error(`elo HTTP ${res.status} for ${tour}`);
-  return parseEloTable(await res.text());
+  return parseEloTable(await fetchText(ELO_URL[tour], "elo", tour));
 }

@@ -1,30 +1,11 @@
-import type { Match, Player, Tour } from "../src/model";
+import type { Match, Player } from "../src/model";
 import { TOURNEY, fullKey, pairKey, sigKey } from "../src/names";
-import { matchesUrl, qualChallUrl } from "./sources";
 
 // Historical durations come from Jeff Sackmann's schema (`minutes` = official on-court time,
 // Isner–Mahut = 665): SofaScore's time.periodN is absent pre-mid-2014, has whole-event holes, and
 // counts rain/curfew suspensions as play time. Sackmann's ATP repo is 404 (#41), so ATP now reads
 // the TML mirror (same columns + an extra `indoor` col, tolerated by the header-based parse); WTA
 // stays on Sackmann. Both source URLs are resolved per-tour in sources.ts.
-
-/** Fetch the qual/challenger file; returns null on 404 (some early years are absent) rather than throw. */
-export async function fetchQualChallCsv(tour: Tour, year: number): Promise<string | null> {
-  const res = await fetch(qualChallUrl(tour, year), { headers: { "User-Agent": "Mozilla/5.0 TennisArc/1.0" } });
-  if (res.status === 404) return null;
-  if (!res.ok) throw new Error(`qual_chall CSV HTTP ${res.status} for ${tour} ${year}`);
-  return res.text();
-}
-
-/** WTA ITF prize tiers we count (TA's rule is ">= $50K"): 50, 60, 75, 80, 100, 125. Including the $60K
- *  tier slightly improves our match to TA's board once the injury dock is tour-scaled. ATP qual_chall
- *  needs no prize filter (all challengers count). ($60K was previously omitted, dropping ~6.7k rows.) */
-export const WTA_ITF_MIN_TIERS = new Set(["50", "60", "75", "80", "100", "125"]);
-
-/** Keep a WTA qual_itf row only if its tourney_level is a >= $50K ITF tier, OR a non-ITF level
- *  (letters like W/P/PM/I/G/M — i.e. not a bare dollar-tier number). Sub-$50K numeric tiers drop. */
-export const keepWtaQualItf = (level: string): boolean =>
-  WTA_ITF_MIN_TIERS.has(level) || !/^\d+$/.test(level);
 
 // Plausibility ceiling for trustworthy on-court time (Jeff Sackmann's `minutes`). The longest match in
 // tennis history is Isner–Mahut 2010 (665 min ≈ 11h05), so nothing genuine exceeds 12h; this caps the
@@ -193,11 +174,4 @@ export function applyDurations(
     }
   }
   return stats;
-}
-
-/** Fetch + parse one tour-year matches file (plain HTTPS GET; provider resolved in sources.ts). */
-export async function fetchMatchesCsv(tour: Tour, year: number): Promise<string> {
-  const res = await fetch(matchesUrl(tour, year), { headers: { "User-Agent": "Mozilla/5.0 TennisArc/1.0" } });
-  if (!res.ok) throw new Error(`matches CSV HTTP ${res.status} for ${tour} ${year}`);
-  return res.text();
 }

@@ -1,6 +1,7 @@
 import type { Tour } from "../src/model";
-import { applyDurations, fetchMatchesCsv, parseMatchesCsv } from "./durations";
+import { applyDurations, parseMatchesCsv } from "./durations";
 import { DATA_DIR, listSnapshots, readSnapshot, writeSnapshot, yearArgs } from "./snapshots";
+import { fetchMatchesCsv } from "./sources";
 
 // Re-source every on-disk snapshot's match durations from the Sackmann-schema CSVs (see durations.ts
 // for why SofaScore's values can't be trusted historically). Offline w.r.t. SofaScore — the only

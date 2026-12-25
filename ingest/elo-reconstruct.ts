@@ -6,22 +6,22 @@
 //   npx tsx ingest/elo-reconstruct.ts ATP "Novak Djokovic"
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { loadSorted } from "./calibrate-elo";
 import { EloEngine, activeLayoffDays, openGapDock } from "./historical-elo";
-import { ATP_ELO_CONFIG, WTA_ELO_CONFIG, TA_LAYOFF_DOCK } from "./elo-config";
+import { ELO_CONFIG, TA_LAYOFF_DOCK } from "./elo-config";
 import { fullKey } from "../src/names";
+import { loadCachedRows } from "./elo-reverse/lib";
 import type { Tour } from "../src/model";
 
 const tour = (process.argv[2] as Tour) || "ATP";
 const name = process.argv[3] || "Novak Djokovic";
-const config = tour === "ATP" ? ATP_ELO_CONFIG : WTA_ELO_CONFIG;
+const config = ELO_CONFIG[tour];
 const key = fullKey(name);
 
 interface Board { date: number; players: { name: string; overall: number }[] }
 const fixture: Record<string, Board[]> = JSON.parse(readFileSync(resolve(process.cwd(), "ingest/fixtures/ta-elo-historical.json"), "utf8"));
 
 (async () => {
-  const sorted = await loadSorted(tour, 2026);
+  const sorted = await loadCachedRows(tour, 2026);
   const cnt = new Map<string, number>();
   for (const r of sorted) for (const [id, n] of [[r.winnerId, r.winnerName], [r.loserId, r.loserName]] as const) if (fullKey(n) === key) cnt.set(id, (cnt.get(id) ?? 0) + 1);
   const id = [...cnt.entries()].sort((a, b) => b[1] - a[1])[0]?.[0];

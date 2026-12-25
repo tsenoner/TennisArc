@@ -50,10 +50,7 @@ export function isMain(moduleUrl: string, entry: string | undefined = process.ar
  *
  * Sets `process.exitCode` rather than calling `process.exit()`: the latter tears the process down
  * before a queued stderr write has flushed. On macOS, writes to a pipe are asynchronous (writes to
- * a file or TTY are not), so `pnpm elo:scatter | tee` or any wrapper that pipes output can lose the
- * very error that explains the run. Only `reindex` runs in the publish pipeline and it already set
- * `exitCode`, so this changed nothing there; the four network scripts it did change are dev tools,
- * where lingering briefly on an error path costs nothing.
+ * a file or TTY are not), so any wrapper that pipes output can lose the very error that explains the run.
  */
 export function runMain(moduleUrl: string, main: () => void | Promise<void>, label?: string): void {
   if (!isMain(moduleUrl)) return;

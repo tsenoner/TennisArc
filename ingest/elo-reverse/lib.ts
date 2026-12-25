@@ -4,10 +4,12 @@
 // and provides name<->id joins so a board player can be tied to their Sackmann matches.
 //
 // Re-exports winProbability / kFactor from the production engine so every analysis uses one source.
-import { readFileSync, readdirSync, existsSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fullKey } from "../../src/names";
-import { winProbability, kFactor, dayNumber, roundRank, keepForEloScope, RET_ELO_ERA_START } from "../historical-elo";
+import type { Tour } from "../../src/model";
+import { winProbability, kFactor, dayNumber } from "../historical-elo";
+import { fetchSeason, keepForEloScope, loadEloRows, RET_ELO_ERA_START, roundRank, type EloMatchRow, type SeasonReader } from "../elo-rows";
 import type { Board, BoardPlayer } from "./parse-boards";
 
 export { winProbability, kFactor, fullKey, roundRank };
@@ -27,6 +29,21 @@ export const kFactorP = (n: number, c: { kNum: number; kOff: number; kShape: num
 export const BOARD_REPLAY = { seed: 1200, maxGap: 45 } as const;
 
 const CACHE = resolve(process.cwd(), "ingest/.cache/elo");
+
+/** Season files, read from disk when we have them. An unpublished season (404) is cached as an empty file so
+ *  it isn't refetched every run; any other failure propagates out of fetchSeason and caches nothing. */
+const cachedSeason: SeasonReader = async (tour, year, feed) => {
+  const path = resolve(CACHE, `${tour}_${feed === "qual" ? "qc_" : ""}${year}.csv`);
+  if (existsSync(path)) return readFileSync(path, "utf8") || null;
+  const csv = await fetchSeason(tour, year, feed);
+  mkdirSync(CACHE, { recursive: true });
+  writeFileSync(path, csv ?? "");
+  return csv;
+};
+
+/** The production engine's match corpus, from the season-file cache. */
+export const loadCachedRows = (tour: Tour, maxYear: number): Promise<EloMatchRow[]> =>
+  loadEloRows(tour, maxYear, cachedSeason);
 
 export interface Match {
   tourneyId: string;
@@ -69,7 +86,7 @@ export function keepForElo(m: Match): boolean {
  *  (e.g. ATP 20241104 494/507 RET-off vs 201 on; ATP 20260223 265/265 RET-on vs 188 off). So RET inclusion is
  *  decided per board by CAPTURE date, NOT match date (the recompute was retroactive). Exact cutover unknown —
  *  no Wayback capture exists between 2025-03-17 and 2025-05-26 — so we gate at a midpoint in that window. */
-export { RET_ELO_ERA_START as RET_ERA_START } from "../historical-elo";
+export { RET_ELO_ERA_START as RET_ERA_START };
 export const isRetirement = (m: Match): boolean => /\d/.test(m.score) && /\b(RET|DEF|ABD)\b/i.test(m.score);
 
 /** Per-match RET-era inclusion gate shared by replay.ts and yelo-fit.ts: a board/window as-of `date` counts a

@@ -1,18 +1,8 @@
 import { describe, it, expect } from "vitest";
-import { normalizeName } from "./elo";
-
-describe("normalizeName", () => {
-  it("strips diacritics, case, spaces and punctuation", () => {
-    expect(normalizeName("Jannik Sinner")).toBe("janniksinner");
-    expect(normalizeName("Juan Manuel Cerúndolo")).toBe("juanmanuelcerundolo");
-    expect(normalizeName("Félix Auger-Aliassime")).toBe("felixaugeraliassime");
-    expect(normalizeName("Jakub Menšík")).toBe("jakubmensik");
-  });
-});
-
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { parseEloTable } from "./elo";
+import { applyElo, parseEloTable } from "./elo";
+import type { Player } from "../src/model";
 
 describe("parseEloTable", () => {
   const html = readFileSync(resolve(__dirname, "fixtures/elo-sample.html"), "utf8");
@@ -31,9 +21,6 @@ describe("parseEloTable", () => {
     expect(f?.elo).toEqual({ overall: 1854.0, hard: 1800.0, clay: null, grass: null });
   });
 });
-
-import { applyElo } from "./elo";
-import type { Player } from "../src/model";
 
 function player(name: string): Player {
   return { id: name, name, country: "", seed: null, entry: null, ranking: null, sofaSlug: null, elo: null, birthdate: null };

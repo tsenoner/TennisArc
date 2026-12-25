@@ -1,6 +1,6 @@
 import type { Player, Tour } from "../src/model";
-import { normalizeName } from "./elo";
-import { PROVIDER, type Provider, playersUrl } from "./sources";
+import { fullKey } from "../src/names";
+import { fetchText, PROVIDER, type Provider, playersUrl } from "./sources";
 
 const dobToIso = (dob: string): string | null =>
   /^\d{8}$/.test(dob) ? `${dob.slice(0, 4)}-${dob.slice(4, 6)}-${dob.slice(6, 8)}` : null;
@@ -19,7 +19,7 @@ function parseSackmannPlayers(csv: string): Map<string, string> {
     if (cols.length < 5) continue;
     const iso = dobToIso(cols[4]?.trim() ?? "");
     if (!iso) continue;
-    const key = normalizeName(`${cols[1]} ${cols[2]}`);
+    const key = fullKey(`${cols[1]} ${cols[2]}`);
     if (key && !out.has(key)) out.set(key, iso); // keep first (CSV is roughly chronological)
   }
   return out;
@@ -39,7 +39,7 @@ function parseTmlPlayers(csv: string): Map<string, string> {
     const cols = lines[i].split(",");
     const iso = dobToIso(unquote(cols[iDob] ?? ""));
     if (!iso) continue;
-    const key = normalizeName(unquote(cols[iName] ?? ""));
+    const key = fullKey(unquote(cols[iName] ?? ""));
     if (key && !out.has(key)) out.set(key, iso); // keep first (CSV is roughly chronological)
   }
   return out;
@@ -54,7 +54,7 @@ export function parsePlayersCsv(csv: string, schema: Provider = "sackmann"): Map
 export function applyBirthdates(players: Record<string, Player>, dob: Map<string, string>): { matched: number; unmatched: number } {
   let matched = 0, unmatched = 0;
   for (const p of Object.values(players)) {
-    const iso = dob.get(normalizeName(p.name));
+    const iso = dob.get(fullKey(p.name));
     if (iso) { p.birthdate = iso; matched++; } else { unmatched++; }
   }
   return { matched, unmatched };
@@ -62,7 +62,5 @@ export function applyBirthdates(players: Record<string, Player>, dob: Map<string
 
 /** Fetch + parse the player file for a tour (plain HTTPS GET; provider/schema resolved in sources.ts). */
 export async function fetchPlayers(tour: Tour): Promise<Map<string, string>> {
-  const res = await fetch(playersUrl(tour), { headers: { "User-Agent": "Mozilla/5.0 TennisArc/1.0" } });
-  if (!res.ok) throw new Error(`players HTTP ${res.status} for ${tour}`);
-  return parsePlayersCsv(await res.text(), PROVIDER[tour]);
+  return parsePlayersCsv(await fetchText(playersUrl(tour), "players", tour), PROVIDER[tour]);
 }

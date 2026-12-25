@@ -1,10 +1,9 @@
 import { describe, test, expect } from "vitest";
 import type { Tour } from "../src/model";
 import { computeRatingsAsOfSorted } from "./historical-elo";
-import { loadSorted } from "./calibrate-elo";
-import { ATP_ELO_CONFIG, WTA_ELO_CONFIG } from "./elo-config";
+import { ELO_CONFIG } from "./elo-config";
 import { fullKey } from "../src/names";
-import { median } from "./elo-reverse/lib"; // even length = average of the two middle elements
+import { loadCachedRows, median } from "./elo-reverse/lib";
 import ref from "./fixtures/ta-elo-reference.json";
 
 // Regression guard: re-deriving Elo to "today" must still reproduce the pinned live Tennis Abstract
@@ -35,8 +34,8 @@ const run = process.env.ELO_FIXTURE === "1" ? describe : describe.skip;
 run(`Elo reproduces Tennis Abstract within calibrated bands (TA as-of ${ref.asOf})`, () => {
   for (const tour of ["ATP", "WTA"] as const) {
     test(`${tour}: median |error| stays within band`, async () => {
-      const sorted = await loadSorted(tour, new Date().getUTCFullYear());
-      const config = tour === "ATP" ? ATP_ELO_CONFIG : WTA_ELO_CONFIG;
+      const sorted = await loadCachedRows(tour, new Date().getUTCFullYear());
+      const config = ELO_CONFIG[tour];
       // Freeze at the board's as-of date (real cutoff, not the all-rows sentinel).
       // (no dock; cutoff just gates rows).
       const asOf = Number(ref.asOf.replace(/-/g, ""));
