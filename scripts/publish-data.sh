@@ -68,18 +68,6 @@ if [ "$REMOTE_HAS_DATA" = 1 ] && git fetch "$REMOTE" data 2>/dev/null; then
     mkdir -p "$(dirname "$dest")"
     [ -e "$dest" ] || cp "$f" "$dest"
   done
-  #  Legacy flat layout ({tour}-{year}-{slam}.json at the branch root, pre-2026-06 reorg):
-  #  normalize into slams/{year}/ so the first publish after the reorg migrates the branch.
-  for f in "$PUB_DIR"/atp-[0-9]*-*.json "$PUB_DIR"/wta-[0-9]*-*.json; do
-    base="$(basename "$f" .json)"   # e.g. atp-2026-roland-garros
-    tour="${base%%-*}"
-    rest="${base#*-}"
-    year="${rest%%-*}"
-    slam="${rest#*-}"
-    dest="public/data/slams/$year/$tour-$slam.json"
-    mkdir -p "$(dirname "$dest")"
-    [ -e "$dest" ] || cp "$f" "$dest"
-  done
   shopt -u nullglob
 fi
 
@@ -109,9 +97,10 @@ INGEST_STATUS=0
 [ "$INGEST_STATUS" = 0 ] || echo "ingest failed (status $INGEST_STATUS) — publishing carry-forward anyway" >&2
 
 # 3. Duration pass for the current year: prefer Jeff Sackmann's official on-court minutes over
-#    SofaScore's periodN (which counts rain/curfew suspensions as play time) once his CSVs catch
-#    up, days after a slam. Historical years are already corrected in the seed. Non-fatal: if
-#    GitHub raw is unreachable, publish fresh scores anyway — durations self-heal next cycle.
+#    SofaScore's periodN (which counts rain/curfew suspensions as play time) once his CSVs (or
+#    their mirror, see ingest/sources.ts) catch up, days after a slam. Historical years are already
+#    corrected in the seed. Non-fatal: if the CSV hosts are unreachable, publish fresh scores
+#    anyway — durations self-heal next cycle.
 pnpm backfill-durations "$(date -u +%Y)" || echo "duration pass failed; publishing without it" >&2
 
 # 4. Rebuild the manifest from every per-slam snapshot now on disk (seed + active + carried).
@@ -143,16 +132,13 @@ git worktree add --orphan -b data-pub "$WORKTREE_DIR" >/dev/null
   git commit -q -m "data: refresh $(date -u +%FT%TZ)"
 )
 
-# Count per-slam snapshots in a dir, in BOTH layouts (slams/{year}/ plus legacy flat root, so the
-# migration publish compares against the pre-reorg branch correctly). Uses a nullglob array, NOT
-# `ls`: under bash 3.2 (the macOS /usr/bin/env bash) an unmatched glob makes `ls` exit 1, which
-# `pipefail` + `set -e` would turn into a whole-script abort on any single-tour / empty dir.
-# `${#files[@]}` is safe under `set -u`.
+# Count per-slam snapshots in a dir. Uses a nullglob array, NOT `ls`: under bash 3.2 (the macOS
+# /usr/bin/env bash) an unmatched glob makes `ls` exit 1, which `pipefail` + `set -e` would turn into
+# a whole-script abort on any single-tour / empty dir. `${#files[@]}` is safe under `set -u`.
 count_snaps() {
   local d="$1"; local -a files
   shopt -s nullglob
-  files=( "$d"/slams/[0-9]*/atp-*.json "$d"/slams/[0-9]*/wta-*.json \
-          "$d"/atp-[0-9]*-*.json "$d"/wta-[0-9]*-*.json )
+  files=( "$d"/slams/[0-9]*/atp-*.json "$d"/slams/[0-9]*/wta-*.json )
   shopt -u nullglob
   echo "${#files[@]}"
 }
