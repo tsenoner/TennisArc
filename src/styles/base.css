@@ -28,6 +28,12 @@ html, body { margin: 0; height: 100%; overflow: hidden; overscroll-behavior: non
   touch-action: manipulation; }
 #app { height: 100%; height: 100dvh; display: flex; flex-direction: column; }
 
+/* the frosted cards that float over the wheel */
+.match-strip, .readout.filled, .center-id { border: 1px solid var(--line);
+  background: var(--panel);  /* opaque fallback for browsers without color-mix() */
+  background: color-mix(in srgb, var(--bg) 82%, transparent);
+  -webkit-backdrop-filter: blur(3px); backdrop-filter: blur(3px); }
+
 /* bundled SVG flags: hairline ring so white-heavy flags (JPN, POL) don't melt into panels */
 .flag { display: inline-block; vertical-align: -1.5px; border-radius: 2px;
   box-shadow: 0 0 0 0.5px var(--line); }

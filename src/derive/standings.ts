@@ -1,6 +1,6 @@
 // Tournament-wide tallies folded from the match list: court time, seeds, nations, who is out.
 import type { Match, Player, Snapshot } from "../model";
-import { isInProgress, isPlaceholderPlayer, loserId, winnerId } from "../model";
+import { isInProgress, isPlaceholderPlayer, isPlayed, loserId, winnerId } from "../model";
 import { nationOf, surfaceElo } from "./player";
 
 export interface PlayerTime {
@@ -14,7 +14,7 @@ export interface PlayerTime {
 export function countsTime(m: Match): { count: boolean; provisional: boolean } {
   // A finished match's time is measured — UNLESS its duration is a locally-healed suspension estimate
   // (durationProvisional), which ranks with a `*` until Sackmann's exact minutes backfill it.
-  if (m.status === "finished" || m.status === "retired") return { count: true, provisional: m.durationProvisional };
+  if (isPlayed(m.status)) return { count: true, provisional: m.durationProvisional };
   if (isInProgress(m.status)) return { count: true, provisional: true };
   return { count: false, provisional: false }; // walkover / scheduled / notstarted
 }

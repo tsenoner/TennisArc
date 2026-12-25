@@ -4,11 +4,8 @@ export const SLAM_ORDER = ["australian-open", "roland-garros", "wimbledon", "us-
 const SLAM_ABBR: Record<string, string> = {
   "australian-open": "AO", "roland-garros": "RG", wimbledon: "W", "us-open": "US",
 };
-const SLAM_SURFACE: Record<string, string> = {
-  "australian-open": "Hard", "roland-garros": "Clay", wimbledon: "Grass", "us-open": "Hard",
-};
 
-interface SlamSlot { slam: string; abbr: string; surface: string; entry: AvailableSlam | null; }
+interface SlamSlot { slam: string; abbr: string; entry: AvailableSlam | null; }
 
 const orderIdx = (slam: string): number => {
   const i = (SLAM_ORDER as readonly string[]).indexOf(slam);
@@ -28,7 +25,6 @@ export function slamsForYear(index: SlamIndex, year: number, tour: Tour): SlamSl
   return SLAM_ORDER.map((slam) => ({
     slam,
     abbr: SLAM_ABBR[slam],
-    surface: SLAM_SURFACE[slam],
     entry: index.slams.find((s) => s.tour === tour && s.year === year && s.slam === slam) ?? null,
   }));
 }

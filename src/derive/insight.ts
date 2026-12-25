@@ -1,5 +1,5 @@
 // One match, explained: badges, ELO context and per-player path for the strip and detail tier.
-import type { MatchStatus, SetScore, Snapshot } from "../model";
+import { isPlayed, type MatchStatus, type SetScore, type Snapshot } from "../model";
 import { birthFacts, surfaceElo, winProbability, type BirthFacts } from "./player";
 import { scheduledInfo, type ScheduledInfo } from "./schedule";
 import type { PlayerTime } from "./standings";
@@ -79,7 +79,7 @@ export function matchInsight(
   }
   // A completed match that spanned a stoppage: surface the persisted flag so its duration (a per-set
   // estimate until Sackmann's minutes land) reads in context rather than as a bare number.
-  if (m.wasSuspended && (m.status === "finished" || m.status === "retired")) badges.push("Suspended");
+  if (m.wasSuspended && isPlayed(m.status)) badges.push("Suspended");
 
   return {
     roundName: s.rounds[m.roundIndex]?.name ?? "", surface,

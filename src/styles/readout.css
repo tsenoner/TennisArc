@@ -2,11 +2,7 @@
    waits at the chart's top-left corner (the finalist pill holds the centre), on phones it
    docks as a strip above the chart (media block below) */
 .readout { position: absolute; top: 10px; left: 10px; width: 158px; text-align: center; pointer-events: none; }
-.readout.filled { padding: 9px 12px; border-radius: 14px; border: 1px solid var(--line);
-  background: var(--panel);  /* opaque fallback for browsers without color-mix() */
-  background: color-mix(in srgb, var(--bg) 82%, transparent);
-  -webkit-backdrop-filter: blur(3px); backdrop-filter: blur(3px);
-  box-shadow: 0 6px 22px rgba(0, 0, 0, .38); }
+.readout.filled { padding: 9px 12px; border-radius: 14px; box-shadow: 0 6px 22px rgba(0, 0, 0, .38); }
 .readout .ro-ctry { font-size: 11px; letter-spacing: .08em; color: var(--dim); }
 .readout .ro-name { font-weight: 700; font-size: 16px; line-height: 1.2; margin-top: 2px; }
 .readout .ro-meta { font-size: 11px; color: var(--dim); margin-top: 2px; line-height: 1.4; }

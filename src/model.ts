@@ -17,6 +17,9 @@ export const isInProgress = (status: MatchStatus): boolean =>
 export const isUpcoming = (status: MatchStatus): boolean =>
   status === "scheduled" || status === "notstarted";
 
+/** The statuses with a result and court time: played out, or stopped by a retirement after some play. */
+export const isPlayed = (status: MatchStatus): boolean => status === "finished" || status === "retired";
+
 /** The statuses whose scheduled stamp is worth DISPLAYING: the not-yet-played ones, plus a
  *  suspended match — paused mid-play, its stamp rewritten to the resume slot. Deliberately wider
  *  than isUpcoming (which still gates whether a stamp is written at all), so the two do not drift

@@ -50,9 +50,11 @@ describe("projectFavorite", () => {
 
 describe("winProbability", () => {
   it("is 0.5 for equal elo and rises with the gap", () => {
-    expect(winProbability(2000, 2000)).toBeCloseTo(0.5, 5);
+    expect(winProbability(2000, 2000)).toBe(0.5);
     expect(winProbability(2200, 2000)).toBeCloseTo(0.7597, 3);
     expect(winProbability(2000, 2200)).toBeCloseTo(0.2403, 3);
+    expect(winProbability(2300, 2000)).toBeGreaterThan(winProbability(2200, 2000));
+    expect(winProbability(2200, 2000) + winProbability(2000, 2200)).toBeCloseTo(1, 12);
   });
 });
 

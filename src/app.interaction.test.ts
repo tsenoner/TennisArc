@@ -2,6 +2,7 @@
 // Whole-app journeys through createApp(): switching draws, history, refresh, races and timers. Every
 // draw is a distinct, named snapshot and all time is fake. Pinning, zoom and layout are in app.test.ts.
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import { installDomShims, JOIN_NAMES, JOIN_RECORD, setHidden } from "./fixtures/dom";
 import { makeSyntheticSnapshot } from "./fixtures/synthetic";
 import type { AvailableSlam, SlamIndex, Snapshot, Tour } from "./model";
 import { createApp } from "./app";
@@ -84,20 +85,14 @@ let disposers: Array<() => void> = [];
 let root: HTMLElement;
 beforeEach(() => {
   vi.useFakeTimers({ now: NOW });
-  store = new Map();
+  store = installDomShims();
   calls = [];
-  const ls = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v) };
-  for (const t of [globalThis, window]) Object.defineProperty(t, "localStorage", { value: ls, configurable: true });
-  // jsdom has neither of these
-  globalThis.CSS ??= {} as typeof CSS;
-  CSS.escape ??= (s) => s.replace(/[^a-zA-Z0-9_-]/g, (c) => `\\${c}`);
-  document.elementFromPoint ??= () => null;
   net();
 });
 afterEach(() => {
   disposers.forEach((d) => d());
   disposers = [];
-  Object.defineProperty(document, "hidden", { value: false, configurable: true });
+  setHidden(false);
   vi.useRealTimers();
   vi.restoreAllMocks();
   document.body.innerHTML = "";
@@ -129,7 +124,7 @@ const title = () => document.title;
 const url = () => location.pathname + location.search + location.hash;
 const noBack = () => vi.spyOn(history, "back").mockImplementation(() => {});
 const hide = (h: boolean) => {
-  Object.defineProperty(document, "hidden", { value: h, configurable: true });
+  setHidden(h);
   document.dispatchEvent(new Event("visibilitychange"));
 };
 const rowOf = (notId: string) =>
@@ -662,26 +657,15 @@ describe("retry and refresh", () => {
 });
 
 const LIVE = () => indexOf([entry("ATP", 2026, "roland-garros", "live"), entry("ATP", 2026, "wimbledon", "live")]);
-const NAMES = ["Novak Djokovic", "Rafael Nadal"];
-const short = (n: string) => `${n.split(" ")[1]} ${n[0]}.`;
 /** Match 0-0 is the joinable one: undecided in the snapshot, live in the overlay. */
 const liveSnap = (t: Tour, y: number, s: string): Snapshot => {
   const x = snapFor(t, y, s, 0);
   const m = x.matches["0-0"];
-  x.players[m.p1!].name = NAMES[0];
-  x.players[m.p2!].name = NAMES[1];
+  x.players[m.p1!].name = JOIN_NAMES[0];
+  x.players[m.p2!].name = JOIN_NAMES[1];
   return x;
 };
-const rec = (o: object = {}) => ({
-  id: "fs1",
-  stage: 2,
-  home: short(NAMES[0]),
-  away: short(NAMES[1]),
-  setsWon: [0, 0],
-  sets: [[3, 2]],
-  srv: 1,
-  ...o,
-});
+const rec = (o: object = {}) => ({ ...JOIN_RECORD, setsWon: [0, 0], sets: [[3, 2]], srv: 1, ...o });
 const liveArcs = () => root.querySelectorAll("path.arc.live").length;
 
 describe("live overlay gating and races", () => {
@@ -866,7 +850,7 @@ describe("points in the strip", () => {
     await tick(10);
   };
   it("orients home/away when home is p2, and survives a redraw", async () => {
-    await setup({ home: short(NAMES[1]), away: short(NAMES[0]) }, () => ({ home: "40", away: "15" }));
+    await setup({ home: JOIN_RECORD.away, away: JOIN_RECORD.home }, () => ({ home: "40", away: "15" }));
     expect(pts()).toEqual(["15", "40"]);
     lens("seed");
     click(arc());

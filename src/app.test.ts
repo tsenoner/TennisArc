@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import { installDomShims, JOIN_NAMES, JOIN_RECORD, setHidden } from "./fixtures/dom";
 import { makeSyntheticSnapshot } from "./fixtures/synthetic";
 import type { SlamIndex, Snapshot } from "./model";
 
@@ -23,51 +24,9 @@ const INDEX: SlamIndex = {
 // INDEX with the first slam flipped live — every live-gated flow (polling, /api/live overlay,
 // the both-contenders highlight) shares this one copy.
 const LIVE_INDEX: SlamIndex = { ...INDEX, slams: [{ ...INDEX.slams[0], status: "live" as const }, INDEX.slams[1]] };
-/** Flashscore's "Surname F." short-name shape — what the /api/live name-join parses. */
-const short = (full: string) => { const t = full.split(" "); return `${t[t.length - 1]} ${t[0][0]}.`; };
-// The /api/live name-join needs REAL names: the fixture's "Player N" names all collapse to one
-// surname-pair key ("player:p"), so the join calls them ambiguous. Tests rename one match's pair
-// to these names and serve JOIN_RECORD as the matching Flashscore live record.
-const JOIN_NAMES = ["Novak Djokovic", "Rafael Nadal"] as const;
-const JOIN_RECORD = {
-  id: "fs1", stage: 2 as const,
-  home: short(JOIN_NAMES[0]), away: short(JOIN_NAMES[1]),
-  setsWon: [1, 0] as [number, number], sets: [[6, 4]] as Array<[number, number]>,
-};
-
-/** This jsdom build exposes no localStorage (Node's experimental global shadows it); theme.ts
- *  reads it at mount, so install a fresh in-memory Storage shim on every test. */
-function installStorage(): void {
-  const store = new Map<string, string>();
-  const ls: Storage = {
-    getItem: (k) => (store.has(k) ? store.get(k)! : null),
-    setItem: (k, v) => { store.set(k, String(v)); },
-    removeItem: (k) => { store.delete(k); },
-    clear: () => { store.clear(); },
-    key: (i) => [...store.keys()][i] ?? null,
-    get length() { return store.size; },
-  };
-  for (const target of [globalThis, window] as Array<Record<string, unknown>>) {
-    Object.defineProperty(target, "localStorage", { value: ls, configurable: true, writable: true });
-  }
-}
 
 beforeEach(() => {
-  installStorage();
-  // jsdom ships no CSS.escape; highlightPath needs it. It only escapes for use INSIDE a quoted
-  // attribute selector (`[data-occupant="…"]`), so backslash-escaping any non-identifier char is
-  // sufficient here — production relies on the browser's spec-correct native CSS.escape.
-  if (!(globalThis as { CSS?: { escape?: unknown } }).CSS?.escape) {
-    (globalThis as unknown as { CSS: { escape(s: string): string } }).CSS = {
-      escape: (s: string) => String(s).replace(/[^a-zA-Z0-9_-]/g, (c) => `\\${c}`),
-    };
-  }
-  // This jsdom build ships no document.elementFromPoint; the touch-drag highlight hit-tests with
-  // it. Default to null so the handler falls back to e.target (matching desktop hover, which all
-  // existing pointermove tests assert); the touch-capture test overrides it to the under-finger arc.
-  if (typeof document.elementFromPoint !== "function") {
-    (document as unknown as { elementFromPoint: () => Element | null }).elementFromPoint = () => null;
-  }
+  installDomShims();
   installFetchStub();
 });
 
@@ -98,7 +57,7 @@ function installFetchStub(overrides: { index?: () => unknown; snap?: () => unkno
 const mounted: Array<() => void> = [];
 afterEach(async () => {
   vi.useRealTimers();                       // a failed fake-timer test must not starve the drain below
-  Object.defineProperty(document, "hidden", { value: false, configurable: true }); // polling gate reset
+  setHidden(false); // polling gate reset
   for (const dispose of mounted) dispose();
   mounted.length = 0;
   // A prior test's REAL history.back() fires popstate on a later macrotask; dispose has already
@@ -1444,7 +1403,7 @@ describe("live polling", () => {
     vi.useFakeTimers({ shouldAdvanceTime: true, now: NOON });
     const snapCalls = installFetchStub({ index: () => LIVE_INDEX });
     await mountApp();
-    Object.defineProperty(document, "hidden", { value: true, configurable: true });
+    setHidden(true);
     const before = snapCalls();
     await vi.advanceTimersByTimeAsync(90_000);
     expect(snapCalls()).toBe(before);
@@ -1456,9 +1415,9 @@ describe("live polling", () => {
     await mountApp();
     const before = snapCalls();
     const flip = () => {
-      Object.defineProperty(document, "hidden", { value: true, configurable: true });
+      setHidden(true);
       document.dispatchEvent(new Event("visibilitychange"));
-      Object.defineProperty(document, "hidden", { value: false, configurable: true });
+      setHidden(false);
       document.dispatchEvent(new Event("visibilitychange"));
     };
 
@@ -1583,7 +1542,7 @@ describe("live score overlay (/api/live)", () => {
     const liveCalls = installLiveNet(() => JOIN_RECORD);
     await mountApp();
     await vi.advanceTimersByTimeAsync(50);                                              // let the mount-time kick settle
-    Object.defineProperty(document, "hidden", { value: true, configurable: true });
+    setHidden(true);
     const before = liveCalls();
     await vi.advanceTimersByTimeAsync(30_000);
     expect(liveCalls()).toBe(before);
@@ -1701,7 +1660,7 @@ describe("live score overlay (/api/live)", () => {
       await vi.advanceTimersByTimeAsync(50);
       click(liveArc(root));
       await waitFor(() => { if (pbpCalls() === 0) throw new Error("no immediate pbp kick"); });
-      Object.defineProperty(document, "hidden", { value: true, configurable: true });
+      setHidden(true);
       const before = pbpCalls();
       await vi.advanceTimersByTimeAsync(24_000);
       expect(pbpCalls()).toBe(before);

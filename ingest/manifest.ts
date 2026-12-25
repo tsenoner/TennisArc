@@ -1,8 +1,7 @@
-import { type AvailableSlam, type SlamStatus, type Snapshot, isInProgress } from "../src/model";
+import { type AvailableSlam, type SlamStatus, type MatchStatus, type Snapshot, isInProgress, isPlayed } from "../src/model";
 import { eventWindow } from "./config";
 
-const decided = (status: string): boolean =>
-  status === "finished" || status === "retired" || status === "walkover";
+const decided = (status: MatchStatus): boolean => isPlayed(status) || status === "walkover";
 
 /**
  * Classify a snapshot relative to `now`, anchored to the event's calendar window (not just the

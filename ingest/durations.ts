@@ -1,4 +1,4 @@
-import type { Match, Player } from "../src/model";
+import { isPlayed, type Match, type Player } from "../src/model";
 import { TOURNEY, fullKey, pairKey, sigKey } from "../src/names";
 
 // Historical durations come from Jeff Sackmann's schema (`minutes` = official on-court time,
@@ -153,7 +153,7 @@ export function applyDurations(
 
   const stats: DurationStats = { fromCsv: 0, keptLocal: 0, dropped: 0, unmatched: 0 };
   for (const m of Object.values(matches)) {
-    if ((m.status !== "finished" && m.status !== "retired") || !m.p1 || !m.p2) continue;
+    if (!isPlayed(m.status) || !m.p1 || !m.p2) continue;
     const n1 = players[m.p1]?.name ?? "";
     const n2 = players[m.p2]?.name ?? "";
     const row =

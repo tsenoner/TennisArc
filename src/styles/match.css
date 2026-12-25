@@ -1,11 +1,7 @@
 /* match context strip — slim, frosted, in-flow at the top of the wheel column on EVERY
    viewport (the readout's ≤960px dock pattern, generalised). Two rows: caption + actions,
    then the matchup; the heavy tail lives one tap away in the .mi-detail tier below. */
-.match-strip { padding: 8px 12px; border-radius: 14px; border: 1px solid var(--line);
-  background: var(--panel);  /* opaque fallback for browsers without color-mix() */
-  background: color-mix(in srgb, var(--bg) 82%, transparent);
-  -webkit-backdrop-filter: blur(3px); backdrop-filter: blur(3px);
-  margin: 0 0 6px; }
+.match-strip { padding: 8px 12px; border-radius: 14px; margin: 0 0 6px; }
 .ms-hd { display: flex; align-items: center; gap: 6px; }
 .ms-rnd { margin-right: auto; font-size: 11px; text-transform: uppercase; letter-spacing: .06em;
   color: var(--teal-text); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -101,17 +97,15 @@
   .ms-close { padding-left: 14px; padding-right: 14px; }
   .ms-zoom::after { content: ""; position: absolute; inset: -7px -4px; }
 
-  /* "Details ▾" → the detail tier rises as a bottom sheet over the bracket, with the same
-     grip/✕ grammar as the lens drawers; the scrim (rendered only while expanded) dims behind it.
-     Help docks the same way on phones (its ✕ in .help-bar is the dismiss), so the two SHARE the
-     bottom-sheet dock geometry below — defined once. Help's DESKTOP form is a centred card (its
-     base rule), so only the phone dock is shared, not the whole component. */
+  /* The bottom-sheet dock every sheet shares: the lens drawers (panels.css), the match detail tier
+     that "Details ▾" raises over the bracket, and Help, whose DESKTOP form is a centred card (help.css)
+     that this has to override — so it stays after that file. */
   .mi-scrim { display: block; position: fixed; inset: 0; z-index: 40; background: rgba(4, 8, 12, .55); }
-  .stage .mi-detail, .help-sheet {
+  .side > .leaderboard, .side > .panel, .stage .mi-detail, .help-sheet {
     position: fixed; left: 0; right: 0; bottom: 0; max-width: none; margin: 0;
     border: 1px solid var(--line); border-bottom: 0; border-radius: 18px 18px 0 0;
-    background: var(--panel); box-shadow: 0 -12px 40px rgba(0, 0, 0, .5); /* upward — it docks at the bottom edge */
-    animation: mi-rise .22s ease-out; }
+    background: var(--panel); box-shadow: 0 -12px 40px rgba(0, 0, 0, .5); /* upward — it docks at the bottom edge */ }
+  .stage .mi-detail, .help-sheet { animation: mi-rise .22s ease-out; }
   .stage .mi-detail { z-index: 41; max-height: 80dvh; overflow-y: auto; overscroll-behavior: contain;
     padding: 8px 16px calc(16px + env(safe-area-inset-bottom)); }
 }

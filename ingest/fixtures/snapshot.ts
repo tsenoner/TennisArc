@@ -1,7 +1,6 @@
-import { mkdir, writeFile } from "node:fs/promises";
-import { resolve } from "node:path";
 import { match } from "../../src/fixtures/entities";
 import type { Match, Snapshot, Tour } from "../../src/model";
+import { writeSnapshot } from "../snapshots";
 
 /** A minimal valid Snapshot: one decided final, no players, no rounds. */
 export function snap(
@@ -17,7 +16,5 @@ export function snap(
 }
 
 /** Write a snapshot where reindex expects it: <dir>/slams/{year}/{file}. */
-export async function writeSnap(dir: string, year: number, file: string, s: Snapshot): Promise<void> {
-  await mkdir(resolve(dir, "slams", String(year)), { recursive: true });
-  await writeFile(resolve(dir, "slams", String(year), file), JSON.stringify(s));
-}
+export const writeSnap = (dir: string, year: number, file: string, s: Snapshot): Promise<void> =>
+  writeSnapshot(`slams/${year}/${file}`, s, dir);

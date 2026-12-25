@@ -80,7 +80,7 @@ fi
 
 # 2. Refresh the active slam (a fast no-op between tournaments — no browser launched). Runs AFTER
 #    the carry-forward on purpose: ingest/index.ts reads the previous snapshot of the slam it is
-#    refreshing (loadPriorSnapshot) to reuse already-resolved player countries and to keep the
+#    refreshing (carryForward) to reuse already-resolved player countries and to keep the
 #    sticky `suspended` flag alive across refreshes, and for the IN-PROGRESS slam that file only
 #    ever exists because step 1 just restored it — the committed seed holds a slam only once it is
 #    over. With the old ordering both passes were silently inert exactly when they mattered.

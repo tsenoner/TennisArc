@@ -8,7 +8,8 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 
 import { resolve } from "node:path";
 import { fullKey } from "../../src/names";
 import type { Tour } from "../../src/model";
-import { winProbability, kFactor, dayNumber } from "../../ingest/historical-elo";
+import { winProbability } from "../../src/derive/player";
+import { AMBIGUITY_DOMINANCE, kFactor, dayNumber } from "../../ingest/historical-elo";
 import { fetchSeason, isRetirement, keepForEloScope, loadEloRows, RET_ELO_ERA_START, roundRank, type EloMatchRow, type SeasonReader } from "../../ingest/elo-rows";
 import { BOARDS_JSON, CSV_CACHE } from "../paths";
 import type { Board, BoardPlayer } from "./parse-boards";
@@ -235,7 +236,7 @@ export function idsByName(matches: Match[]): Map<string, string> {
   const keyToId = new Map<string, string>();
   for (const [key, ids] of candidates) {
     const [[topId, topN], runnerUp] = ids.sort((a, b) => b[1] - a[1]);
-    if (!runnerUp || topN >= runnerUp[1] * 4) keyToId.set(key, topId);
+    if (!runnerUp || topN >= runnerUp[1] * AMBIGUITY_DOMINANCE) keyToId.set(key, topId);
   }
   return keyToId;
 }
@@ -268,7 +269,7 @@ export function priorMatchCounter(matches: Match[]): (id: string, before: number
  *  players (those with a prior rating but NO window match) shifting EN MASSE — flagged when there are >=5 of
  *  them and their UPPER-median delta exceeds 25. `idleDeltas` = (predicted/carried − published) per idle player. */
 export const isRecomputeBoundary = (idleDeltas: number[]): boolean =>
-  idleDeltas.length >= 5 && Math.abs(idleDeltas.slice().sort((a, b) => a - b)[idleDeltas.length >> 1]) > 25;
+  idleDeltas.length >= 5 && Math.abs(medianUpper(idleDeltas)) > 25;
 
 /** Running per-id rating state during a window replay: `ov` overall Elo, `n` matches-so-far (drives K). */
 export interface ReplayState { ov: number; n: number }

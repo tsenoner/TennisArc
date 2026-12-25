@@ -109,11 +109,7 @@
    hover like anyone else's. Taps/clicks pass through to the centre disc (it opens the final). */
 .center-id { display: inline-flex; position: absolute; top: 50%; left: 50%;
   transform: translate(-50%, -50%); align-items: center; gap: 5px; padding: 3px 9px;
-  border-radius: 999px; border: 1px solid var(--line);
-  background: var(--panel);  /* opaque fallback for browsers without color-mix() */
-  background: color-mix(in srgb, var(--bg) 82%, transparent);
-  -webkit-backdrop-filter: blur(3px); backdrop-filter: blur(3px);
-  font-size: 12px; font-weight: 700; pointer-events: none; }
+  border-radius: 999px; font-size: 12px; font-weight: 700; pointer-events: none; }
 /* focused-section fallback pill (no occupant known yet): quieter than a player identity */
 .center-id.center-sec span { color: var(--dim); }
 

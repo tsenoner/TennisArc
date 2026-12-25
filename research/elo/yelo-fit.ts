@@ -16,8 +16,8 @@
 import { readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { WAYBACK_DENSE, YELO_BOARDS_JSON, yeloScatterJson } from "../paths";
-import { loadMatches, idsByName, fullKey, keepForElo, roundRank, dayNum, addDays, retInEra, medianUpper, round1, winProbabilityD, kFactorP, type Match } from "./lib";
-import { parseBoard, type BoardPlayer } from "./parse-boards";
+import { loadMatches, idsByName, fullKey, keepForElo, roundRank, dayNum, addDays, retInEra, medianUpper, round1, winProbabilityD, kFactorP, dedupeByDateKeepDeepest, type Board, type Match } from "./lib";
+import { parseBoard } from "./parse-boards";
 import type { YeloBoard } from "./parse-yelo";
 
 const ANCHOR = !process.argv.includes("--noanchor"); // anchor opponent timeline to TA's full-Elo boards
@@ -59,16 +59,13 @@ const counted = allMatches
 /** TA's own published full-Elo boards (dense weekly captures in data/wayback/raw-full), as the opponent
  *  "actual rating at the time" reference. name→id via keyToId; dedup by lastUpdate (deepest). */
 function loadFullEloBoards(): { lastUpdate: number; overall: Map<string, number> }[] {
-  const byDate = new Map<number, BoardPlayer[]>();
+  const boards: Board[] = [];
   for (const f of readdirSync(WAYBACK_DENSE).filter((f) => new RegExp(`^${tour.toLowerCase()}_elo_ratings_\\d{14}\\.html$`).test(f))) {
     const b = parseBoard(readFileSync(resolve(WAYBACK_DENSE, f), "utf8"));
-    if (!b) continue;
-    const cur = byDate.get(b.lastUpdate);
-    if (!cur || b.players.length > cur.length) byDate.set(b.lastUpdate, b.players);
+    if (b) boards.push(b);
   }
-  return [...byDate.entries()]
-    .sort((a, b) => a[0] - b[0])
-    .map(([lastUpdate, players]) => {
+  return dedupeByDateKeepDeepest(boards, (b) => b.lastUpdate, (b) => b.players.length)
+    .map(({ lastUpdate, players }) => {
       const overall = new Map<string, number>();
       for (const p of players) { const id = keyToId.get(fullKey(p.name)); if (id) overall.set(id, p.overall); }
       return { lastUpdate, overall };

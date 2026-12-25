@@ -1,4 +1,5 @@
 import type { Player, PlayerElo } from "../src/model";
+import { winProbability } from "../src/derive/player";
 import { fullKey, sigKey } from "../src/names";
 import { isRetirement, sortEloRows, type EloMatchRow } from "./elo-rows";
 
@@ -78,11 +79,6 @@ export interface LayoffDock {
 /** True if `date` falls inside the dock's COVID suspension window. */
 function dockSuspended(dock: LayoffDock, date: number): boolean {
   return dock.suspendFrom !== undefined && date >= dock.suspendFrom && date <= (dock.suspendTo ?? dock.suspendFrom);
-}
-
-/** Logistic Elo expectation for A beating B. winProbability(r,r) === 0.5, monotonic in (rA - rB). */
-export function winProbability(rA: number, rB: number): number {
-  return 1 / (1 + 10 ** ((rB - rA) / 400));
 }
 
 /** Dynamic K-factor: 250/(priorMatches+5)^0.4 — large when a player is new, shrinking as they settle. */
@@ -333,7 +329,7 @@ export interface ComputedRatings {
  *  real player. Sackmann's qual/challenger files sometimes record a player under a second, low-match
  *  duplicate id (e.g. Mensik: 212 matches under one id, 11 under another); without this, the shared
  *  fullKey is ambiguous and BOTH get dropped, leaving a current top player with no Elo in the snapshot. */
-const AMBIGUITY_DOMINANCE = 4;
+export const AMBIGUITY_DOMINANCE = 4;
 
 /**
  * Compute frozen ratings as of `cutoffDate` from rows ALREADY in `sortEloRows` order: feed every row

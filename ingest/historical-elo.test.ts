@@ -4,7 +4,6 @@ import { resolve } from "node:path";
 import { player as entity } from "../src/fixtures/entities";
 import type { Player } from "../src/model";
 import {
-  winProbability,
   kFactor,
   resolveSurfaceElo,
   EloEngine,
@@ -28,20 +27,6 @@ const row = (over: Partial<EloMatchRow>): EloMatchRow => ({
   tourneyName: "Test", tourneyDate: 20000101, surface: null,
   winnerId: "w", loserId: "l", winnerName: "Win Ner", loserName: "Lo Ser",
   round: "F", level: "A", ...over,
-});
-
-describe("winProbability", () => {
-  it("is 0.5 between equal ratings", () => {
-    expect(winProbability(1500, 1500)).toBe(0.5);
-  });
-  it("is monotonic in the rating gap", () => {
-    expect(winProbability(1600, 1500)).toBeGreaterThan(0.5);
-    expect(winProbability(1500, 1600)).toBeLessThan(0.5);
-    expect(winProbability(1700, 1500)).toBeGreaterThan(winProbability(1600, 1500));
-  });
-  it("is the complement of the reversed pairing (zero-sum)", () => {
-    expect(winProbability(1600, 1500) + winProbability(1500, 1600)).toBeCloseTo(1, 12);
-  });
 });
 
 describe("kFactor", () => {
