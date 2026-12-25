@@ -24,9 +24,9 @@ describe("colours shared by the stylesheets, the wheel and the page shell", () =
   });
 
   it("the legend shows the ramps the wheel is painted with", () => {
-    const gradient = (selector: string) => hexes(wheel.slice(wheel.indexOf(`${selector} {`)).split("}")[0]);
-    expect(gradient(".legend-grad")).toEqual(HEAT_STOPS);
-    expect([...new Set(gradient(".legend-grad.seed"))]).toEqual([...SEED_TIER_STOPS].reverse());
+    const colours = (selector: string) => hexes(wheel.slice(wheel.indexOf(`${selector} {`)).split("}")[0]);
+    expect(colours(".legend-grad")).toEqual(HEAT_STOPS);
+    expect([1, 2, 3, 4].flatMap((band) => colours(`.legend-band.b${band}`))).toEqual([...SEED_TIER_STOPS]);
   });
 
   it("index.html's pre-paint script applies the same policy as theme.ts", () => {

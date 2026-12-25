@@ -1,8 +1,9 @@
-// Point-by-point: while a LIVE match is selected, poll its current game and write the values into the
-// strip IN PLACE — never draw(): a point tick must not wipe panel scroll/focus or rebuild the wheel.
+// Point-by-point: while a LIVE match is selected, poll its current game and write the values into its
+// card IN PLACE — never draw(): a point tick must not wipe panel scroll/focus or rebuild the wheel.
 import { fetchPbp } from "../live";
 import type { CurrentGame, Match } from "../model";
 import { bestOfForTour, CHIP_LABEL, deriveContext, pointState } from "../points";
+import { NO_POINTS } from "../render/match";
 import { isLiveView, shownMatch, type AppState } from "./state";
 import { whileVisible } from "./timers";
 
@@ -16,7 +17,7 @@ type JoinedMatch = Match & Required<Pick<Match, "flash">>;
 
 export interface PointTicker {
   tick(): Promise<void>;
-  /** Re-write the last known values into a freshly rendered strip, so a redraw doesn't blank them. */
+  /** Bring the card's points up to date: after a redraw, or once they have grown too old to show. */
   apply(): void;
 }
 
@@ -26,35 +27,29 @@ export function createPointTicker(
   let last: { flashId: string; game: CurrentGame; at: number } | null = null;
   let requests = 0; // stamps each tick — only the most recently started one may write
 
-  /** The selected match with its live patch merged — undefined unless it is live and joined. */
+  /** The selected match with its live patch merged — undefined unless it is live, undecided and joined. */
   const target = (): JoinedMatch | undefined => {
     const m = state.selected && isLiveView(state) ? shownMatch(state, state.selected.matchId) : undefined;
-    return m?.status === "live" && m.flash ? (m as JoinedMatch) : undefined;
+    return m?.status === "live" && !m.winner && m.flash ? (m as JoinedMatch) : undefined;
   };
 
+  /** Write the current game into the card: the last known one while it is fresh, else the placeholders. */
   const apply = (m = target()): void => {
-    if (!last || m?.flash.id !== last.flashId || Date.now() - last.at > MAX_AGE_MS) return;
-    const slot = root.querySelector<HTMLElement>(".ms-game");
-    if (!slot) return;
-    const { home, away } = last.game;
-    const pts = m.flash.homeIsP1 ? { p1: home, p2: away } : { p1: away, p2: home };
-    const point =
+    const card = root.querySelector<HTMLElement>(".match-card");
+    if (!card || !m) return;
+    const known = last?.flashId === m.flash.id && Date.now() - last.at <= MAX_AGE_MS ? last.game : null;
+    const pts = !known ? { p1: NO_POINTS, p2: NO_POINTS }
+      : m.flash.homeIsP1 ? { p1: known.home, p2: known.away } : { p1: known.away, p2: known.home };
+    const point = known &&
       pointState({ pts, serving: m.serving, ...deriveContext(m.score), bestOf: bestOfForTour(state.tour) });
     for (const side of ["p1", "p2"] as const) {
-      const el = slot.querySelector(`.ms-pts[data-side="${side}"]`);
+      const el = card.querySelector(`.mc-pts[data-side="${side}"]`);
       if (el) el.textContent = pts[side];
-    }
-    const chipEl = slot.querySelector<HTMLElement>(".ms-chip");
-    if (chipEl) {
-      chipEl.hidden = !point;
-      chipEl.textContent = point?.chip ?? "";
-      if (point) {
-        chipEl.dataset.for = point.side;
-        chipEl.setAttribute("aria-label", CHIP_LABEL[point.chip]);
-      } else {
-        delete chipEl.dataset.for;
-        chipEl.removeAttribute("aria-label");
-      }
+      const chip = card.querySelector<HTMLElement>(`.mc-chip[data-side="${side}"]`);
+      if (!chip) continue;
+      const mine = point?.side === side ? point : null;
+      chip.hidden = !mine;
+      chip.textContent = mine ? CHIP_LABEL[mine.chip] : "";
     }
   };
 
@@ -63,12 +58,13 @@ export function createPointTicker(
     if (!flashId) return;
     const request = ++requests;
     const game = await fetchPbp(flashId);
-    if (!game || request !== requests) return; // failed: keep the last shown values — or superseded
+    if (request !== requests) return;          // superseded
+    if (!game) { apply(); return; }            // failed: the last values stay until they are too old
     const m = target();
     if (m?.flash.id !== flashId) return;       // selection changed mid-fetch
     // A points RESET (non-zero pair → 0-0 on the same match) marks a game boundary. The games
     // score rides the slower /api/live path (15s tick + 10s edge cache), so kick it now —
-    // otherwise the strip pairs the OLD games with the NEW game's 0-0 for up to ~25s
+    // otherwise the card pairs the OLD games with the NEW game's 0-0 for up to ~25s
     // ("2-4 0·0" while the court says 2-5). Fires once per boundary by construction: the next
     // tick's previous pair is already 0-0.
     const love = (g: CurrentGame) => g.home === "0" && g.away === "0";

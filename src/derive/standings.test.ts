@@ -6,12 +6,10 @@ import { player } from "../fixtures/entities";
 import { makeSyntheticSnapshot } from "../fixtures/synthetic";
 
 describe("timeOnCourt", () => {
-  it("sums duration for finished matches and records how deep each player got", () => {
+  it("sums duration for finished matches", () => {
     const s = makeSyntheticSnapshot({ tour: "ATP", drawSize: 4, seed: 1 });
     const t = timeOnCourt(s);
     expect(t.get("p0")!.sec).toBeGreaterThan(0);
-    const champ = buildSunburst(s).occupant!;
-    expect(t.get(champ)!.roundReached).toBe(2); // won R1 + the final
   });
 
   it("counts each counted match's duration for both players; gating excludes walkover/null", () => {
@@ -32,16 +30,12 @@ describe("timeOnCourt", () => {
     expect(totalSec).toBe(expected);
   });
 
-  it("flags live totals provisional and tracks deepest round reached", () => {
+  it("flags live totals provisional", () => {
     const s = makeSyntheticSnapshot({ tour: "ATP", drawSize: 4, seed: 1 });
     const live = s.matches["0-1"];
     s.matches["0-1"] = { ...live, status: "live", winner: null, durationSec: 1800, durationProvisional: true };
     const t = timeOnCourt(s);
     expect(t.get(live.p1!)!.provisional).toBe(true);
-    // a first-round loser's deepest round is 0 (they never advance)
-    const r1 = s.matches["0-0"];
-    const r1Loser = r1.winner === "p1" ? r1.p2! : r1.p1!;
-    expect(t.get(r1Loser)!.roundReached).toBe(0);
   });
 });
 
@@ -267,7 +261,7 @@ describe("suspended-match handling", () => {
   it("badges a finished match that spanned a suspension", () => {
     const s = makeSyntheticSnapshot({ tour: "ATP", drawSize: 8, seed: 1 });
     s.matches["0-0"] = { ...s.matches["0-0"], wasSuspended: true };
-    const ins = matchInsight(s, "0-0", timeOnCourt(s), 1_700_000_000)!;
+    const ins = matchInsight(s, s.matches["0-0"], 1_700_000_000);
     expect(ins.badges).toContain("Suspended");
   });
 
@@ -280,7 +274,7 @@ describe("suspended-match handling", () => {
     const s = makeSyntheticSnapshot({ tour: "ATP", drawSize: 8, seed: 1 });
     // a finished match whose >3h duration is a suspension-healed ESTIMATE, not measured minutes
     s.matches["0-0"] = { ...s.matches["0-0"], status: "finished", durationSec: 12000, durationProvisional: true, wasSuspended: true };
-    const ins = matchInsight(s, "0-0", timeOnCourt(s), 1_700_000_000)!;
+    const ins = matchInsight(s, s.matches["0-0"], 1_700_000_000);
     expect(ins.badges).not.toContain("Marathon"); // an estimate is not a confirmed marathon
     expect(ins.badges).toContain("Suspended");
     // and the estimate carries a provisional total (the `*`) rather than ranking as measured

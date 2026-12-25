@@ -18,8 +18,8 @@
 
 TennisArc shows the live draw of a Grand Slam as a radial bracket: the centre is the
 final, and each ring outward is an earlier round. It covers both the men's (**ATP**) and
-women's (**WTA**) tours. Tap any player to trace their path, open the match, and see the
-Elo head-to-head.
+women's (**WTA**) tours. Tap any arc to open that match, with the score and who was
+expected to win it.
 
 ## Reading the wheel
 
@@ -29,22 +29,27 @@ the first round, and rounds step inward until the **centre disc**, which is the 
 final's scheduled slot).
 
 Each **arc** is one player in one round: a player who keeps winning reappears on every
-ring further in, so a deep run reads as a wedge narrowing toward the centre. Hovering
-or touch-dragging over an arc lights up that player's whole path, and tapping it opens
-the match they play in that round.
+ring further in, so a deep run reads as a wedge narrowing toward the centre. Hover over
+an arc, or drag a finger sideways across the wheel, to light up that player's whole path.
 
-Colour comes from the active **lens** (the header toggle):
+- **Tap an arc** to open the match that player played in that round.
+- **Tap it again**, or press **Zoom in here** on the match card, to zoom in on that part
+  of the draw.
+- **Tap a corner name** to zoom in on that quarter. The corners then step to the next or
+  previous section, or back out to the full draw. The centre disc zooms out too.
+- **Pinch** to magnify the page.
 
-- **Time** — how long each player has spent on court so far.
-- **Seed** — seeding bands, so a pale arc deep in the draw is an unseeded run. Upsets
-  get a ⚡ in this lens's side list — the next sections explain how Elo defines one.
-- **Country** — one colour per nation. On this lens, tapping an arc spotlights that
-  player's whole nation (so does picking it in the side panel), and the centre card
-  sums the nation up; open its panel row to reach individual players.
+The switch by the wheel sets what the colours mean and which list you see:
 
-Around the wheel: the four **corner names** are the drawn top seed of each quarter
-(dimmed once they're out), a **pulsing arc** is a match in play, and a small **clock
-tag** on an arc is that match's scheduled start.
+- **Court time** — how long each player has spent on court so far.
+- **Seeds** — seeding bands, so an unseeded player deep in the draw stands out. The list
+  marks each seed who lost an **upset**; the next sections explain how Elo defines one.
+- **Nations** — one colour per nation. Tapping an arc or a row in the list lights up
+  every player from that nation.
+
+The four **corner names** are the top seed drawn in each quarter, dimmed once they're
+out. A **striped arc** is a match in play, an arc with an **amber outline** is a
+suspended one, and a **time** written on an arc is when that match is due to start.
 
 ## Elo ratings
 
@@ -83,16 +88,14 @@ P(A beats B) = 1 / (1 + 10^((eloB - eloA) / 400))
 ```
 
 A 100-point edge is about a 64% chance; a 200-point edge about 76%. This is exactly what
-the match readout means — e.g. *"Clay-ELO favoured Sinner 65% (+109)"* says Sinner's clay
-Elo is 109 points higher, giving him a 65% chance before the match.
+the match card means: *"Sinner was the 65% favourite on clay Elo"* says Sinner's clay Elo
+was about 109 points higher before the match.
 
-## Upsets & the ⚡
+## Upsets
 
 The **favourite** is whichever player has the higher surface Elo. When the favourite
-**loses**, that's an **upset**, and TennisArc marks it with a ⚡:
-
-- next to a beaten player in the **Seeds** panel, and
-- on the Elo line in the **match detail**, which is highlighted for an upset.
+**loses**, that's an **upset**. The **Seeds** list marks the beaten seed, and the match
+card says so.
 
 The larger the Elo gap the favourite lost from, the bigger the surprise.
 
@@ -135,4 +138,4 @@ Our Elo figures are a faithful *reproduction* of Tennis Abstract's public method
 copy of its database; an exact match isn't possible because TA's own rating code isn't
 public. Spot something wrong? [Open an issue](https://github.com/tsenoner/TennisArc/issues).
 
-*Help last updated 2026-06-16.*
+*Help last updated 2026-12-25.*

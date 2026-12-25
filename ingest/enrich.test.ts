@@ -13,6 +13,15 @@ const players = (): Record<string, Player> => ({
 });
 
 describe("enrichMatch", () => {
+  it("keeps both players' tiebreak points: a score quotes the loser's, and either can lose it", () => {
+    const ev = {
+      ...eventSample,
+      homeScore: { ...eventSample.homeScore, period1: 7, period1TieBreak: 7, period2: 6, period2TieBreak: 4 },
+      awayScore: { ...eventSample.awayScore, period1: 6, period1TieBreak: 5, period2: 7, period2TieBreak: 7 },
+    };
+    expect(enrichMatch(baseMatch(), ev, null, players(), 0).score!.slice(0, 2))
+      .toEqual([{ p1: 7, p2: 6, tb: 7, tb2: 5 }, { p1: 6, p2: 7, tb: 4, tb2: 7 }]);
+  });
   it("fills customId, per-set score, finished duration (Σ periods) and stats", () => {
     const pl = players();
     const m = enrichMatch(baseMatch(), eventSample, statsSample, pl, 0);

@@ -81,6 +81,10 @@ function pickArc(root: HTMLElement): HTMLElement {
   return [...root.querySelectorAll<HTMLElement>(".sunburst path.arc[data-occupant][data-match]")]
     .find((a) => a.dataset.occupant && SNAP.matches[a.dataset.match ?? ""])!;
 }
+const tip = () => document.querySelector<HTMLElement>(".tip")!;
+const hover = (el: Element) => el.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, pointerType: "mouse" }));
+/** What the zoomed wheel says it is showing, or undefined on the full draw. */
+const zoomedTo = (root: HTMLElement) => root.querySelector(".chart nav")?.getAttribute("aria-label")?.replace("Zoomed to ", "");
 const pinnedRows = (root: HTMLElement) => root.querySelectorAll(".row-pinned");
 const litArcs = (root: HTMLElement) => root.querySelectorAll(".sunburst path.arc-hl");
 /** Switch to a colour lens by its control button. The centre pill shows a DECIDED result on every
@@ -102,7 +106,7 @@ async function mountApp(): Promise<HTMLElement> {
   return root;
 }
 
-describe("click handler — pin vs nested action precedence", () => {
+describe("page furniture", () => {
   it("credits the duration source in the status line (CC BY-NC-SA attribution)", async () => {
     const root = await mountApp();
     const status = root.querySelector(".status")!;
@@ -110,84 +114,91 @@ describe("click handler — pin vs nested action precedence", () => {
     expect(status.textContent).toContain("Tennis Abstract");
   });
 
-  it("names the current tournament in document.title", async () => {
+  it("names the current tournament and its year in document.title", async () => {
     await mountApp();
-    expect(document.title).toBe(`${SNAP.tournament.name} — TennisArc`);
+    expect(document.title).toBe(`${SNAP.tournament.name} ${SNAP.tournament.year} — TennisArc`);
   });
 
-  it("lets a [data-action] nested inside a pin row win over pinning", async () => {
-    const root = await mountApp();
-    expect(document.documentElement.dataset.theme).toBe("dark");
-
-    // A future interactive control inside a leaderboard row must not be swallowed by pin-on-row.
-    const row = root.querySelector<HTMLElement>(".leaderboard [data-hl-path][data-occupant]")!;
-    const btn = document.createElement("button");
-    btn.setAttribute("data-action", "theme");
-    row.appendChild(btn);
-
-    click(btn);
-
-    // the nested action ran (theme toggled) and no pin was set
-    expect(document.documentElement.dataset.theme).toBe("light");
-    expect(root.querySelector(".row-pinned")).toBeNull();
-    expect(root.querySelector(".sunburst path.arc-hl")).toBeNull();
-  });
 });
 
-describe("tap-to-pin on panel rows", () => {
-  it("pins a leaderboard row's player (lit path + readout) and unpins on a second tap", async () => {
+describe("picking a player from a list", () => {
+  it("lights their path and opens their card; a second press lets go", async () => {
     const root = await mountApp();
-    const lbRow = root.querySelector<HTMLElement>(".leaderboard [data-hl-path][data-occupant]")!;
-    const occ = lbRow.dataset.occupant!;
-    const name = lbRow.querySelector(".lb-who")!.textContent!;
+    const row = () => root.querySelector<HTMLElement>(".leaderboard .row")!;
+    const occ = row().dataset.occupant!;
 
-    click(lbRow);
-    const pinned = root.querySelector<HTMLElement>(`[data-hl-path][data-occupant="${occ}"]`)!;
-    expect(pinned.classList.contains("row-pinned")).toBe(true);
+    click(row());
+    expect(row().classList.contains("row-pinned")).toBe(true);
+    expect(row().getAttribute("aria-pressed")).toBe("true");
     expect(litArcs(root).length).toBeGreaterThan(0);
-    expect(root.querySelector(".readout .ro-name")!.textContent).toBe(name);
+    expect(root.querySelector(".player-card h2")!.textContent).toContain(SNAP.players[occ].name);
 
-    click(root.querySelector<HTMLElement>(`[data-hl-path][data-occupant="${occ}"]`)!);
+    click(row());
     expect(pinnedRows(root).length).toBe(0);
     expect(litArcs(root).length).toBe(0);
+    expect(root.querySelector(".player-card")).toBeNull();
+  });
+
+  it("their card lists their matches, and each opens on the match card with its arc outlined", async () => {
+    const root = await mountApp();
+    const champ = root.querySelector<HTMLElement>('path.arc[data-id="r"]')!.dataset.occupant!;
+    click(root.querySelector(`.leaderboard [data-occupant="${champ}"]`)!);
+    const road = [...root.querySelectorAll<HTMLElement>(".road")];
+    expect(road).toHaveLength(SNAP.rounds.length);                         // the champion played every round…
+    expect(road[0].textContent).toMatch(/^F/);                             // …latest first
+    expect(root.querySelector(".arc-sel")!.getAttribute("d")).toBeFalsy();   // nothing outlined yet
+    click(road[0]);
+    expect(root.querySelector(".match-card h2")!.textContent).toBe("Final");
+    expect(root.querySelector(".arc-sel")!.getAttribute("d"))
+      .toBe(root.querySelector('path.arc[data-id="r"]')!.getAttribute("d"));
+    expect(document.activeElement).toBe(root.querySelector(".card-close")); // the pressed row is gone; focus isn't
+  });
+
+  it("a name on the match card opens that player's card", async () => {
+    const root = await mountApp();
+    click(pickArc(root));
+    const name = root.querySelector<HTMLElement>(".mc-lost .mc-name")!;
+    click(name);
+    expect(root.querySelector(".match-card")).toBeNull();
+    expect(root.querySelector(".player-card")!.getAttribute("aria-label")).toBe(name.textContent);
   });
 });
 
-describe("arc tap → pin + match strip (one grammar on every input)", () => {
-  it("touch: a SINGLE tap pins the player AND opens the strip (no second-tap dance)", async () => {
+describe("arc tap → lit path + match card (one grammar on every input)", () => {
+  it("touch: a SINGLE tap lights the player AND opens the match (no second-tap dance)", async () => {
     const root = await mountApp();
     const arc = pickArc(root);
 
     touch(arc); click(arc);
     expect(litArcs(root).length).toBeGreaterThan(0);                       // pinned path lit
-    expect(root.querySelector(".sunburst .match-strip")).not.toBeNull();   // strip open on the FIRST tap
-    expect(root.querySelector(".mi-detail")).toBeNull();                   // detail tier stays collapsed
+    expect(root.querySelector(".match-card")).not.toBeNull();   // open on the FIRST tap
   });
 
-  it("desktop: a click pins the player AND opens the strip", async () => {
+  it("desktop: a click lights the player AND opens the match", async () => {
     const root = await mountApp();
     const arc = pickArc(root);
 
     click(arc);
-    expect(root.querySelector(".match-strip")).not.toBeNull();     // the click opens the strip
+    expect(root.querySelector(".match-card")).not.toBeNull();     // the click opens the match
     const lit = litArcs(root).length;
     expect(lit).toBeGreaterThan(0);                                // the player's path is lit
     root.dispatchEvent(new Event("pointerleave"));                 // a mere hover-preview would clear here…
     expect(litArcs(root).length).toBe(lit);                        // …but a pin keeps it lit → the click stuck
   });
 
-  it("strip dead-space taps don't release the pin (unpin is scoped to .chart)", async () => {
+  it("only an empty part of the chart lets go; the card's own dead space doesn't", async () => {
     const root = await mountApp();
     click(pickArc(root));
     const lit = litArcs(root).length;
     expect(lit).toBeGreaterThan(0);
 
-    click(root.querySelector(".match-strip")!);          // padding/score area: no [data-action]
+    click(root.querySelector(".match-card")!);          // padding/score area: no [data-action]
     expect(litArcs(root).length).toBe(lit);              // pin survives
-    expect(root.querySelector(".match-strip")).not.toBeNull();
+    expect(root.querySelector(".match-card")).not.toBeNull();
 
-    click(root.querySelector(".chart svg")!);            // truly-empty chart region still unpins
+    click(root.querySelector(".chart svg")!);            // truly-empty chart region lets go
     expect(litArcs(root).length).toBe(0);
+    expect(root.querySelector(".match-card")).toBeNull();
   });
 });
 
@@ -215,7 +226,7 @@ describe("selecting an in-play match lights BOTH contenders' paths", () => {
   for (const status of ["live", "suspended"] as const) {
     it(`${status}: an arc tap lights the paths of both players, not just the ELO favourite's`, async () => {
       const { root, m } = await mountAndSelect(inPlaySnap(status));
-      expect(root.querySelector(".match-strip")).not.toBeNull();
+      expect(root.querySelector(".match-card")).not.toBeNull();
       expect(litOccs(root)).toEqual(new Set([m.p1!, m.p2!]));
     });
   }
@@ -255,27 +266,14 @@ describe("selecting an in-play match lights BOTH contenders' paths", () => {
     expect(occs).toEqual(new Set([m.p1])); // the decided arc pins its winner — loser stays unlit
   });
 
-  it("re-pinning a CONTENDER row keeps the pair lit — the selection, not the pin, owns pair mode", async () => {
+  it("picking one contender swaps the match for their card and lights them alone", async () => {
     const { root, m } = await mountAndSelect();
-    // the arc tap pinned the projected favourite; re-pin the OTHER contender via their row
-    const arc = root.querySelector<HTMLElement>('.sunburst path.arc[data-match="1-0"]')!;
-    const underdog = arc.dataset.occupant === m.p1 ? m.p2! : m.p1!;
-    click(root.querySelector<HTMLElement>(`.leaderboard [data-hl-path][data-occupant="${underdog}"]`)!);
-
-    expect(root.querySelector(".match-strip")).not.toBeNull();
-    expect(litOccs(root)).toEqual(new Set([m.p1, m.p2]));
+    click(root.querySelector<HTMLElement>(`.match-card .mc-name[data-player="${m.p2}"]`)!);
+    expect(root.querySelector(".match-card")).toBeNull();
+    expect(root.querySelector(".player-card")).not.toBeNull();
+    expect(litOccs(root)).toEqual(new Set([m.p2]));
   });
 
-  it("re-pinning a NON-contender row while the in-play match stays selected lights only them", async () => {
-    const { root, m } = await mountAndSelect();
-    const row = [...root.querySelectorAll<HTMLElement>(".leaderboard [data-hl-path][data-occupant]")]
-      .find((r) => r.dataset.occupant !== m.p1 && r.dataset.occupant !== m.p2)!;
-    click(row);
-
-    expect(root.querySelector(".match-strip")).not.toBeNull(); // the selection survives the re-pin
-    const occs = litOccs(root);
-    expect(occs).toEqual(new Set([row.dataset.occupant]));     // …but only the new pin's path lights
-  });
 
   it("the /api/live overlay path (production shape) lights both contenders too", async () => {
     // The raw snapshot still says "scheduled"; only the Flashscore overlay (applyLivePatch in
@@ -296,112 +294,76 @@ describe("selecting an in-play match lights BOTH contenders' paths", () => {
   });
 });
 
-describe("match detail tier (Details ▾)", () => {
-  it("expands behind the strip and ESC unwinds one layer per press: detail → strip", async () => {
+describe("the match card", () => {
+  it("shows everything at once, and ✕ closes it with keyboard focus landing on the wheel", async () => {
     const root = await mountApp();
     click(pickArc(root));
-    expect(root.querySelector(".mi-detail")).toBeNull();                   // strip-first: collapsed by default
-    click(root.querySelector<HTMLElement>(".ms-more")!);
-    expect(root.querySelector(".mi-detail")).not.toBeNull();
-    expect(root.querySelector(".mi-scrim")).not.toBeNull();                // phone scrim exists only while expanded
-
-    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); // rung 1: collapse the tier
-    expect(root.querySelector(".mi-detail")).toBeNull();
-    expect(root.querySelector(".match-strip")).not.toBeNull();             // strip survives
-
-    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); // rung 2: close the strip
-    expect(root.querySelector(".match-strip")).toBeNull();
+    expect(root.querySelector(".match-card .mc-score")).not.toBeNull();
+    click(root.querySelector(".match-card .card-close")!);
+    expect(root.querySelector(".match-card")).toBeNull();
+    expect(litArcs(root).length).toBe(0);                                  // the lit path goes with it
+    expect(document.activeElement).toBe(root.querySelector(".chart"));     // not <body>
   });
 
-  it("the sheet's own chrome (✕/grip/scrim) collapses only the tier, keeping the strip", async () => {
+  it("never moves or rebuilds the wheel's own box: it lives beside it, above the list", async () => {
     const root = await mountApp();
+    const box = root.querySelector(".sunburst")!, svg = root.querySelector(".chart svg");
     click(pickArc(root));
-    click(root.querySelector<HTMLElement>(".ms-more")!);
-    expect(root.querySelector(".mi-detail")).not.toBeNull();
-
-    click(root.querySelector<HTMLElement>(".mi-detail .sheet-close")!);
-    expect(root.querySelector(".mi-detail")).toBeNull();
-    expect(root.querySelector(".match-strip")).not.toBeNull();
-  });
-
-  it("manages keyboard focus: dialog region on expand, back to the Details toggle on collapse and ESC", async () => {
-    const root = await mountApp();
-    click(pickArc(root));
-    click(root.querySelector<HTMLElement>(".ms-more")!);                   // expand
-    // jsdom computes no layout, so offsetParent is null — the desktop branch (display:none
-    // .sheet-bar): focus lands on the region itself, never silently dropping to <body>
-    expect((document.activeElement as HTMLElement).classList.contains("mi-detail")).toBe(true);
-
-    click(root.querySelector<HTMLElement>(".mi-detail .sheet-close")!);    // click-collapse
-    expect(document.activeElement).toBe(root.querySelector('.match-strip [data-action="detail-expand"]'));
-
-    click(root.querySelector<HTMLElement>(".ms-more")!);                   // re-expand
-    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); // ESC-collapse
-    expect(root.querySelector(".mi-detail")).toBeNull();
-    expect(document.activeElement).toBe(root.querySelector('.match-strip [data-action="detail-expand"]'));
-
-    click(root.querySelector<HTMLElement>(".ms-close")!);                  // ✕ closes the match
-    expect((document.activeElement as HTMLElement).classList.contains("chart")).toBe(true); // focus lands, not <body>
-  });
-
-  it("on mobile (sheet laid out) expand focuses the sheet ✕ — the offsetParent-truthy branch", async () => {
-    const root = await mountApp();
-    // jsdom reports offsetParent=null for everything (no layout), so the desktop branch is all
-    // the other test can reach. Emulate a VISIBLE bottom sheet by making offsetParent truthy,
-    // then assert focus lands on the sheet's ✕ (not the region). Restore the descriptor after so
-    // no other test's display:none assumptions leak.
-    const orig = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "offsetParent");
-    Object.defineProperty(HTMLElement.prototype, "offsetParent", { configurable: true, get() { return document.body; } });
-    try {
-      click(pickArc(root));
-      click(root.querySelector<HTMLElement>(".ms-more")!);                 // expand → mobile branch
-      expect(document.activeElement).toBe(root.querySelector(".mi-detail .sheet-close"));
-    } finally {
-      if (orig) Object.defineProperty(HTMLElement.prototype, "offsetParent", orig);
-      else delete (HTMLElement.prototype as unknown as Record<string, unknown>).offsetParent;
-    }
-  });
-
-  it("closing the match clears detailExpanded — the next match opens collapsed", async () => {
-    const root = await mountApp();
-    click(pickArc(root));
-    click(root.querySelector<HTMLElement>(".ms-more")!);                   // expand
-    expect(root.querySelector(".mi-detail")).not.toBeNull();
-
-    click(root.querySelector<HTMLElement>(".ms-close")!);                  // ✕ closes strip AND detail
-    expect(root.querySelector(".match-strip")).toBeNull();
-    expect(root.querySelector(".mi-detail")).toBeNull();
-
-    click(pickArc(root));                                                  // reopen a match
-    expect(root.querySelector(".match-strip")).not.toBeNull();
-    expect(root.querySelector(".mi-detail")).toBeNull();                   // …collapsed, not pre-expanded
+    expect(root.querySelector(".chart svg")).toBe(svg);                    // not even redrawn: only outlined
+    expect(root.querySelector(".side .match-card")).not.toBeNull();
+    expect(box.querySelector(".match-card")).toBeNull();
+    expect(root.querySelector(".sunburst")).toBe(box);
+    const [card, list] = [root.querySelector(".match-card")!, root.querySelector(".leaderboard")!];
+    expect(card.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 });
 
-describe("readout hiding while a match is selected (has-match)", () => {
-  it("survives the pointermove outerHTML readout swap and lifts on close", async () => {
+
+describe("keyboard focus survives what a press does to the page", () => {
+  const press = (el: HTMLElement) => { el.focus(); click(el); };
+  it("a name on the match card leads to the player card, not to the top of the page", async () => {
     const root = await mountApp();
-    const arc = pickArc(root);
-    click(arc);
-    expect(root.querySelector(".readout.has-match")).not.toBeNull();
+    click(pickArc(root));
+    press(root.querySelector<HTMLElement>(".mc-lost .mc-name")!);
+    expect(document.activeElement).toBe(root.querySelector(".player-card .card-close"));
+  });
+  it("handing focus on never scrolls: a redraw must not pull the page back to the button pressed last", async () => {
+    const root = await mountApp();
+    const focus = vi.spyOn(HTMLElement.prototype, "focus");
+    press(root.querySelector<HTMLElement>(".lb-row")!);              // the list is redrawn around the pressed row
+    expect(document.activeElement).toBe(root.querySelector(".lb-row.row-pinned"));
+    expect(focus.mock.calls.length).toBeGreaterThan(2);
+    for (const [how] of focus.mock.calls.slice(1)) expect(how).toEqual({ preventScroll: true }); // [0] is press()'s own
+    focus.mockRestore();
+  });
+  it("Escape inside a card leaves focus on the wheel", async () => {
+    const root = await mountApp();
+    click(pickArc(root));
+    root.querySelector<HTMLElement>(".match-card .mc-name")!.focus();
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    expect(root.querySelector(".match-card")).toBeNull();
+    expect(document.activeElement).toBe(root.querySelector(".chart"));
+  });
+});
 
-    // hover someone ELSE: the hover layer rewrites the element via outerHTML — its class list owns
-    // the class, so the rewrite must re-emit it (a draw()-time class would be dropped here)
-    const pinnedOcc = arc.dataset.occupant!;
-    const other = [...root.querySelectorAll<HTMLElement>(".sunburst path.arc[data-occupant]")]
-      .find((a) => a.dataset.occupant && a.dataset.occupant !== pinnedOcc)!;
-    other.dispatchEvent(new PointerEvent("pointermove", { bubbles: true }));
-    expect(root.querySelector(".readout.has-match")).not.toBeNull();
-
-    click(root.querySelector<HTMLElement>(".ms-close")!);                  // close the match
-    expect(root.querySelector(".readout.has-match")).toBeNull();           // readout returns
+describe("an arc nobody has reached", () => {
+  it("opens its match and lets go of the path that was lit for someone else", async () => {
+    const s = makeSyntheticSnapshot({ tour: "ATP", drawSize: 8, seed: 3, completedRounds: 0 });
+    for (const id of ["0-0", "0-1"]) Object.assign(s.matches[id], { p1: null, p2: null });
+    installFetchStub({ snap: () => s });
+    const root = await mountApp();
+    click(root.querySelector('.sunburst path.arc[data-match="0-3"]')!);
+    expect(litArcs(root).length).toBeGreaterThan(0);
+    click(root.querySelector('.sunburst path.arc[data-match="0-0"]')!);
+    expect(root.querySelector(".match-card")!.textContent).toContain("To be decided");
+    expect(litArcs(root).length).toBe(0);
   });
 });
 
 describe("pin lifecycle", () => {
-  it("a tour/slam switch (resetSelection) clears the pin", async () => {
+  it("a tour/slam switch clears the pin", async () => {
     const root = await mountApp();
-    click(root.querySelector<HTMLElement>(".leaderboard [data-hl-path][data-occupant]")!);
+    click(root.querySelector<HTMLElement>(".leaderboard .row")!);
     expect(litArcs(root).length).toBeGreaterThan(0);
 
     click(root.querySelector<HTMLElement>('[data-action="tour"][data-tour="ATP"]')!);
@@ -411,7 +373,7 @@ describe("pin lifecycle", () => {
 
   it("Escape releases a pinned path", async () => {
     const root = await mountApp();
-    click(root.querySelector<HTMLElement>(".leaderboard [data-hl-path][data-occupant]")!);
+    click(root.querySelector<HTMLElement>(".leaderboard .row")!);
     expect(litArcs(root).length).toBeGreaterThan(0);
 
     window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
@@ -419,101 +381,69 @@ describe("pin lifecycle", () => {
     expect(litArcs(root).length).toBe(0);
   });
 
-  it("a context switch closes the match AND its detail tier (closeMatch in every branch)", async () => {
+  it("another draw closes the match; another lens keeps it (same match, other colours)", async () => {
     const root = await mountApp();
-    // (a) tour switch (resetSelection)
     click(pickArc(root));
-    click(root.querySelector<HTMLElement>(".ms-more")!);
-    expect(root.querySelector(".mi-detail")).not.toBeNull();
+    setLens(root, "seed");
+    expect(root.querySelector(".match-card")).not.toBeNull();
+    expect(litArcs(root).length).toBeGreaterThan(0);
     click(root.querySelector<HTMLElement>('[data-action="tour"][data-tour="ATP"]')!);
-    expect(root.querySelector(".match-strip")).toBeNull();
-    expect(root.querySelector(".mi-detail")).toBeNull();
-    // (b) lens switch (the colordim branch)
-    click(pickArc(root));
-    click(root.querySelector<HTMLElement>(".ms-more")!);
-    click(root.querySelector<HTMLElement>('[data-action="colordim"][data-dim="country"]')!);
-    expect(root.querySelector(".match-strip")).toBeNull();
-    expect(root.querySelector(".mi-detail")).toBeNull();
-    // (c) detailExpanded must not have leaked: the next match opens collapsed
-    click(root.querySelector<HTMLElement>('[data-action="colordim"][data-dim="time"]')!);
-    click(pickArc(root));
-    expect(root.querySelector(".match-strip")).not.toBeNull();
-    expect(root.querySelector(".mi-detail")).toBeNull();
+    expect(root.querySelector(".match-card")).toBeNull();
   });
 });
 
-describe("mobile bottom-sheet invariant", () => {
-  it("a closed drawer always reopens at peek, never expanded", async () => {
-    const root = await mountApp();
-    const panel = () => root.querySelector(".side")!;
-
-    click(root.querySelector<HTMLElement>(".panel-fab")!);           // open (peek)
-    expect(panel().classList.contains("open")).toBe(true);
-    click(root.querySelector<HTMLElement>(".sheet-grip")!);          // expand
-    expect(panel().classList.contains("expanded")).toBe(true);
-    expect(root.querySelector(".lens-scrim")!.classList.contains("open")).toBe(true);
-    click(root.querySelector<HTMLElement>(".sheet-close")!);         // close
-
-    click(root.querySelector<HTMLElement>(".panel-fab")!);           // reopen
-    expect(panel().classList.contains("open")).toBe(true);
-    expect(panel().classList.contains("expanded")).toBe(false);      // back at peek
-    expect(root.querySelector(".lens-scrim")!.classList.contains("open")).toBe(false);
-  });
-});
 
 describe("country lens — nation select vs player pin", () => {
-  it("a nation header selects the country; an expanded player pins", async () => {
-    const root = await mountApp();
-    click(root.querySelector<HTMLElement>('[data-action="colordim"][data-dim="country"]')!);
-
-    // tapping the nation header selects (expands) it — it must NOT pin a player
-    click(root.querySelector<HTMLElement>(".country-panel .ct-row")!);
-    expect(root.querySelector(".country-panel .ct-row.on")).not.toBeNull();
-    expect(pinnedRows(root).length).toBe(0);
-
-    // tapping an expanded player pins their path
-    click(root.querySelector<HTMLElement>(".country-panel .ct-pl[data-hl-path][data-occupant]")!);
-    expect(pinnedRows(root).length).toBeGreaterThan(0);
-    expect(litArcs(root).length).toBeGreaterThan(0);
-  });
-
-  it("a selected nation owns the float readout with its summary card (#7)", async () => {
+  it("a nation row lights the nation; a player under it lights just them", async () => {
     const root = await mountApp();
     setLens(root, "country");
+    click(root.querySelector(".country-panel .ct-row")!);
+    expect(root.querySelector(".ct-row.on")!.getAttribute("aria-expanded")).toBe("true");
+    expect(pinnedRows(root).length).toBe(0);
+    expect(litArcs(root).length).toBe(0);                 // the nation is shown by colour, not by a lit path
 
-    click(root.querySelector<HTMLElement>(".country-panel .ct-row")!);
-    const card = root.querySelector(".readout.ro-float")!;
-    expect(card.classList.contains("ro-nation")).toBe(true);
-    expect(card.textContent).toMatch(/\d+ of \d+ still in|all \d+ out/);
+    click(root.querySelector(".country-panel .ct-pl")!);
+    expect(pinnedRows(root).length).toBe(1);
+    expect(litArcs(root).length).toBeGreaterThan(0);
+    expect(root.querySelector(".player-card")).not.toBeNull();
+  });
 
-    // deselecting the nation hands the slot back to the player card
-    click(root.querySelector<HTMLElement>(".country-panel .ct-row.on")!);
-    expect(root.querySelector(".readout.ro-float.ro-nation")).toBeNull();
+  it("an empty part of the chart lets go of the card first, then of the nation", async () => {
+    const root = await mountApp();
+    setLens(root, "country");
+    click(pickArc(root));
+    expect(root.querySelector(".ct-row.on")).not.toBeNull();
+    click(root.querySelector(".chart svg")!);
+    expect(root.querySelector(".match-card")).toBeNull();
+    expect(root.querySelector(".ct-row.on")).not.toBeNull();
+    click(root.querySelector(".chart svg")!);
+    expect(root.querySelector(".ct-row.on")).toBeNull();
   });
 });
 
-describe("country lens — ARC tap grammar (branch order: hub zoom-out before nation toggle)", () => {
-  it("an arc tap toggles the nation on/off — never pins, never opens the strip, never zooms", async () => {
+describe("country lens — an arc tap means the same as on the others, and lights the nation too", () => {
+  it("opens the match and selects the nation; a second tap zooms", async () => {
     const root = await mountApp();
-    click(root.querySelector<HTMLElement>('[data-action="colordim"][data-dim="country"]')!);
-    click(pickArc(root));
-    expect(root.querySelector(".ct-row.on")).not.toBeNull();   // nation selected…
-    expect(root.querySelector(".match-strip")).toBeNull();     // …no match strip
-    expect(pinnedRows(root).length).toBe(0);                   // …no pin
-    click(pickArc(root));                                      // re-tap the same arc (fresh node post-draw)
-    expect(root.querySelector(".ct-row.on")).toBeNull();       // it keeps toggling…
-    expect(root.querySelector(".crumbs")).toBeNull();          // …it does NOT zoom (no selectedNodeId here)
+    setLens(root, "country");
+    click(qArc(root));
+    expect(root.querySelector(".ct-row.on")).not.toBeNull();
+    expect(root.querySelector(".match-card")).not.toBeNull();
+    expect(litArcs(root).length).toBe(0);                      // one player's path would dim the nation
+    expect(zoomedTo(root)).toBeUndefined();
+    click(qArc(root));
+    expect(zoomedTo(root)).toBeDefined();
+    expect(root.querySelector(".ct-row.on")).not.toBeNull();   // …without dropping the nation
   });
 
-  it("the focused hub still zooms out on the country lens (checked before the nation branch)", async () => {
+  it("the focused hub still zooms out (checked before the nation)", async () => {
     const root = await mountApp();
     mockBack();
-    click(root.querySelector<HTMLElement>('[data-action="colordim"][data-dim="country"]')!);
-    click(root.querySelector<HTMLElement>(".q-owner")!);       // corner label focuses r.0.0
-    expect(root.querySelector(".crumb.cur")!.textContent).toMatch(/'s quarter$/);
-    click(root.querySelector<HTMLElement>('path.arc[data-id="r.0.0"]')!); // tap the focused hub
-    expect(root.querySelector(".crumb.cur")!.textContent).toBe("Top half"); // stepped out one level…
-    expect(root.querySelector(".ct-row.on")).toBeNull();       // …without selecting a nation
+    setLens(root, "country");
+    click(root.querySelector(".corner")!);                     // focuses r.0.0
+    expect(zoomedTo(root)).toMatch(/'s quarter$/);
+    click(root.querySelector('path.arc[data-id="r.0.0"]')!);
+    expect(zoomedTo(root)).toBe("Top half");
+    expect(root.querySelector(".ct-row.on")).toBeNull();
   });
 });
 
@@ -526,7 +456,7 @@ describe("createApp lifecycle", () => {
       if (!root.querySelector(".sunburst path.arc")) throw new Error("bracket not rendered yet");
     });
 
-    click(root.querySelector<HTMLElement>(".leaderboard [data-hl-path][data-occupant]")!);
+    click(root.querySelector<HTMLElement>(".leaderboard .row")!);
     expect(litArcs(root).length).toBeGreaterThan(0);   // pinned
 
     dispose();
@@ -536,7 +466,7 @@ describe("createApp lifecycle", () => {
   });
 });
 
-describe("finalist pill + corner readout", () => {
+describe("finalist pill + tip", () => {
   it("shows a finished slam's champion (flag + surname) in the centre on all three lenses", async () => {
     const root = await mountApp();                            // default SNAP is a fully-played slam → decided champion
     for (const dim of ["time", "seed", "country"]) {
@@ -592,30 +522,39 @@ describe("finalist pill + corner readout", () => {
     }
   });
 
-  it("keeps naming the finalist in the centre while another player is pinned", async () => {
-    const root = await mountApp();                           // finished slam → decided champion pill shows on every lens
+  it("keeps naming the finalist in the centre while another player is picked", async () => {
+    const root = await mountApp();
     const champ = root.querySelector<HTMLElement>('path.arc[data-id="r"]')!.dataset.occupant!;
-    const arc = [...root.querySelectorAll<HTMLElement>("path.arc[data-occupant]")]
-      .find((a) => a.dataset.occupant && a.dataset.occupant !== champ)!;
-    touch(arc); click(arc);                                  // tap pins + opens the strip…
-    click(root.querySelector<HTMLElement>(".ms-close")!);    // …close the strip; the pin survives
-    const pill = root.querySelector(".center-id")!;
-    const strip = root.querySelector(".readout.ro-float .ro-name")!;
-    expect(pill.textContent).not.toBe("");                  // finalist still named at the centre
-    expect(strip.textContent).not.toBe("");                 // readout names the pinned player
-    expect(pill.textContent).not.toBe(strip.textContent);   // …and they are different players
+    click([...root.querySelectorAll<HTMLElement>(".leaderboard .row")].find((r) => r.dataset.occupant !== champ)!);
+    const pill = root.querySelector(".center-id")!.textContent!;
+    expect(pill).not.toBe("");
+    expect(root.querySelector(".player-card h2")!.textContent).not.toContain(pill);
   });
 
-  it("idles the float card until a hover resolves someone other than the finalist", async () => {
+  it("the tip names the arc under the pointer and what happened there, and goes when the pointer does", async () => {
     const root = await mountApp();
-    expect(root.querySelector(".ro-float.ro-idle")).not.toBeNull(); // idle at mount
-    const champ = root.querySelector<HTMLElement>('path.arc[data-id="r"]')!.dataset.occupant!;
-    const arc = [...root.querySelectorAll<HTMLElement>("path.arc[data-occupant]")]
-      .find((a) => a.dataset.occupant && a.dataset.occupant !== champ)!;
-    arc.dispatchEvent(new PointerEvent("pointermove", { bubbles: true }));
-    expect(root.querySelector(".ro-float.ro-idle")).toBeNull();     // hover wakes it
+    expect(tip().hidden).toBe(true);
+    for (const id of ["r", "r.0.0"]) {                               // the champion's own disc counts too
+      const arc = root.querySelector<HTMLElement>(`path.arc[data-id="${id}"]`)!;
+      const m = SNAP.matches[arc.dataset.match!];
+      hover(arc);
+      expect(tip().hidden).toBe(false);
+      expect(tip().textContent).toContain(SNAP.players[arc.dataset.occupant!].name);
+      expect(tip().textContent).toContain(`${SNAP.rounds[m.roundIndex].name}: beat`);
+    }
     root.dispatchEvent(new Event("pointerleave"));
-    expect(root.querySelector(".ro-float.ro-idle")).not.toBeNull(); // leave restores idle
+    expect(tip().hidden).toBe(true);
+  });
+
+  it("the tip names BOTH players of an undecided match, never the predicted winner alone", async () => {
+    const s = makeSyntheticSnapshot({ tour: "ATP", drawSize: 8, seed: 3, completedRounds: 1 });
+    installFetchStub({ snap: () => s });
+    const root = await mountApp();
+    const m = s.matches["1-0"];
+    hover(root.querySelector('path.arc[data-match="1-0"]')!);
+    for (const id of [m.p1!, m.p2!]) expect(tip().textContent).toContain(s.players[id].name.split(" ").pop());
+    hover(root.querySelector('path.arc[data-id="r"]')!);
+    expect(tip().textContent).toContain("To be decided");
   });
 
   it("hovering an arc lights that player's path", async () => {
@@ -645,35 +584,8 @@ describe("finalist pill + corner readout", () => {
       .toBe(true);                                                               // player's, not startArc's
   });
 
-  it("keeps the lens panel in the side column when a match opens (strip lives above the wheel)", async () => {
-    const root = await mountApp();
-    click(pickArc(root));
-    expect(root.querySelector(".sunburst .match-strip")).not.toBeNull(); // strip in the wheel column…
-    expect(root.querySelector(".side .leaderboard")).not.toBeNull();     // …lens panel untouched beside it
-    expect(root.querySelector(".side .match-strip")).toBeNull();         // nothing stacks in .side anymore
-  });
 });
 
-describe("float card never hides what the user is pointing at (idle = input state)", () => {
-  it("shows the finalist's card when their own arc is hovered", async () => {
-    const root = await mountApp();
-    const disc = root.querySelector<HTMLElement>('path.arc[data-id="r"]')!;
-    disc.dispatchEvent(new PointerEvent("pointermove", { bubbles: true }));
-    expect(root.querySelector(".ro-float.ro-idle")).toBeNull();
-    expect(root.querySelector(".ro-float .ro-name")).not.toBeNull();
-  });
-
-  it("previews the finalist over a pinned card instead of blanking it", async () => {
-    const root = await mountApp();
-    click(root.querySelector<HTMLElement>(".leaderboard [data-hl-path][data-occupant]")!); // pin someone
-    const disc = root.querySelector<HTMLElement>('path.arc[data-id="r"]')!;
-    disc.dispatchEvent(new PointerEvent("pointermove", { bubbles: true }));
-    expect(root.querySelector(".ro-float.ro-idle")).toBeNull(); // champion preview, not a blank
-    root.dispatchEvent(new Event("pointerleave"));
-    expect(root.querySelector(".ro-float.ro-idle")).toBeNull(); // pinned card returns
-  });
-
-});
 
 // the depth-2 arc "r.0.0" of the 8-draw fixture: a quarter — non-leaf, never the root
 const qArc = (root: HTMLElement) => root.querySelector<HTMLElement>('path.arc[data-id="r.0.0"]')!;
@@ -682,22 +594,22 @@ const esc = () => window.dispatchEvent(new KeyboardEvent("keydown", { key: "Esca
 const mockBack = () => vi.spyOn(history, "back").mockImplementation(() => {});
 
 describe("tap-again zoom + hub zoom-out (focus grammar)", () => {
-  it("re-tapping the selected non-leaf arc focuses that section; strip flips to Reset zoom", async () => {
+  it("re-tapping the selected non-leaf arc focuses that section; the card then offers the way out", async () => {
     const root = await mountApp();
     mockBack();
-    click(qArc(root));                                                // tap 1: select (pin + strip)
-    expect(root.querySelector(".match-strip")).not.toBeNull();
-    expect(root.querySelector(".crumbs")).toBeNull();                 // not focused yet
+    click(qArc(root));                                                // tap 1: select
+    expect(root.querySelector(".match-card")).not.toBeNull();
+    expect(root.querySelector('.corner[data-id=""]')).toBeNull();                 // not focused yet
     click(qArc(root));                                                // tap 2: zoom to its own section
-    expect(root.querySelector(".crumbs")).not.toBeNull();             // focused…
+    expect(root.querySelector('.corner[data-id=""]')).not.toBeNull();             // focused…
     expect(root.querySelector('path.arc[data-id="r"]')).toBeNull();   // …arcs outside the section gone
-    expect(root.querySelector(".match-strip")).not.toBeNull();        // selection survives the zoom
-    const zoomBtn = root.querySelector<HTMLElement>(".ms-zoom")!;
-    expect(zoomBtn.textContent).toBe("Reset zoom");
+    expect(root.querySelector(".match-card")).not.toBeNull();        // selection survives the zoom
+    const zoomBtn = root.querySelector<HTMLElement>('.card-actions [data-action="focus"]')!;
+    expect(zoomBtn.textContent).toBe("Zoom out");
     expect(zoomBtn.dataset.id).toBe("");                              // routed through setFocus(undefined)…
     click(zoomBtn);
-    expect(root.querySelector(".crumbs")).toBeNull();                 // …which exits the zoom
-    expect(root.querySelector(".match-strip")).not.toBeNull();        // but is NOT the nuclear reset:
+    expect(root.querySelector('.corner[data-id=""]')).toBeNull();                 // …which exits the zoom
+    expect(root.querySelector(".match-card")).not.toBeNull();        // but is NOT the nuclear reset:
     expect(litArcs(root).length).toBeGreaterThan(0);                  // match + pin both survive
   });
 
@@ -705,7 +617,7 @@ describe("tap-again zoom + hub zoom-out (focus grammar)", () => {
     const root = await mountApp();
     const leaf = () => root.querySelector<HTMLElement>('path.arc[data-id="r.0.0.0"]')!;
     click(leaf()); click(leaf());
-    expect(root.querySelector(".crumbs")).not.toBeNull();
+    expect(root.querySelector('.corner[data-id=""]')).not.toBeNull();
     expect(root.querySelector('path.arc[data-id="r.0.0"]')).not.toBeNull(); // parent is the new hub
     expect(root.querySelector('path.arc[data-id="r.0"]')).toBeNull();       // grandparent is outside
     expect(leaf()).not.toBeNull();                                          // the tapped leaf stays in view
@@ -716,108 +628,102 @@ describe("tap-again zoom + hub zoom-out (focus grammar)", () => {
     mockBack();
     click(qArc(root)); click(qArc(root));                             // focus r.0.0
     click(qArc(root));                                                // hub tap → out to r.0
-    expect(root.querySelector(".crumb.cur")!.textContent).toBe("Top half");
+    expect(zoomedTo(root)).toBe("Top half");
     expect(root.querySelector('path.arc[data-id="r.0.1"]')).not.toBeNull(); // sibling back in view
     click(root.querySelector<HTMLElement>('path.arc[data-id="r.0"]')!);     // hub again → full draw
-    expect(root.querySelector(".crumbs")).toBeNull();
+    expect(root.querySelector('.corner[data-id=""]')).toBeNull();
     expect(root.querySelector('path.arc[data-id="r"]')).not.toBeNull();
   });
 
-  it("keeps '⊕ Zoom' (drill-in) for a match selected while focused ELSEWHERE — never a surprise reset", async () => {
+  it("keeps 'Zoom in here' for a match selected while focused ELSEWHERE — never a surprise reset", async () => {
     const root = await mountApp();
     mockBack();
     const half = () => root.querySelector<HTMLElement>('path.arc[data-id="r.0"]')!;
     click(half()); click(half());                                     // focus the Top half
-    expect(root.querySelector(".ms-zoom")!.textContent).toBe("Reset zoom"); // at its own section
+    expect(root.querySelector('.card-actions [data-action="focus"]')!.textContent).toBe("Zoom out"); // at its own section
     click(root.querySelector<HTMLElement>('path.arc[data-id="r.0.0.0"]')!); // select a match deeper in
-    const zoom = root.querySelector<HTMLElement>(".ms-zoom")!;
-    expect(zoom.textContent).toBe("⊕ Zoom");                          // NOT inverted to "Reset zoom"
+    const zoom = root.querySelector<HTMLElement>('.card-actions [data-action="focus"]')!;
+    expect(zoom.textContent).toBe("Zoom in here");                          // NOT inverted to "Zoom out"
     expect(zoom.dataset.id).toBe("r.0.0");                            // targets the match's own section
     click(zoom);                                                      // …and drills into it
-    expect(root.querySelector(".crumb.cur")!.textContent).toMatch(/'s quarter$/);
+    expect(zoomedTo(root)).toMatch(/'s quarter$/);
     // the still-selected leaf now sits INSIDE the focused quarter: there is nothing deeper to
-    // zoom into, and a "Reset zoom" here would eject to the full draw — so the button is gone
-    // (crumbs/hub handle the step-out). See the dedicated leaf-inside-focus case below.
-    expect(root.querySelector(".ms-zoom")).toBeNull();
+    // zoom into, and a "Zoom out" here would eject to the full draw — so the button is gone
+    // (the corners and the hub handle the step-out). See the dedicated leaf-inside-focus case below.
+    expect(root.querySelector('.card-actions [data-action="focus"]')).toBeNull();
   });
 
-  it("⊕ Zoom drills into the selected node's own section even when the focused view doesn't show it", async () => {
+  it("'Zoom in here' drills into the selected node's own section even when the focused view doesn't show it", async () => {
     const root = await mountApp();
     mockBack();
     click(root.querySelector<HTMLElement>('path.arc[data-id="r.1.0"]')!);   // select a quarter…
-    click(root.querySelector<HTMLElement>('.q-owner-btn[data-id="r.0.0"]')!); // …then zoom another
+    click(root.querySelector<HTMLElement>('.corner[data-id="r.0.0"]')!); // …then zoom another
     expect(root.querySelector('path.arc[data-id="r.1.0"]')).toBeNull();     // so its arc isn't drawn
-    expect(root.querySelector<HTMLElement>(".ms-zoom")!.dataset.id).toBe("r.1.0"); // not its parent, r.1
+    expect(root.querySelector<HTMLElement>('.card-actions [data-action="focus"]')!.dataset.id).toBe("r.1.0"); // not its parent, r.1
   });
 
   it("hides the zoom control for a leaf selected INSIDE its already-focused section (no eject-to-full-draw)", async () => {
     const root = await mountApp();
     mockBack();
     click(qArc(root)); click(qArc(root));                             // focus the quarter r.0.0
-    expect(root.querySelector(".ms-zoom")!.textContent).toBe("Reset zoom"); // AT the focused node itself
+    expect(root.querySelector('.card-actions [data-action="focus"]')!.textContent).toBe("Zoom out"); // AT the focused node itself
     click(root.querySelector<HTMLElement>('path.arc[data-id="r.0.0.0"]')!);  // select a leaf inside it
-    expect(root.querySelector(".match-strip")).not.toBeNull();       // strip still names the leaf's match…
-    expect(root.querySelector(".crumbs")).not.toBeNull();            // …still focused on the quarter…
-    expect(root.querySelector(".ms-zoom")).toBeNull();               // …but no surprise "Reset zoom" to eject with
+    expect(root.querySelector(".match-card")).not.toBeNull();       // the card still names the leaf's match…
+    expect(root.querySelector('.corner[data-id=""]')).not.toBeNull();            // …still focused on the quarter…
+    expect(root.querySelector('.card-actions [data-action="focus"]')).toBeNull();               // …but no surprise "Zoom out" to eject with
   });
 
-  it("focusing the root is a no-op: setFocus('r') normalizes to no focus, no history entry", async () => {
+  it("the final has no section of its own: no zoom button, and an #r address is no zoom", async () => {
     const root = await mountApp();
     const push = vi.spyOn(history, "pushState");
-    click(root.querySelector<HTMLElement>('path.arc[data-id="r"]')!); // select the final (hub arc)
-    const zoom = root.querySelector<HTMLElement>(".ms-zoom")!;
-    expect(zoom.dataset.id).toBe("r");                                // the root section IS the full draw
-    click(zoom);
-    expect(root.querySelector(".crumbs")).toBeNull();                 // no crumbs…
-    expect(root.querySelector(".ms-zoom")!.textContent).toContain("Zoom"); // …still unfocused
-    expect(push).not.toHaveBeenCalled();                              // …and no entry pushed
+    click(root.querySelector<HTMLElement>('path.arc[data-id="r"]')!);
+    expect(root.querySelector(".match-card h2")!.textContent).toBe("Final");
+    expect(root.querySelector('.card-actions [data-action="focus"]')).toBeNull();
+    window.dispatchEvent(new PopStateEvent("popstate", { state: { f: "r" } }));
+    expect(zoomedTo(root)).toBeUndefined();
+    expect(push).not.toHaveBeenCalled();
   });
 });
 
-describe("focus crumbs", () => {
-  it("renders ‹ Full draw + tappable ancestors + the current section name", async () => {
-    const root = await mountApp();
-    click(qArc(root)); click(qArc(root));                             // focus the quarter r.0.0
-    const chips = [...root.querySelectorAll<HTMLElement>(".crumbs .crumb")];
-    expect(chips[0].textContent).toBe("‹ Full draw");
-    expect(chips[0].dataset.id).toBe("");
-    expect(chips[1].textContent).toBe("Top half");                    // ancestor chip
-    expect(chips[1].dataset.id).toBe("r.0");
-    expect(root.querySelector(".crumb.cur")!.textContent).toMatch(/'s quarter$/);
-  });
+describe("the corners of a zoomed wheel", () => {
+  const corners = (root: HTMLElement) =>
+    Object.fromEntries([...root.querySelectorAll<HTMLElement>(".corner")].map((c) => [c.classList[1], c.dataset.id]));
 
-  it("the empty-id 'Full draw' crumb clears focus (guard accepts data-id='')", async () => {
+  it("lead out to the full draw, out one level, and to the sections either side", async () => {
+    installFetchStub({ snap: () => makeSyntheticSnapshot({ tour: "ATP", drawSize: 32, seed: 3 }) });
     const root = await mountApp();
     mockBack();
-    click(qArc(root)); click(qArc(root));
-    expect(root.querySelector(".crumbs")).not.toBeNull();
-    click(root.querySelector<HTMLElement>('.crumb[data-id=""]')!);
-    expect(root.querySelector(".crumbs")).toBeNull();
+    const arc = () => root.querySelector<HTMLElement>('path.arc[data-id="r.0.0.0"]')!;
+    click(arc()); click(arc());
+    expect(corners(root)).toEqual({ tl: "", tr: "r.0.0", bl: "r.1.1.1", br: "r.0.0.1" });
+    click(root.querySelector(".corner.br")!);
+    expect(corners(root)).toEqual({ tl: "", tr: "r.0.0", bl: "r.0.0.0", br: "r.0.1.0" });
+    click(root.querySelector('.corner[data-id=""]')!);
+    expect(zoomedTo(root)).toBeUndefined();
     expect(root.querySelector('path.arc[data-id="r"]')).not.toBeNull(); // full draw restored
   });
 
-  it("an ancestor chip jumps to that level (no extra history entry)", async () => {
+  it("a half has no level between it and the full draw, so it offers just the one way out", async () => {
     const root = await mountApp();
     const push = vi.spyOn(history, "pushState");
     click(qArc(root)); click(qArc(root));                             // focus r.0.0 (1 push)
-    click(root.querySelector<HTMLElement>('.crumb[data-id="r.0"]')!); // jump up to the half
-    expect(root.querySelector(".crumb.cur")!.textContent).toBe("Top half");
+    click(root.querySelector(".corner.tr")!);                         // out to the half
+    expect(zoomedTo(root)).toBe("Top half");
+    expect(corners(root)).toEqual({ tl: "", bl: "r.1", br: "r.1" });
     expect(push).toHaveBeenCalledTimes(1);                            // level change replaced, not pushed
   });
 
-  it("builds a multi-ancestor trail (2+ tappable ancestors) when focused 3 levels deep", async () => {
-    // the default 8-draw only reaches depth 2 (one ancestor chip); a 32-draw lets us focus a
-    // depth-3 section so the trail-building slice(1,-1) must emit BOTH ancestor chips
-    const deep = makeSyntheticSnapshot({ tour: "ATP", drawSize: 32, seed: 3 });
-    installFetchStub({ snap: () => deep });
+  it("keep keyboard focus in place while stepping, and on the wheel when the corner is gone", async () => {
     const root = await mountApp();
     mockBack();
-    const arc = () => root.querySelector<HTMLElement>('path.arc[data-id="r.0.0.0"]')!; // depth-3 node WITH children
-    click(arc()); click(arc());                                        // re-tap → focus r.0.0.0
-    const chips = [...root.querySelectorAll<HTMLElement>('.crumbs .crumb[data-action="focus"]')];
-    // ‹ Full draw (id="") + Top half (r.0) + the quarter (r.0.0) — two real ancestors, in order
-    expect(chips.map((c) => c.dataset.id)).toEqual(["", "r.0", "r.0.0"]);
-    expect(root.querySelector(".crumb.cur[aria-current]")).not.toBeNull(); // current section, inert + marked
+    const press = (sel: string) => { const el = root.querySelector<HTMLElement>(sel)!; el.focus(); click(el); };
+    const at = () => (document.activeElement as HTMLElement).className;
+    press(".corner.br");                                              // a quarter's name…
+    expect(at()).toBe("corner br");                                   // …becomes "next section"
+    press(".corner.br");
+    expect(at()).toBe("corner br");
+    press(".corner.tr");                                              // out to a half, which has no such corner
+    expect(document.activeElement).toBe(root.querySelector(".chart"));
   });
 });
 
@@ -839,7 +745,7 @@ describe("focus history discipline (V1-simple: one entry per focus session)", ()
     expect(push).toHaveBeenCalledTimes(1);                   // a level CHANGE never adds an entry
     expect(replace).toHaveBeenLastCalledWith({ f: "r.0" }, "", "/atp/2026/roland-garros#r.0");
 
-    click(root.querySelector<HTMLElement>('.crumb[data-id=""]')!); // ‹ Full draw
+    click(root.querySelector<HTMLElement>('.corner[data-id=""]')!); // ‹ Full draw
     expect(back).toHaveBeenCalledTimes(1);                   // gave our entry back…
     esc(); esc(); esc();                                     // unwind everything else
     expect(back).toHaveBeenCalledTimes(1);                   // …exactly once — nothing left to pop
@@ -851,10 +757,10 @@ describe("focus history discipline (V1-simple: one entry per focus session)", ()
     mockBack();
     click(qArc(root)); click(qArc(root));                    // enter focus → push #1
     expect(push).toHaveBeenCalledTimes(1);
-    click(root.querySelector<HTMLElement>('.crumb[data-id=""]')!); // clear focus (pin + selection survive)
-    expect(root.querySelector(".crumbs")).toBeNull();
+    click(root.querySelector<HTMLElement>('.corner[data-id=""]')!); // clear focus (pin + selection survive)
+    expect(root.querySelector('.corner[data-id=""]')).toBeNull();
     click(qArc(root));                                       // selection survived → re-tap re-enters focus
-    expect(root.querySelector(".crumbs")).not.toBeNull();
+    expect(root.querySelector('.corner[data-id=""]')).not.toBeNull();
     expect(push).toHaveBeenCalledTimes(2);                   // a FRESH push, not a replace — ownsEntry was reset
   });
 
@@ -869,7 +775,7 @@ describe("focus history discipline (V1-simple: one entry per focus session)", ()
     expect(push).toHaveBeenCalledTimes(1);                   // …via a NEW view entry (Back returns to the zoom)…
     expect(push).toHaveBeenLastCalledWith(null, "", "/atp/2026/roland-garros");
     expect(back).not.toHaveBeenCalled();                     // …never popped (no async back()/pushState race)
-    expect(root.querySelector(".crumbs")).toBeNull();        // focus cleared with the old draw
+    expect(root.querySelector('.corner[data-id=""]')).toBeNull();        // focus cleared with the old draw
   });
 
   it("a tour switch with NO focus owned does not touch history (back stays untouched)", async () => {
@@ -886,12 +792,12 @@ describe("focus history discipline (V1-simple: one entry per focus session)", ()
     const root = await mountApp();
     const push = vi.spyOn(history, "pushState");
     window.dispatchEvent(new PopStateEvent("popstate", { state: { f: "r.0" } })); // Forward into focus
-    expect(root.querySelector(".crumb.cur")!.textContent).toBe("Top half");
+    expect(zoomedTo(root)).toBe("Top half");
     expect(push).not.toHaveBeenCalled();                     // adopt the entry, never re-push it
     window.dispatchEvent(new PopStateEvent("popstate", { state: null }));         // Back to base
-    expect(root.querySelector(".crumbs")).toBeNull();        // focus exits in one step
+    expect(root.querySelector('.corner[data-id=""]')).toBeNull();        // focus exits in one step
     window.dispatchEvent(new PopStateEvent("popstate", { state: { f: "r.0.0.0.0" } })); // deeper than the draw
-    expect(root.querySelector(".crumbs")).toBeNull();        // unresolvable id → no focus
+    expect(root.querySelector('.corner[data-id=""]')).toBeNull();        // unresolvable id → no focus
   });
 });
 
@@ -902,16 +808,16 @@ describe("startup history scrub (no deep-link restore — the URL must not lie)"
     const root = await mountApp();
     expect(location.hash).toBe("");                       // the URL no longer claims a focus…
     expect(history.state).toBeNull();                     // …and the entry carries no stale {f}
-    expect(root.querySelector(".crumbs")).toBeNull();     // (deep-link restore is deliberately absent)
+    expect(root.querySelector('.corner[data-id=""]')).toBeNull();     // (deep-link restore is deliberately absent)
 
     // focus then clear with jsdom's REAL (async) history.back(): it lands on the scrubbed
     // entry, whose popstate must normalize to "no focus" — before the scrub, the stale
     // hash/{f} would have silently turned the clear into "zoom back to a stale section"
     click(qArc(root)); click(qArc(root));
     expect(location.hash).toBe("#r.0.0");
-    click(root.querySelector<HTMLElement>('.crumb[data-id=""]')!);
+    click(root.querySelector<HTMLElement>('.corner[data-id=""]')!);
     await waitFor(() => { if (location.hash) throw new Error("entry not popped yet"); });
-    expect(root.querySelector(".crumbs")).toBeNull();     // the clear stayed a clear
+    expect(root.querySelector('.corner[data-id=""]')).toBeNull();     // the clear stayed a clear
   });
 });
 
@@ -970,7 +876,7 @@ describe("URL routing (shareable deep links)", () => {
     history.replaceState({ f: "r.0.0" }, "", "/atp/2026/wimbledon?view=country#r.0.0");
     const root = await mountApp();
     expect(location.hash).toBe("");                                              // zoom is session-only → scrubbed
-    expect(root.querySelector(".crumbs")).toBeNull();                            // …not restored into focus
+    expect(root.querySelector('.corner[data-id=""]')).toBeNull();                            // …not restored into focus
     expect(slamActive(root)).toBe("wimbledon");                                  // …but the shared VIEW survives
     expect(root.querySelector(".country-panel")).not.toBeNull();
     expect(url()).toBe("/atp/2026/wimbledon?view=country");
@@ -1026,13 +932,13 @@ describe("URL routing (shareable deep links)", () => {
     click(qArc(root)); click(qArc(root));                   // zoom into the quarter r.0.0
     setLens(root, "seed");                                  // recolour the zoomed view → seed (replace, keeps zoom)
     expect(root.querySelector(".seed-panel")).not.toBeNull();
-    expect(root.querySelector(".crumbs")).not.toBeNull();   // still zoomed
+    expect(root.querySelector('.corner[data-id=""]')).not.toBeNull();   // still zoomed
     // exit the zoom via the "Full draw" crumb → setFocus(undefined) (replaceState scrub + back())
-    click(root.querySelector<HTMLElement>('.crumb[data-id=""]')!);
+    click(root.querySelector<HTMLElement>('.corner[data-id=""]')!);
     // the real browser now lands on the pre-zoom entry, whose URL still encodes the OLD time lens
     history.replaceState(null, "", "/atp/2026/roland-garros");
     window.dispatchEvent(new PopStateEvent("popstate", { state: null }));
-    expect(root.querySelector(".crumbs")).toBeNull();        // zoom exited…
+    expect(root.querySelector('.corner[data-id=""]')).toBeNull();        // zoom exited…
     expect(root.querySelector(".seed-panel")).not.toBeNull(); // …and the seed lens the user chose stuck
   });
 
@@ -1059,79 +965,49 @@ describe("URL routing (shareable deep links)", () => {
   });
 });
 
-describe("ESC ladder (one layer per press, focus last)", () => {
-  it("unwinds menu → detail tier → strip → drawer → pin → focus, in that order", async () => {
+describe("ESC ladder (one layer per press, zoom last)", () => {
+  it("unwinds menu → card → nation → zoom, in that order", async () => {
     const root = await mountApp();
     mockBack();
-    click(qArc(root)); click(qArc(root));                                          // pin + strip + focus
-    click(root.querySelector<HTMLElement>(".ms-more")!);                           // expand the detail tier
-    click(root.querySelector<HTMLElement>(".panel-fab")!);                         // open the lens drawer
-    click(root.querySelector<HTMLElement>('[data-action="toggle-menu"][data-menu="slam"]')!); // open a menu
+    setLens(root, "country");
+    click(qArc(root)); click(qArc(root));                                          // nation + match + zoom
+    click(root.querySelector<HTMLElement>('[data-action="toggle-menu"]')!);
 
-    esc(); expect(root.querySelector(".dd-pop")).toBeNull();                       // 1: menu
-    expect(root.querySelector(".mi-detail")).not.toBeNull();
-    esc(); expect(root.querySelector(".mi-detail")).toBeNull();                    // 2: detail tier
-    expect(root.querySelector(".match-strip")).not.toBeNull();
-    esc(); expect(root.querySelector(".match-strip")).toBeNull();                  // 3: strip
-    esc(); expect(root.querySelector(".side.open")).toBeNull();             // 4: drawer
-    expect(litArcs(root).length).toBeGreaterThan(0);
-    esc(); expect(litArcs(root).length).toBe(0);                                   // 5: pin
-    expect(root.querySelector(".crumbs")).not.toBeNull();
-    esc(); expect(root.querySelector(".crumbs")).toBeNull();                       // 6: focus — last resort
+    esc(); expect(root.querySelector(".dd-pop")).toBeNull();
+    expect(root.querySelector(".match-card")).not.toBeNull();
+    esc(); expect(root.querySelector(".match-card")).toBeNull();
+    expect(root.querySelector(".ct-row.on")).not.toBeNull();
+    esc(); expect(root.querySelector(".ct-row.on")).toBeNull();
+    expect(zoomedTo(root)).toBeDefined();
+    esc(); expect(zoomedTo(root)).toBeUndefined();
   });
 });
 
-describe("quarter-owner corner labels", () => {
-  it("renders four tappable handles that focus their quarter; hidden entirely while focused", async () => {
+describe("the corners of the full draw", () => {
+  it("are four real buttons that zoom to their quarter, and come back with the full draw", async () => {
     const root = await mountApp();
     mockBack();
-    const labels = root.querySelectorAll<HTMLElement>(".sunburst .q-owner");
-    expect(labels).toHaveLength(4);
-    expect(labels[0].dataset.id).toBe("r.0.0");
-
-    click(labels[0]);                                                  // tap = focus that quarter
-    expect(root.querySelector(".crumbs")).not.toBeNull();
-    expect(root.querySelector(".crumb.cur")!.textContent).toMatch(/'s quarter$/);
-    expect(root.querySelector(".q-owner")).toBeNull();                 // corners vacate in focus mode
-    esc();                                                             // focus is the only layer up
-    expect(root.querySelectorAll(".q-owner")).toHaveLength(4);         // back with the full draw
+    const ids = () => [...root.querySelectorAll<HTMLElement>("button.corner")].map((c) => c.dataset.id);
+    expect(ids()).toEqual(["r.0.0", "r.0.1", "r.1.0", "r.1.1"]);
+    click(root.querySelector(".corner")!);
+    expect(zoomedTo(root)).toMatch(/'s quarter$/);
+    esc();                                                             // zoom is the only layer up
+    expect(ids()).toEqual(["r.0.0", "r.0.1", "r.1.0", "r.1.1"]);
   });
 
-  it("focuses on the country lens too (labels aren't arcs — no nation-toggle override)", async () => {
+  it("keep the lit player's own corner bright while the rest dim", async () => {
     const root = await mountApp();
-    mockBack();
-    click(root.querySelector<HTMLElement>('[data-action="colordim"][data-dim="country"]')!);
-    click(root.querySelector<HTMLElement>(".q-owner")!);
-    expect(root.querySelector(".crumbs")).not.toBeNull();              // the tap navigated…
-    expect(root.querySelector(".ct-row.on")).toBeNull();               // …it never selected a nation
-  });
-
-  it("keeps the lit player's own corner at full opacity (.q-hl) while dim-mode engages", async () => {
-    const root = await mountApp();
-    const label = [...root.querySelectorAll<HTMLElement>(".q-owner")].find((l) => l.dataset.occupant)!;
-    const occ = label.dataset.occupant!;
-    const arc = root.querySelector<HTMLElement>(`.sunburst path.arc[data-occupant="${occ}"]`)!;
-    arc.dispatchEvent(new PointerEvent("pointermove", { bubbles: true }));
+    const corner = [...root.querySelectorAll<HTMLElement>(".corner")].find((l) => l.dataset.occupant)!;
+    hover(root.querySelector(`path.arc[data-occupant="${corner.dataset.occupant}"]`)!);
     expect(root.querySelector(".sunburst")!.classList.contains("arc-dim-mode")).toBe(true);
-    expect(label.classList.contains("q-hl")).toBe(true);               // their corner never self-dims
+    expect(corner.classList.contains("arc-hl")).toBe(true);
     root.dispatchEvent(new Event("pointerleave"));
-    expect(label.classList.contains("q-hl")).toBe(false);              // cleared with the highlight
-  });
-
-  it("exposes 4 sr-only keyboard twins — the svg is role=img, so its labels are presentational", async () => {
-    const root = await mountApp();
-    mockBack();
-    const btns = root.querySelectorAll<HTMLElement>(".sunburst button.q-owner-btn");
-    expect(btns).toHaveLength(4);
-    expect(btns[0].dataset.id).toBe("r.0.0");
-    click(btns[0]);                                                    // keyboard-reachable entry into focus
-    expect(root.querySelector(".crumbs")).not.toBeNull();
-    expect(root.querySelector(".q-owner-btn")).toBeNull();             // gone while focused, like the labels
+    expect(corner.classList.contains("arc-hl")).toBe(false);
   });
 });
 
 describe("centre pill while focused", () => {
-  it("restores the pill naming the focused occupant (their on-arc hub label is dropped) and idles the card", async () => {
+  it("restores the pill naming the focused occupant (their on-arc hub label is dropped)", async () => {
     const root = await mountApp();                                    // finished slam → decided focus occupant shows on every lens
     mockBack();
     click(qArc(root)); click(qArc(root));                             // focus the quarter
@@ -1140,10 +1016,8 @@ describe("centre pill while focused", () => {
     expect(root.querySelector(".center-id")!.textContent).toContain(name);  // pill restored in focus mode
     // the pill carries the name — the hub must not also label it on-arc (anchors.delete(focusId))
     expect([...root.querySelectorAll(".arc-label")].map((t) => t.textContent)).not.toContain(name);
-    esc(); esc();                                                     // close strip, unpin (focus stays)
-    expect(root.querySelector(".crumbs")).not.toBeNull();
+    esc();                                                            // close the card (zoom stays)
     expect(root.querySelector(".center-id")).not.toBeNull();          // pill still names the occupant…
-    expect(root.querySelector(".ro-float.ro-idle")).not.toBeNull();   // …so the idle card never doubles it
   });
 
   it("falls back to the section-title pill when the focused node has no occupant (all-TBD)", async () => {
@@ -1154,10 +1028,10 @@ describe("centre pill while focused", () => {
     installFetchStub({ snap: () => tbd });
     const root = await mountApp();
     setLens(root, "seed");                                               // the all-TBD section-title fallback is Seed-only
-    click(root.querySelector<HTMLElement>('.q-owner[data-id="r.0.0"]')!); // caption-only, still tappable
+    click(root.querySelector<HTMLElement>('.corner[data-id="r.0.0"]')!); // caption-only, still tappable
     const pill = root.querySelector(".center-id.center-sec")!;
     expect(pill).not.toBeNull();
-    expect(pill.textContent).toBe("QF section");                      // sectionTitle's round fallback
+    expect(pill.textContent).toBe("Quarter 1");                        // what its corner said too
     // …but the section-title fallback (no occupant) is Seed-only — Time/Country keep a clean centre
     for (const dim of ["time", "country"]) {
       setLens(root, dim);
@@ -1199,21 +1073,6 @@ describe("centre pill while focused", () => {
   });
 });
 
-describe("quarter-focus keyboard handles (sr-only twin → visible focus surrogate)", () => {
-  it("mirrors sr-only button focus onto the matching SVG corner handle (.q-focus)", async () => {
-    const root = await mountApp();
-    // the SVG corner is role=img/presentational; the sr-only <button> is the keyboard entry —
-    // and its 1px-clipped ring is invisible, so focusing it must light the matching corner
-    const btn = root.querySelector<HTMLElement>('.q-owner-btn[data-id="r.0.0"]')!;
-    const corner = () => root.querySelector('.q-owner[data-id="r.0.0"]')!;
-    expect(btn).not.toBeNull();
-    expect(corner().classList.contains("q-focus")).toBe(false);
-    btn.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
-    expect(corner().classList.contains("q-focus")).toBe(true);        // lit on focus…
-    btn.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
-    expect(corner().classList.contains("q-focus")).toBe(false);       // …cleared on blur
-  });
-});
 
 describe("Help modal (sourced from docs/HELP.md)", () => {
   // The overlay lives in its own host appended to <body> (OUTSIDE #app), so a background redraw
@@ -1291,7 +1150,7 @@ describe("Help modal (sourced from docs/HELP.md)", () => {
   it("dismisses an open top-bar dropdown when Help opens (no stale menu behind the inert modal)", async () => {
     const root = await mountApp();
     const helpBtn = () => root.querySelector<HTMLElement>('.ctrl.help[data-action="toggle-help"]')!;
-    const slamTrig = root.querySelector<HTMLElement>('[data-action="toggle-menu"][data-menu="slam"]')!;
+    const slamTrig = root.querySelector<HTMLElement>('[data-action="toggle-menu"]')!;
 
     click(slamTrig);
     expect(root.querySelector(".dd-pop")).not.toBeNull();         // the slam menu is open…
@@ -1308,27 +1167,29 @@ describe("Help modal (sourced from docs/HELP.md)", () => {
   });
 });
 
-describe("top-bar dropdowns redraw the header alone", () => {
+describe("the draw picker redraws the header alone", () => {
   const menu = (root: HTMLElement) => root.querySelector(".dd-pop");
-  const trigger = (root: HTMLElement) => root.querySelector<HTMLElement>('[data-action="toggle-menu"][data-menu="lens"]')!;
+  const trigger = (root: HTMLElement) => root.querySelector<HTMLElement>('[data-action="toggle-menu"]')!;
 
   it("opens and closes without rebuilding the wheel", async () => {
     const root = await mountApp();
-    const wheel = root.querySelector(".chart");
+    const wheel = root.querySelector(".chart svg");
     click(trigger(root));
     expect(menu(root)).not.toBeNull();
-    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    esc();
     expect(menu(root)).toBeNull();
-    expect(root.querySelector(".chart")).toBe(wheel);
+    expect(root.querySelector(".chart svg")).toBe(wheel);
   });
 
-  it("an outside press detaches what was under it, so its click can't also act", async () => {
+  it("an outside press closes it and nothing else: the click it becomes doesn't also act", async () => {
     const root = await mountApp();
+    const press = (el: Element) => { el.dispatchEvent(new Event("pointerdown", { bubbles: true })); click(el); };
     click(trigger(root));
-    const arc = pickArc(root);
-    arc.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+    press(pickArc(root));
     expect(menu(root)).toBeNull();
-    expect(arc.isConnected).toBe(false);
+    expect(root.querySelector(".match-card")).toBeNull();
+    press(pickArc(root));                                          // the next one does
+    expect(root.querySelector(".match-card")).not.toBeNull();
   });
 });
 
@@ -1386,16 +1247,19 @@ describe("live polling", () => {
     const before = snapCalls();
 
     // unchanged data: the tick fetches but must not rebuild the DOM
-    const marker = root.querySelector(".chart")!;
+    const marker = root.querySelector(".chart svg")!;
     await vi.advanceTimersByTimeAsync(90_000);
     expect(snapCalls()).toBeGreaterThan(before);
-    expect(root.querySelector(".chart")).toBe(marker); // same node → no innerHTML swap
+    expect(root.querySelector(".chart svg")).toBe(marker); // same node → nothing swapped
 
     // changed data: the next tick redraws
-    served = { ...SNAP, generatedAt: new Date(Date.now() + 60_000).toISOString() };
+    served = {
+      ...makeSyntheticSnapshot({ tour: "ATP", drawSize: 8, seed: 3, completedRounds: 1 }),
+      generatedAt: new Date(Date.now() + 60_000).toISOString(),
+    };
     await vi.advanceTimersByTimeAsync(90_000);
     await waitFor(() => {
-      if (root.querySelector(".chart") === marker) throw new Error("not redrawn yet");
+      if (root.querySelector(".chart svg") === marker) throw new Error("not redrawn yet");
     });
   });
 
@@ -1442,6 +1306,7 @@ describe("live score overlay (/api/live)", () => {
   const M = Object.values(SNAP.matches).find((x) => x.p1 && x.p2)!;
   const LIVE_SNAP: Snapshot = {
     ...SNAP,
+    matches: { ...SNAP.matches, [M.id]: { ...M, winner: null, status: "scheduled", score: null } }, // still to be won
     players: {
       ...SNAP.players,
       [M.p1!]: { ...SNAP.players[M.p1!], name: JOIN_NAMES[0] },
@@ -1522,19 +1387,18 @@ describe("live score overlay (/api/live)", () => {
     expect(root.querySelector(".sunburst path.arc.live")).toBeNull(); // ATP's record stayed off the WTA draw
   });
 
-  it("polls /api/live and overlays a changing live score onto the draw", async () => {
+  it("polls /api/live and brings a changing score to the open match", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true, now: NOON2 });
+    const open: Snapshot = { ...LIVE_SNAP, matches: { ...LIVE_SNAP.matches, [M.id]: { ...M, status: "scheduled", winner: null, score: null } } };
     let served: unknown = { ...JOIN_RECORD };
-    const liveCalls = installLiveNet(() => served);
+    installFetchStub({ index: () => LIVE_INDEX, snap: () => open, live: () => ({ matches: [served] }) });
     const root = await mountApp();
-    const marker = root.querySelector(".chart")!;
-    // the score advances → the next overlay tick produces a different patch → a redraw
+    click(root.querySelector(`path.arc[data-match="${M.id}"]`)!);
+    const sets = () => [...root.querySelectorAll(".mc-score tr")].map((r) => [...r.querySelectorAll(".mc-set")].map((c) => c.textContent).join(" "));
+    expect(sets()).toEqual(["6", "4"]);
     served = { ...JOIN_RECORD, sets: [[6, 4], [3, 0]] };
     await vi.advanceTimersByTimeAsync(30_000);
-    expect(liveCalls()).toBeGreaterThan(0);
-    await waitFor(() => {
-      if (root.querySelector(".chart") === marker) throw new Error("overlay did not redraw");
-    });
+    await waitFor(() => expect(sets()).toEqual(["6 3", "4 0"]));
   });
 
   it("does not poll /api/live while the tab is hidden", async () => {
@@ -1577,11 +1441,11 @@ describe("live score overlay (/api/live)", () => {
     }
     const liveArc = (root: HTMLElement) => root.querySelector<HTMLElement>(`path.arc[data-match="${M.id}"]`)!;
     const ptsText = (root: HTMLElement) =>
-      [...root.querySelectorAll<HTMLElement>(".ms-game .ms-pts")].map((el) => el.textContent);
+      [...root.querySelectorAll<HTMLElement>(".mc-pts")].map((el) => el.textContent);
 
     it("kicks an immediate games refetch when the points reset at a game boundary", async () => {
       // The points path (8s) sees a game end (pair resets to 0-0) long before the games path
-      // (15s tick + 10s cache) — without the kick the strip shows OLD games beside NEW 0-0 points.
+      // (15s tick + 10s cache) — without the kick the card shows OLD games beside NEW 0-0 points.
       vi.useFakeTimers({ shouldAdvanceTime: true, now: NOON2 });
       let game: unknown = { home: "0", away: "40" };
       const pbpCalls = installPbpNet(() => ({ ...JOIN_RECORD, srv: 1 }), () => game);
@@ -1605,12 +1469,12 @@ describe("live score overlay (/api/live)", () => {
       await waitFor(() => { if (pbpCalls() === 0) throw new Error("no immediate pbp kick"); });
       await waitFor(() => { if (ptsText(root)[0] !== "30") throw new Error("points not applied"); });
       expect(ptsText(root)).toEqual(["30", "15"]);            // record home = M.p1 → no flip
-      // in-place update: the strip node identity survives the next tick
-      const strip = root.querySelector(".match-strip")!;
+      // in-place update: the card's node identity survives the next tick
+      const card = root.querySelector(".match-card")!;
       game = { home: "40", away: "15" };
       await vi.advanceTimersByTimeAsync(8_000);
       await waitFor(() => { if (ptsText(root)[0] !== "40") throw new Error("tick not applied"); });
-      expect(root.querySelector(".match-strip")).toBe(strip);
+      expect(root.querySelector(".match-card")).toBe(card);
     });
 
     it("re-tapping the already-selected live arc does not fire an extra immediate /api/pbp call", async () => {
@@ -1628,7 +1492,7 @@ describe("live score overlay (/api/live)", () => {
       expect(pbpCalls()).toBe(before);
     });
 
-    it("shows the chip when the point is a set point, with side attribution and an accessible name", async () => {
+    it("shows the chip when the point is a set point, in words, on the right player's row", async () => {
       vi.useFakeTimers({ shouldAdvanceTime: true, now: NOON2 });
       // an actually-IN-PROGRESS set (JOIN_RECORD's 6-4 is decided → the stale-context guard
       // suppresses chips): at 5-4 p1's 40-30 wins the set 6-4 ⇒ SP for p1 (0 completed sets)
@@ -1637,12 +1501,10 @@ describe("live score overlay (/api/live)", () => {
       await vi.advanceTimersByTimeAsync(50);
       click(liveArc(root));
       await waitFor(() => {
-        const chip = root.querySelector<HTMLElement>(".ms-chip");
-        if (!chip || chip.hidden || chip.textContent !== "SP") throw new Error("no SP chip");
+        const chip = root.querySelector<HTMLElement>(".mc-chip:not([hidden])");
+        if (chip?.textContent !== "set point") throw new Error("no set-point chip");
       });
-      const chip = root.querySelector<HTMLElement>(".ms-chip")!;
-      expect(chip.dataset.for).toBe("p1");
-      expect(chip.getAttribute("aria-label")).toBe("set point");
+      expect([...root.querySelectorAll<HTMLElement>(".mc-chip:not([hidden])")].map((c) => c.dataset.side)).toEqual(["p1"]);
     });
 
     it("does not poll /api/pbp while nothing is selected", async () => {
@@ -1707,22 +1569,20 @@ describe("live score overlay (/api/live)", () => {
       expect(ptsText(root)).toEqual(["40", "0"]);               // the stale response must not regress the display
     });
 
-    it("re-renders placeholders (not minutes-old points) when the last pbp value outlives the live-poll cycle", async () => {
+    it("re-renders placeholders (not minutes-old points) once the last pbp value is too old, with nothing else redrawing", async () => {
       vi.useFakeTimers({ shouldAdvanceTime: true, now: NOON2 });
       let ok = true;
-      let served: unknown = { ...JOIN_RECORD, setsWon: [0, 0], sets: [[5, 4]], srv: 1 };
+      const served = { ...JOIN_RECORD, setsWon: [0, 0], sets: [[5, 4]], srv: 1 };
       const pbpCalls = installPbpNet(() => served, () => ({ home: "30", away: "15" }), () => ok);
       const root = await mountApp();
       await vi.advanceTimersByTimeAsync(50);
       click(liveArc(root));
       await waitFor(() => { if (ptsText(root)[0] !== "30") throw new Error("points not applied"); });
-      const before = pbpCalls();
+      const before = pbpCalls(), card = root.querySelector(".match-card");
       ok = false;                                               // upstream pbp dies for good
-      await vi.advanceTimersByTimeAsync(32_000);                // ticks keep failing → the last game ages past 30s
+      await vi.advanceTimersByTimeAsync(40_000);                // ticks keep failing → the last game ages past 30s
       expect(pbpCalls()).toBeGreaterThan(before);
-      served = { ...JOIN_RECORD, setsWon: [0, 0], sets: [[5, 5]], srv: 1 }; // overlay change → the next live tick redraws
-      await vi.advanceTimersByTimeAsync(30_000);
-      await waitFor(() => { if (ptsText(root)[0] !== "–") throw new Error("stale points still shown"); });
+      expect(root.querySelector(".match-card")).toBe(card);     // no score changed, so nothing redrew the card
       expect(ptsText(root)).toEqual(["–", "–"]);                // placeholders are more honest than minutes-old points
     });
   });
@@ -1730,7 +1590,7 @@ describe("live score overlay (/api/live)", () => {
 
 describe("freshness chip", () => {
   it("refetches the current snapshot when clicked", async () => {
-    const snapCalls = installFetchStub(); // fresh counter over the standard network
+    const snapCalls = installFetchStub({ index: () => LIVE_INDEX });
     const root = await mountApp();
     const before = snapCalls();
     click(root.querySelector('[data-action="refresh"]')!);
@@ -1740,5 +1600,11 @@ describe("freshness chip", () => {
     await waitFor(() => {
       if (!root.querySelector('[data-action="refresh"]')) throw new Error("chip missing after redraw");
     });
+  });
+
+  it("is left off a finished draw, which no longer changes", async () => {
+    const root = await mountApp();
+    expect(root.querySelector(".status-refresh")).toBeNull();
+    expect(root.querySelector(".credits")).not.toBeNull();
   });
 });

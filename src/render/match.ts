@@ -1,140 +1,99 @@
-// The selected match: the slim strip above the wheel and its on-demand detail tier.
-import { roundAbbrev } from "../derive/bracket";
-import type { InsightSide, MatchInsight } from "../derive/insight";
+// The match card: a scoreboard. Two player rows, one column per set, then what else is known about it.
+import type { MatchInsight } from "../derive/insight";
 import { surname } from "../derive/player";
 import { formatScheduled } from "../derive/schedule";
-import { isInProgress, type Round } from "../model";
-import { escapeHtml, flagImg, formatDuration } from "./html";
+import { otherSide, setTiebreak, setWinner, type SetScore, type Side } from "../model";
+import { cardHead, escapeHtml, flagImg, formatDuration, icon, NEW_TAB, seedTag } from "./html";
 
-function insightScore(ins: MatchInsight): string {
-  if (!ins.score || !ins.score.length)
-    return ins.status === "live" ? "Live" : ins.status === "suspended" ? "Suspended" : "—";
-  return ins.score
-    .map((set) => {
-      const sup = set.tb != null ? `<sup>${set.tb}</sup>` : "";
-      return set.p1 >= set.p2 ? `${set.p1}${sup}-${set.p2}` : `${set.p1}-${set.p2}${sup}`;
-    })
-    .join(" ");
+export interface MatchCardOptions {
+  /** The section to drill into, "" to zoom back out, null for no button (matchCard in view.ts decides). */
+  zoomTo: string | null;
+  sofaUrl: string | null;
+  nowSec: number;
 }
 
-function insightPlayer(side: InsightSide, win: boolean, rounds: Round[]): string {
-  const tag = side.seed != null ? `#${side.ranking ?? "?"} · seed ${side.seed}`
-    : side.ranking != null ? `#${side.ranking}` : "";
-  // How deep their run went. Cumulative time-on-court is deliberately NOT repeated here —
-  // it already lives in the hover/pin readout.
-  const path = roundAbbrev(side.roundReached, rounds);
-  const bd = side.age != null ? ` · ${side.age}y${side.birthdayNear ? ` 🎂 ${escapeHtml(side.birthday)}` : ""}` : "";
+/** What the current game reads while its points aren't known. controllers/points.ts fills them in. */
+export const NO_POINTS = "–";
+
+/** The card's top-right corner: what is happening, in one word where possible. */
+function statusTag(ins: MatchInsight, nowSec: number): string {
+  if (ins.status === "live") return `<span class="mc-state mc-live"><span class="live-dot" aria-hidden="true"></span>Live</span>`;
+  if (ins.status === "suspended") return `<span class="mc-state mc-susp"><span class="pause" aria-hidden="true"></span>Suspended</span>`;
+  if (ins.status === "walkover") return `<span class="mc-state">Walkover</span>`;
+  if (ins.scheduled)
+    return `<span class="mc-state mc-sched">${escapeHtml(formatScheduled(ins.scheduled.start, null, { nowSec }))}</span>`;
+  return ins.durationSec != null && ins.winner ? `<span class="mc-state">${formatDuration(ins.durationSec)}</span>` : "";
+}
+
+/** One set for one side. The tiebreak number is the loser's points, so it sits on the loser's games:
+ *  "7-6(5)" in the scoreboard's own form. A set cut short belongs to nobody. */
+function setCell(score: SetScore[], i: number, side: Side): string {
+  const set = score[i];
+  const winner = setWinner(set);
+  const loser = winner === otherSide(side) ? setTiebreak(score, i)?.loser : null;
+  return `<td class="mc-set${winner === side ? " won" : ""}">${set[side]}${loser != null ? `<sup>${loser}</sup>` : ""}</td>`;
+}
+
+function playerRow(ins: MatchInsight, side: Side): string {
+  const p = ins[side], name = escapeHtml(p.name);
+  const won = ins.winner === side, lost = ins.winner === otherSide(side);
+  const note = lost && ins.status === "retired" ? `<span class="mc-note">retired</span>` : "";
   return (
-    `<div class="mi-pl${win ? " mi-win" : ""}">` +
-    `<span class="mi-fl">${flagImg(side.country, 14, side.country)}</span>` +
-    `<span class="mi-who"><b>${escapeHtml(side.name)}</b>${win ? ' <span class="mi-chk">✓</span>' : ""}` +
-    `<small>${escapeHtml([tag, path].filter(Boolean).join(" · "))}${bd}</small></span></div>`
+    `<tr class="${won ? "mc-won" : lost ? "mc-lost" : ""}">` +
+    `<th scope="row"><span class="mc-who"><span>${flagImg(p.country, 14, p.country)}</span>` +
+    (p.id ? `<button class="mc-name" data-action="player" data-player="${escapeHtml(p.id)}">${name}</button>` : `<span class="mc-name">${name}</span>`) +
+    seedTag(p.seed) +
+    (ins.live?.serving === side ? `<span class="mc-serve" role="img" aria-label="serving"></span>` : "") +
+    (won ? `<span class="mc-tick" role="img" aria-label="winner"></span>` : "") + note +
+    `</span></th>` +
+    (ins.score ?? []).map((_, i, all) => setCell(all, i, side)).join("") +
+    // the current game, written IN PLACE by controllers/points.ts (data-side addressing)
+    (ins.live
+      ? `<td class="mc-game"><span class="mc-chip" data-side="${side}" hidden></span><span class="mc-pts" data-side="${side}">${NO_POINTS}</span></td>` : "") +
+    `</tr>`
   );
 }
 
-function statBar(label: string, v: [number, number] | null): string {
+/** A two-sided count: the numbers either side of their name, over a bar split in the same proportion. */
+function statRow(label: string, v: [number, number] | null): string {
   if (!v) return "";
-  const [a, b] = v, max = Math.max(1, a + b);
-  return (
-    `<div class="mi-stat"><span class="mi-sv">${a}</span>` +
-    `<span class="mi-bar"><i style="width:${Math.round((a / max) * 100)}%"></i><i style="width:${Math.round((b / max) * 100)}%"></i></span>` +
-    `<span class="mi-sv">${b}</span><span class="mi-slab">${label}</span></div>`
-  );
+  const total = v[0] + v[1];
+  const share = total ? Math.round((v[0] / total) * 100) : 50;
+  return `<div class="mc-stat"><dt>${label}</dt><dd>${v[0]}</dd><dd>${v[1]}</dd>` +
+    `<span class="bar" aria-hidden="true"><i style="width:${share}%"></i></span></div>`;
 }
 
-/** One side of the strip's matchup row. Both name forms are always rendered — a pure CSS
- *  media query picks the full name (wide) or the surname (≤960px), so no resize JS exists.
- *  `rev` mirrors the right-hand side: name then flag, so the flags bracket the score. */
-function stripSide(side: InsightSide, win: boolean, rev: boolean, serve = false): string {
-  const name = `<span class="ms-name"><span class="nm-full">${escapeHtml(side.name)}</span>` +
-    `<span class="nm-short">${escapeHtml(surname(side.name))}</span></span>`;
-  const chk = win ? '<span class="mi-chk">✓</span>' : "";
-  const dot = serve ? '<span class="ms-serve" role="img" aria-label="serving"></span>' : "";
-  const flag = `<span class="ms-fl">${flagImg(side.country, 14, side.country)}</span>`;
-  return `<span class="ms-side">${rev ? `${name}${dot}${chk}${flag}` : `${flag}${name}${dot}${chk}`}</span>`;
+/** What the ratings expected, in a sentence — and whether it happened. */
+function favouriteLine(ins: MatchInsight): string {
+  if (!ins.favourite) return "";
+  const { side, pct } = ins.favourite;
+  const text = `${surname(ins[side].name)} ${ins.winner ? "was" : "is"} the ${pct}% favourite on ${ins.surface.toLowerCase()} Elo.`;
+  return `<p class="mc-fav">${ins.upset ? "<b>Upset.</b> " : ""}${escapeHtml(text)}</p>`;
 }
 
-/** The live current-game slot next to the set score. Rendered with placeholders; the app's
- *  8s /api/pbp tick fills the nodes IN PLACE (data-side addressing) — a redraw resets them to
- *  "–" and the tick (or the post-draw re-apply) restores the last known values. */
-function gameBlock(ins: MatchInsight): string {
-  if (!ins.live) return "";
-  return `<span class="ms-game"><span class="ms-pts" data-side="p1">–</span>` +
-    `<span class="ms-pts-sep" aria-hidden="true">·</span>` +
-    `<span class="ms-pts" data-side="p2">–</span><span class="ms-chip" hidden></span></span>`;
-}
-
-/** Slim match context strip — an in-flow summary at the top of the wheel column on EVERY
- *  viewport (the same dock pattern the readout already uses ≤960px). The wheel is never
- *  covered; the heavy tail lives one tap away behind "Details ▾" (renderMatchDetail). */
-export function renderMatchStrip(ins: MatchInsight, zoomTo: string | null, opts: { expanded: boolean; nowSec: number }): string {
-  const statusTag = ins.status === "live"
-    ? ` · <span class="ms-live"><span class="ms-dot" aria-hidden="true"></span>live</span>`
-    : ins.status === "suspended"
-    ? ` · <span class="ms-susp"><span class="ms-pause" aria-hidden="true"></span>suspended</span>` : "";
-  // Upcoming match: a compact order-of-play tag in the caption — "Today 15:40 · Court 2" when
-  // imminent, weekday/date + provisional time for future rounds (uniform shape, every tier). A
-  // SUSPENDED match gets one too — scheduledInfo serves it only a future slot, its resume time.
-  const schedTag = ins.scheduled
-    ? ` · <span class="ms-sched">🗓 ${escapeHtml(formatScheduled(ins.scheduled.start, ins.scheduled.court, { nowSec: opts.nowSec }))}</span>` : "";
-  // `zoomTo`: the section to drill into, "" to zoom back out, null for no button (the caller decides:
-  // matchStrip in view.ts). An empty data-id goes through the same focus action, never the full reset,
-  // so pin + match survive.
-  const zoom = zoomTo === null ? ""
-    : `<button class="ms-zoom" data-action="focus" data-id="${escapeHtml(zoomTo)}">${zoomTo ? "⊕ Zoom" : "Reset zoom"}</button>`;
-  return (
-    `<div class="match-strip" role="region" aria-label="Match insight">` +
-    `<div class="ms-hd"><span class="ms-rnd">${escapeHtml(ins.roundName)} · ${escapeHtml(ins.surface)}${statusTag}${schedTag}</span>` +
-    // aria-controls only while expanded — the #match-detail region is removed from the DOM
-    // when collapsed, and a dangling IDREF reads inconsistently on some AT; aria-expanded
-    // still conveys the collapsed state on its own.
-    `<button class="ms-more" data-action="detail-expand"${opts.expanded ? ' aria-controls="match-detail"' : ""} aria-expanded="${opts.expanded}">Details ${opts.expanded ? "▴" : "▾"}</button>` +
-    zoom +
-    `<button class="ms-close" data-action="close-detail" aria-label="Close match">✕</button></div>` +
-    `<div class="ms-mu">${stripSide(ins.p1, ins.winner === "p1", false, ins.live?.serving === "p1")}` +
-    `<div class="ms-score">${insightScore(ins)}${gameBlock(ins)}</div>` +
-    `${stripSide(ins.p2, ins.winner === "p2", true, ins.live?.serving === "p2")}</div>` +
-    `</div>`
-  );
-}
-
-/** On-demand match detail tier (the strip's "Details ▾"): per-player meta, badges, ELO
- *  context, serve stats, duration and the SofaScore link. In-flow under the strip on
- *  desktop; a fixed bottom sheet with the standard grip/✕ chrome on phones. Every piece
- *  of its chrome (scrim, grip, ✕) collapses ONLY this tier — the strip stays. */
-export function renderMatchDetail(ins: MatchInsight, sofaUrl: string | null, rounds: Round[], nowSec: number): string {
-  const badges = ins.badges
-    .map((b) => `<span class="mi-bdg">${escapeHtml(b)}</span>`)
-    .join("");
-  // Provisional duration: "(live)" while a match is in progress, "(est.)" for a finished match whose
-  // time is a suspension-healed estimate (until Sackmann's measured minutes backfill it).
-  const durTag = ins.durationProvisional ? (isInProgress(ins.status) ? " (live)" : " (est.)") : "";
-  const dur = ins.durationSec != null ? `⏱ ${formatDuration(ins.durationSec)}${durTag}` : "";
-  const sched = ins.scheduled
-    ? `<div class="mi-sched">🗓 ${escapeHtml(formatScheduled(ins.scheduled.start, ins.scheduled.court, { nowSec, full: true }))}` +
-      ` <span class="mi-prov">· ${ins.scheduled.resume ? "resumes" : "scheduled"}, subject to change</span></div>`
+/** The selected match. Everything is on the card: it has its own place beside (or below) the wheel, so
+ *  there is nothing to expand, and opening it never moves or covers the draw. */
+export function renderMatchCard(ins: MatchInsight, { zoomTo, sofaUrl, nowSec }: MatchCardOptions): string {
+  const when = ins.scheduled
+    ? `<p class="mc-when">${ins.scheduled.resume ? "Resumes" : "Starts"} ${escapeHtml(formatScheduled(ins.scheduled.start, ins.scheduled.court, { nowSec, full: true }))}. Times can change.</p>`
     : "";
+  // A live clock would be up to a refresh behind, so it is only shown once play has stopped; "about" marks
+  // a finished match whose time is an estimate until the measured minutes arrive.
+  const facts = ins.durationSec != null && ins.winner && ins.durationProvisional
+    ? [`About ${formatDuration(ins.durationSec)}`, ...ins.badges] : ins.badges;
+  const stats = statRow("Aces", ins.aces) + statRow("Double faults", ins.doubleFaults);
+  const zoom = zoomTo === null ? ""
+    : `<button class="btn" data-key="zoom" data-action="focus" data-id="${escapeHtml(zoomTo)}">${icon(zoomTo ? "zoomIn" : "zoomOut")}${zoomTo ? "Zoom in here" : "Zoom out"}</button>`;
   const link = sofaUrl
-    ? `<a class="mi-link" href="${escapeHtml(sofaUrl)}" target="_blank" rel="noopener noreferrer">Open in SofaScore ↗</a>` : "";
+    ? `<a class="btn" href="${escapeHtml(sofaUrl)}" ${NEW_TAB}>SofaScore${icon("external")}</a>` : "";
   return (
-    // Scrim is inert on desktop; on phones it dims the bracket behind the bottom sheet
-    // and tapping it collapses the detail tier (the strip and selection survive).
-    `<div class="mi-scrim" data-action="detail-expand" aria-hidden="true"></div>` +
-    // role="region", NOT dialog: on desktop this is an in-flow disclosure, and the phone
-    // sheet has no focus containment — claiming a modal dialog would be dishonest to AT.
-    // tabindex="-1" makes the region itself the programmatic focus target on expand
-    // (desktop hides .sheet-bar, so focusing its ✕ there would silently no-op to <body>).
-    `<aside id="match-detail" class="mi-detail" role="region" aria-label="Match details" tabindex="-1">` +
-    `<div class="sheet-bar"><button class="sheet-grip" data-action="detail-expand" aria-label="Collapse details"><span></span></button>` +
-    `<button class="sheet-close" data-action="detail-expand" aria-label="Close details">✕</button></div>` +
-    `<div class="mi-mu">${insightPlayer(ins.p1, ins.winner === "p1", rounds)}` +
-    `${insightPlayer(ins.p2, ins.winner === "p2", rounds)}</div>` +
-    sched +
-    (badges ? `<div class="mi-badges">${badges}</div>` : "") +
-    statBar("Aces", ins.aces) + statBar("Double faults", ins.doubleFaults) +
-    (ins.eloLine ? `<div class="mi-elo${ins.upset ? " upset" : ""}">${escapeHtml(ins.eloLine)}</div>` : "") +
-    (dur ? `<div class="mi-dur">${dur}</div>` : "") +
-    link +
-    `</aside>`
+    `<section class="card match-card" aria-label="${escapeHtml(`${ins.roundName}: ${ins.p1.name} against ${ins.p2.name}`)}">` +
+    cardHead(escapeHtml(ins.roundName), "match", statusTag(ins, nowSec)) +
+    `<table class="mc-score"><tbody>${playerRow(ins, "p1")}${playerRow(ins, "p2")}</tbody></table>` +
+    when + favouriteLine(ins) +
+    (facts.length ? `<p class="mc-facts">${escapeHtml(facts.join(", "))}</p>` : "") +
+    (stats ? `<dl class="mc-stats">${stats}</dl>` : "") +
+    (zoom || link ? `<div class="card-actions">${zoom}${link}</div>` : "") +
+    `</section>`
   );
 }

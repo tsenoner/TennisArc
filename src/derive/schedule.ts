@@ -139,7 +139,7 @@ export interface ArcSched {
 }
 
 /** The arc-tag forms for one slot (see ArcSched): `base` IS formatScheduled's compact shape —
- *  delegated so the arc tags and the strip/detail tags can never drift apart — with `full`
+ *  delegated so the arc tags and the match card can never drift apart — with `full`
  *  adding the calendar date and `short` keeping the day/date word alone. */
 export function formatScheduledArc(start: number, nowSec: number): ArcSched {
   const date = new Date(start * 1000);

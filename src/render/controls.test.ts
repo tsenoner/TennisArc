@@ -1,6 +1,7 @@
+// @vitest-environment jsdom
 import { describe, expect, it } from "vitest";
 import type { SlamIndex } from "../model";
-import { renderControls, renderLegend } from "./controls";
+import { renderControls, renderLegend, renderLensBar } from "./controls";
 
 describe("renderControls slam switcher", () => {
   const index: SlamIndex = {
@@ -10,12 +11,14 @@ describe("renderControls slam switcher", () => {
       { tour: "ATP", year: 2026, slam: "wimbledon", name: "Wimbledon", surface: "Grass", status: "live", generatedAt: "t", drawSize: 128 },
     ],
   };
-  const html = renderControls({ tour: "ATP", colorDim: "time", theme: "dark", index, year: 2026, slam: "wimbledon" });
+  const html = renderControls({ tour: "ATP", theme: "dark", index, year: 2026, slam: "wimbledon" });
 
   it("renders a slam segment per slot with the active one marked", () => {
     expect(html).toContain('data-action="slam"');
     expect(html).toContain('data-slam="wimbledon"');
-    expect(html).toMatch(/data-slam="wimbledon"[^>]*class="[^"]*active/);
+    const el = document.createElement("div");
+    el.innerHTML = html;
+    expect([...el.querySelectorAll<HTMLElement>(".slam.active")].map((b) => b.dataset.slam)).toEqual(["wimbledon"]);
   });
   it("disables a slot with no data for the year", () => {
     expect(html).toMatch(/data-slam="australian-open"[^>]*disabled/);
@@ -27,107 +30,66 @@ describe("renderControls slam switcher", () => {
 });
 
 describe("renderControls", () => {
-  it("renders ATP/WTA, colour-dim and theme controls and marks the active ones", () => {
-    const html = renderControls({ tour: "WTA", colorDim: "seed", theme: "dark" });
-    expect(html).toContain('class="brand"');
-    expect(html).toContain('src="/logo.svg"');
-    expect(html).toContain('data-action="tour"');
-    expect(html).toContain('data-tour="ATP"');
-    expect(html).toContain('data-action="colordim"');
-    expect(html).toContain('data-dim="time"');
-    expect(html).toContain('data-action="theme"');
-    expect(html).toMatch(/class="ctrl active"[^>]*data-tour="WTA"/);
-    expect(html).toMatch(/class="ctrl active"[^>]*data-dim="seed"/);
+  const index: SlamIndex = {
+    schemaVersion: 2, generatedAt: "t",
+    slams: [{ tour: "ATP", year: 2026, slam: "wimbledon", name: "Wimbledon", surface: "Grass", status: "live", generatedAt: "t", drawSize: 128 }],
+  };
+  const at = (o: object = {}) => {
+    const el = document.createElement("div");
+    el.innerHTML = renderControls({ tour: "ATP", theme: "dark", index, year: 2026, slam: "wimbledon", ...o });
+    return el;
+  };
+
+  it("marks the active tour, and every icon-only button has a name", () => {
+    const el = at({ tour: "WTA" });
+    expect(el.querySelector('[data-action="tour"].active')!.textContent).toBe("WTA");
+    for (const b of el.querySelectorAll("button")) {
+      expect(b.textContent!.trim() || b.getAttribute("aria-label"), b.outerHTML).toBeTruthy();
+    }
   });
 
-  it("renders the inline lens as only-wide and a closed lens dropdown as only-narrow", () => {
-    const html = renderControls({ tour: "ATP", colorDim: "country", theme: "dark" });
-    expect(html).toContain('class="seg lens-seg only-wide"');
-    expect(html).toContain('class="dd dd-right only-narrow"');
-    expect(html).toContain('data-action="toggle-menu" data-menu="lens" aria-haspopup="true" aria-expanded="false"');
-    expect(html).not.toContain('role="menu"');           // closed → no popover rendered
+  it("folds the same draw picker into a menu for narrow screens, named for the draw it shows", () => {
+    const trigger = at().querySelector('[data-action="toggle-menu"]')!;
+    // both forms are always there; CSS picks by width, so a screen reader hears only the one on show
+    expect(trigger.querySelector(".nm-full")!.textContent).toBe("Wimbledon");
+    expect(trigger.querySelector(".nm-short")!.textContent).toBe("Wim");
+    expect(trigger.textContent).toContain("2026");
+    expect(trigger.getAttribute("aria-expanded")).toBe("false");
+    expect(at().querySelector('[role="menu"]')).toBeNull();
+    const open = at({ slamOpen: true });
+    expect(open.querySelector('[data-action="toggle-menu"]')!.getAttribute("aria-expanded")).toBe("true");
+    expect(open.querySelectorAll('.dd-pop [data-action="slam"]')).toHaveLength(4);
+    expect(open.querySelectorAll('.dd-pop [data-action="year"]')).toHaveLength(2);
   });
 
-  it("opens the lens dropdown popover (with colordim buttons) when open=lens", () => {
-    const html = renderControls({ tour: "ATP", colorDim: "time", theme: "dark", open: "lens" });
-    expect(html).toContain('aria-expanded="true"');
-    expect(html).toMatch(/<div class="dd-pop" role="menu">[\s\S]*data-action="colordim"/);
+  it("gives the menu's items menu roles, and the bar's none", () => {
+    const open = at({ slamOpen: true });
+    expect(open.querySelector('.dd-pop [data-slam="wimbledon"]')!.getAttribute("role")).toBe("menuitemradio");
+    expect(open.querySelector('.dd-pop [data-slam="wimbledon"]')!.getAttribute("aria-checked")).toBe("true");
+    expect(open.querySelector('.dd-pop [data-action="year"]')!.getAttribute("role")).toBe("menuitem");
+    expect(open.querySelector('.only-wide [role^="menuitem"]')).toBeNull();
   });
 
-  it("renders both inline (only-wide) and dropdown (only-narrow) slam switchers, dropdown closed by default", () => {
-    const index: SlamIndex = {
-      schemaVersion: 2, generatedAt: "t",
-      slams: [{ tour: "ATP", year: 2026, slam: "wimbledon", name: "Wimbledon", surface: "Grass", status: "live", generatedAt: "t", drawSize: 128 }],
-    };
-    const html = renderControls({ tour: "ATP", colorDim: "time", theme: "dark", index, year: 2026, slam: "wimbledon" });
-    expect(html).toContain('class="seg slam-switch only-wide"');
-    expect(html).toContain('data-action="toggle-menu" data-menu="slam"');
-    // the open slam dropdown still carries the same year/slam handlers
-    const open = renderControls({ tour: "ATP", colorDim: "time", theme: "dark", index, year: 2026, slam: "wimbledon", open: "slam" });
-    expect(open).toMatch(/dd-pop-slam[\s\S]*data-action="slam"/);
-    expect(open).toMatch(/dd-pop-slam[\s\S]*data-action="year"/);
+  it("offers no picker before the manifest is in", () => {
+    expect(at({ index: undefined }).querySelector('[data-action="toggle-menu"]')).toBeNull();
   });
+});
 
-  it("gives the open lens popover menu semantics — items are menuitemradio reflecting the active dim", () => {
-    const html = renderControls({ tour: "ATP", colorDim: "seed", theme: "dark", open: "lens" });
-    // each popover choice is a menuitemradio; the active dim is checked, the others not
-    expect(html).toMatch(/role="menuitemradio" aria-checked="true" data-action="colordim" data-dim="seed"/);
-    expect(html).toMatch(/role="menuitemradio" aria-checked="false" data-action="colordim" data-dim="time"/);
-    // the inline (desktop) lens segment stays a plain button group — aria-pressed, NOT menu items
-    expect(html).toMatch(/class="seg lens-seg only-wide"[\s\S]*aria-pressed="[^"]*" data-action="colordim"/);
-    expect(html).not.toMatch(/lens-seg only-wide[^>]*>[^<]*<button[^>]*role="menuitem/);
-  });
-
-  it("gives the open slam popover menu semantics — slams are menuitemradio, year steppers are menuitem", () => {
-    const index: SlamIndex = {
-      schemaVersion: 2, generatedAt: "t",
-      slams: [{ tour: "ATP", year: 2026, slam: "wimbledon", name: "Wimbledon", surface: "Grass", status: "live", generatedAt: "t", drawSize: 128 }],
-    };
-    const open = renderControls({ tour: "ATP", colorDim: "time", theme: "dark", index, year: 2026, slam: "wimbledon", open: "slam" });
-    expect(open).toMatch(/data-action="slam"[^>]*role="menuitemradio" aria-checked="true"/); // active slam is checked
-    expect(open).toMatch(/role="menuitem" data-action="year"/);                                // year steppers are menu items
-    // the inline (only-wide) slam switcher keeps aria-current and carries no menu-item roles
-    const inline = renderControls({ tour: "ATP", colorDim: "time", theme: "dark", index, year: 2026, slam: "wimbledon" });
-    expect(inline).not.toContain('role="menuitem');
-  });
-
-  it("renders a Help (?) button that toggles the help dialog and is labelled for a11y", () => {
-    const html = renderControls({ tour: "ATP", colorDim: "time", theme: "dark" });
-    expect(html).toContain('data-action="toggle-help"');
-    expect(html).toMatch(/class="ctrl help"[^>]*aria-label="Help"/);
-    // it sits in the right cluster, after the theme toggle and before the issues link
-    expect(html).toMatch(/data-action="theme"[\s\S]*data-action="toggle-help"[\s\S]*issues-link/);
-  });
-
-  it("appends a GitHub issues link that opens in a new tab safely", () => {
-    const html = renderControls({ tour: "ATP", colorDim: "time", theme: "dark" });
-    expect(html).toContain('href="https://github.com/tsenoner/TennisArc/issues"');
-    expect(html).toContain('target="_blank"');
-    expect(html).toContain('rel="noopener noreferrer"');
-    expect(html).toMatch(/issues-link[\s\S]*<\/header>/);   // it is the last child of the header
-    // icon + hideable text label: phones show the icon only (CSS hides .issues-label),
-    // so the link must stay labelled for a11y and carry both pieces
-    expect(html).toMatch(/issues-link[^>]*aria-label="[^"]+"/);
-    expect(html).toMatch(/issues-link[\s\S]*<svg[\s\S]*issues-label/);
+describe("renderLensBar", () => {
+  it("names the three lenses and marks the active one", () => {
+    const html = renderLensBar("seed");
+    for (const name of ["Court time", "Seeds", "Nations"]) expect(html).toContain(name);
+    expect(html).toMatch(/data-dim="seed"[^>]*aria-pressed="true"|aria-pressed="true"[^>]*data-dim="seed"/);
   });
 });
 
 describe("renderLegend", () => {
-  it("returns a legend string for every dimension", () => {
+  it("keys the colours of the lens on show, and unplayed matches only when there are some", () => {
+    expect(renderLegend("time")).toContain("More time on court");
+    expect(renderLegend("seed")).toContain("17–32");
     for (const dim of ["time", "seed", "country"] as const) {
-      expect(renderLegend(dim)).toContain("legend");
+      expect(renderLegend(dim, "seed", true)).toContain("Not played yet");
+      expect(renderLegend(dim, "seed", false)).not.toContain("Not played yet");
     }
-  });
-  it("switches the seed legend wording between seed and ELO sub-modes", () => {
-    expect(renderLegend("seed", "seed")).toContain("unseeded → top seed");
-    expect(renderLegend("seed", "elo")).toContain("weaker → stronger (ELO)");
-  });
-  it("adds a 'not played yet' key to every lens's legend when pending arcs exist", () => {
-    expect(renderLegend("time", "seed", true)).toMatch(/not played/i);
-    expect(renderLegend("time", "seed", false)).not.toMatch(/not played/i);
-    // projections carry no hue on any lens now, so the scaffold key travels with them
-    expect(renderLegend("seed", "seed", true)).toMatch(/not played/i);
-    expect(renderLegend("country", "seed", true)).toMatch(/not played/i);
-    expect(renderLegend("country", "seed", false)).not.toMatch(/not played/i);
   });
 });

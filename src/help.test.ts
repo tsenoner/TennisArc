@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { renderHelp, renderSections } from "./help";
+import { renderLensBar } from "./render/controls";
 
 describe("renderSections — accordion splitting is robust to editor edits", () => {
   const titles = (html: string) => [...html.matchAll(/<summary>(.*?)<\/summary>/g)].map((m) => m[1]);
@@ -71,12 +72,17 @@ describe("renderHelp", () => {
     expect(html).not.toContain("TennisArc — Help</"); // the H1 title is dropped (panel has its own)
   });
 
-  it("carries the verified Elo + win-probability formulas and the ⚡ explanation", () => {
+  it("carries the verified Elo + win-probability formulas", () => {
     const html = renderHelp();
     expect(html).toContain("250 / (matchesPlayed + 5)^0.4");
     expect(html).toContain("0.5 * overallElo + 0.5 *");
     expect(html).toContain("P(A beats B) = 1 / (1 + 10^((eloB - eloA) / 400))");
-    expect(html).toContain("⚡");
+  });
+
+  it("explains every lens under the name the switch gives it", () => {
+    const names = [...renderLensBar("time").matchAll(/<button[^>]*>([^<]+)<\/button>/g)].map((m) => m[1]);
+    expect(names).toHaveLength(3);
+    for (const name of names) expect(renderHelp()).toContain(`<strong>${name}</strong>`);
   });
 
   it("credits the data sources and opens every external link in a new tab safely", () => {

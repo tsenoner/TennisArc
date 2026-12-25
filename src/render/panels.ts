@@ -1,34 +1,17 @@
-// The three lens panels (time leaderboard, seeds, nations) and their mobile drawer chrome.
-import type { ColorDim } from "../color";
+// The three lens lists: most time on court, seeds, nations. A player row pins that player.
 import { roundAbbrev } from "../derive/bracket";
-import type { LeaderRow, NationRow, SeedProgress, SeedSort } from "../derive/standings";
+import type { LeaderRow, NationRow, SeedProgress } from "../derive/standings";
 import type { Round } from "../model";
-import { escapeHtml, flagImg, formatDuration } from "./html";
+import { escapeHtml, flagImg, formatDuration, segBtn } from "./html";
 
-/** Mobile-only floating button that opens the lens drawer; its label names the active lens. */
-export function renderPanelFab(dim: ColorDim, seedSort: SeedSort = "seed"): string {
-  const label = dim === "time" ? "Time on court"
-    : dim === "seed" ? (seedSort === "elo" ? "Top 32 · ELO" : "Seeds")
-    : "Nations";
-  return `<button class="panel-fab" data-action="panel" aria-label="Open ${escapeHtml(label)} panel">${escapeHtml(label)}</button>`;
-}
+/** The attributes that make a button a player row: a press pins them, hovering lights their path. */
+const playerRow = (id: string, cls: string, pinned: string | null): string =>
+  `class="${cls}${pinned === id ? " row-pinned" : ""}" data-action="player" data-player="${escapeHtml(id)}" ` +
+  `data-occupant="${escapeHtml(id)}" aria-pressed="${pinned === id}"`;
 
-/** Mobile bottom-sheet chrome shared by every lens panel: a grip pill that toggles
- *  peek/expanded height, and an explicit close. Display: none on desktop. */
-export function sheetBar(): string {
-  return (
-    `<div class="sheet-bar">` +
-    `<button class="sheet-grip" data-action="panel-expand" aria-label="Expand or collapse panel"><span></span></button>` +
-    `<button class="sheet-close" data-action="panel" aria-label="Close panel">✕</button>` +
-    `</div>`
-  );
-}
-
-export function renderLeaderboard(rows: LeaderRow[]): string {
+export function renderLeaderboard(rows: LeaderRow[], pinned: string | null): string {
   // Fewer than 3 fully-covered players means the source has no real duration data for this event —
-  // a 1-2 row "leaderboard" misleads more than it informs, so show an empty state instead of a
-  // ranking. Keep the <aside> + sheet-bar (as renderSeedPanel/renderCountryPanel do): returning ""
-  // would strand an opened mobile drawer with no on-screen close once the FAB hides itself.
+  // a 1-2 row "leaderboard" misleads more than it informs, so say so instead of ranking them.
   const sparse = rows.length < 3;
   const max = Math.max(1, ...rows.map((r) => r.sec));
   const items = sparse
@@ -37,22 +20,22 @@ export function renderLeaderboard(rows: LeaderRow[]): string {
         .map((r, i) => {
           const w = Math.round((r.sec / max) * 100);
           return (
-            `<li class="lb-row" data-hl-path data-occupant="${escapeHtml(r.playerId)}">` +
-            `<span class="lb-rank">${i + 1}</span>` +
-            `<span class="lb-name"><span class="lb-who">${escapeHtml(r.name)}</span>` +
-            `<span class="lb-ctry">${flagImg(r.country, 10)} ${escapeHtml(r.country)}</span></span>` +
-            `<span class="lb-bar"><span aria-hidden="true" style="width:${w}%"></span></span>` +
+            `<li><button ${playerRow(r.playerId, "row lb-row", pinned)}>` +
+            `<span class="rank">${i + 1}</span>` +
+            `<span class="row-who">${flagImg(r.country, 11, r.country)}<span class="nm">${escapeHtml(r.name)}</span>` +
+            `</span>` +
+            `<span class="bar" aria-hidden="true"><i style="width:${w}%"></i></span>` +
             `<span class="lb-time">${formatDuration(r.sec)}${r.provisional ? "*" : ""}</span>` +
-            `</li>`
+            `</button></li>`
           );
         })
         .join("");
   return (
-    `<aside class="panel leaderboard">${sheetBar()}<h2>Most time on court</h2>` +
+    `<section class="panel leaderboard"><h2>Most time on court</h2>` +
     (sparse
-      ? `<div class="panel-empty">No duration data for this event yet</div>`
-      : `<ol class="lb-list">${items}</ol>`) +
-    `</aside>`
+      ? `<div class="panel-empty">No match times for this draw yet</div>`
+      : `<ol>${items}</ol>`) +
+    `</section>`
   );
 }
 
@@ -61,68 +44,60 @@ export function renderLeaderboard(rows: LeaderRow[]): string {
  * "seed" lists the seeds in seed order; "elo" lists (and lights) the top 32 by surface ELO,
  * flagging the unseeded contenders the seeding leaves out. How far each got, not the giant-killers.
  */
-export function renderSeedPanel(prog: SeedProgress, rounds: Round[]): string {
+export function renderSeedPanel(prog: SeedProgress, rounds: Round[], pinned: string | null): string {
   const pct = prog.total ? Math.round((prog.remaining / prog.total) * 100) : 0;
   const elo = prog.mode === "elo";
   const toggle =
-    `<div class="seg sp-sort" role="group" aria-label="Rank by">` +
-    `<button class="ctrl${!elo ? " active" : ""}" data-action="seed-sort" data-sort="seed" aria-pressed="${!elo}">Seed</button>` +
-    `<button class="ctrl${elo ? " active" : ""}" data-action="seed-sort" data-sort="elo" aria-pressed="${elo}">ELO</button>` +
+    `<div class="seg wide" role="group" aria-label="Rank by">` +
+    segBtn("seed-sort", "sort", "seed", "Seed", !elo) + segBtn("seed-sort", "sort", "elo", "Elo", elo) +
     `</div>`;
-  const title = elo ? "Top 32 by ELO" : "Seeds still in";
-  const sub = elo ? "By surface ELO" : "Seed progress";
+  const title = elo ? "Top 32 by Elo still in" : "Seeds still in";
   const rows = prog.rows
     .map((r) => {
       const champ = r.roundReached >= rounds.length;
-      const label = roundAbbrev(r.roundReached, rounds);
-      // The visible label is intentionally word-free ("→ R16" / "R64"); the aria-label keeps the
-      // in/out distinction for screen readers, since colour alone shouldn't carry that meaning.
-      const where = champ
-        ? `<span class="sp-rd champ" aria-label="champion">🏆 Champion</span>`
-        : r.alive
-        ? `<span class="sp-rd alive" aria-label="in, reached ${escapeHtml(label)}">→ ${escapeHtml(label)}</span>`
-        : `<span class="sp-rd out" aria-label="out, ${escapeHtml(label)}">${escapeHtml(label)}</span>`;
-      const bolt = r.upset ? `<span class="sp-bolt" role="img" aria-label="upset — lost as the favourite">⚡</span>` : "";
-      const elov = r.elo != null ? `<span class="sp-elo" title="surface ELO">${Math.round(r.elo)}</span>` : "";
+      // Rows still in carry full ink; screen readers get the same distinction in words.
+      const where = `<span class="sp-rd${champ ? " champ" : r.alive ? " alive" : ""}">` +
+        (champ ? "" : `<span class="sr-only">${r.alive ? "in" : "out in"} the </span>`) +
+        `${escapeHtml(roundAbbrev(r.roundReached, rounds))}</span>`;
+      const bolt = r.upset ? `<span class="sp-tag upset" title="Lost to a player with a lower Elo rating">upset</span>` : "";
+      const elov = r.elo != null ? `<span class="sp-elo" title="Surface Elo">${Math.round(r.elo)}</span>` : "";
       // In ELO mode, flag the contenders the seeding leaves out (the whole point of the view).
-      const tag = elo && r.seed == null ? `<span class="sp-tag uns" title="not seeded">unseeded</span>` : "";
+      const tag = elo && r.seed == null ? `<span class="sp-tag">unseeded</span>` : "";
       return (
-        `<li class="sp-row${r.alive ? " on" : ""}" data-hl-path data-occupant="${escapeHtml(r.playerId)}">` +
-        `<span class="sp-seed">${r.rank}</span>` +
-        `<span class="sp-name"><span class="nm">${escapeHtml(r.name)}</span>${tag}</span>` +
-        `<span class="sp-meta">${elov}${bolt}${where}</span>` +
-        `</li>`
+        `<li><button ${playerRow(r.playerId, `row sp-row${r.alive ? " on" : ""}`, pinned)}>` +
+        `<span class="rank">${r.rank}</span>` +
+        `<span class="row-who"><span class="nm">${escapeHtml(r.name)}</span>${tag}</span>` +
+        `<span class="sp-meta">${bolt}${elov}${where}</span>` +
+        `</button></li>`
       );
     })
     .join("");
   return (
-    `<aside class="panel seed-panel">` +
-    sheetBar() +
+    `<section class="panel seed-panel">` +
     toggle +
     `<div class="seeds-in"><div class="seeds-top"><span>${title}</span><b>${prog.remaining} / ${prog.total}</b></div>` +
-    `<div class="seeds-track"><span style="width:${pct}%"></span></div></div>` +
-    (rows ? `<div class="panel-sub">${sub}</div><ol class="sp-list">${rows}</ol>` : `<div class="panel-empty">No data for this draw</div>`) +
-    `</aside>`
+    `<div class="bar" aria-hidden="true"><i style="width:${pct}%"></i></div></div>` +
+    (rows ? `<ol>${rows}</ol>` : `<div class="panel-empty">No seeds in this draw</div>`) +
+    `</section>`
   );
 }
 
-export function renderCountryPanel(rows: NationRow[], selected: string | undefined, rounds: Round[]): string {
+export function renderCountryPanel(rows: NationRow[], selected: string | undefined, rounds: Round[], pinned: string | null): string {
   const items = rows
     .map((r) => {
       const on = selected === r.country;
       const head =
-        `<li class="ct-row${on ? " on" : ""}" data-action="country" data-country="${escapeHtml(r.country)}">` +
-        `<span class="ct-flag">${flagImg(r.country, 13)}</span>` +
-        `<span class="ct-name">${escapeHtml(r.country)}</span>` +
-        `<span class="ct-cnt"><b>${r.stillIn}</b>/${r.entrants}</span></li>`;
-      if (!on) return head;
+        `<li><button class="row ct-row${on ? " on" : ""}" data-action="country" data-country="${escapeHtml(r.country)}" aria-expanded="${on}">` +
+        `<span>${flagImg(r.country, 13)}</span><span>${escapeHtml(r.country)}</span>` +
+        `<span class="ct-cnt"><b>${r.stillIn}</b> of ${r.entrants} still in</span></button>`;
+      if (!on) return head + "</li>";
       const expand = r.players
         .map((p) =>
-          `<div class="ct-pl" data-hl-path data-occupant="${escapeHtml(p.id)}"><b>${escapeHtml(p.name)}</b>` +
-          `<span class="ct-rd${p.alive ? " alive" : ""}">${p.alive ? "in · " : ""}${escapeHtml(roundAbbrev(p.roundReached, rounds))}</span></div>`)
+          `<li><button ${playerRow(p.id, "row ct-pl", pinned)}><span class="nm">${escapeHtml(p.name)}</span>` +
+          `<span class="sp-rd${p.alive ? " alive" : ""}">${escapeHtml(roundAbbrev(p.roundReached, rounds))}</span></button></li>`)
         .join("");
-      return head + `<li class="ct-expand">${expand}</li>`;
+      return head + `<ul class="ct-expand">${expand}</ul></li>`;
     })
     .join("");
-  return `<aside class="panel country-panel">${sheetBar()}<div class="panel-sub">Nations — still in</div><ol class="ct-list">${items}</ol></aside>`;
+  return `<section class="panel country-panel"><h2>Players by nation</h2><ol>${items}</ol></section>`;
 }

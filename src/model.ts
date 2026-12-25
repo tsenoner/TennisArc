@@ -27,7 +27,41 @@ export const isPlayed = (status: MatchStatus): boolean => status === "finished" 
 export const showsScheduledSlot = (status: MatchStatus): boolean =>
   isUpcoming(status) || status === "suspended";
 
-export interface SetScore { p1: number; p2: number; tb?: number; }
+/** One side of a match, as its fields are named. */
+export type Side = "p1" | "p2";
+export const otherSide = (side: Side): Side => (side === "p1" ? "p2" : "p1");
+
+/** `tb` is PLAYER 1's points in the set's tiebreak and `tb2` player 2's. Snapshots written before `tb2`
+ *  existed carry only `tb`, so read them through setTiebreak, never directly. */
+export interface SetScore { p1: number; p2: number; tb?: number; tb2?: number; }
+
+/** Who took a finished set (≥6 games with two clear, 7-6, or the 13-12 of Wimbledon's 2019-21 final sets), or
+ *  null for one still open or cut short. */
+export const setWinner = ({ p1, p2 }: SetScore): Side | null => {
+  const hi = Math.max(p1, p2), lo = Math.min(p1, p2);
+  return (hi >= 6 && hi - lo >= 2) || (hi - lo === 1 && (hi === 7 || hi === 13)) ? (p1 > p2 ? "p1" : "p2") : null;
+};
+
+/** Whether a set can have been the deciding one: the last played, third or later, with the sets before it shared. */
+const mayDecide = (score: SetScore[], i: number): boolean => {
+  const won = score.slice(0, i).map(setWinner);
+  return i >= 2 && i === score.length - 1 && won.filter((w) => w === "p1").length === won.filter((w) => w === "p2").length;
+};
+
+/** The set's tiebreak, if it had one: the LOSER's points — the number tennis scores quote — or null when
+ *  they aren't known. An old snapshot has only player 1's points: exact when player 1 lost it; when they
+ *  won, past the target the margin is two, and at the target the loser could have had any fewer. The target
+ *  is 7, and 10 in a deciding set (7 there too at some older slams: then 10 is ambiguous, so unknown). */
+export function setTiebreak(score: SetScore[], i: number): { loser: number | null } | null {
+  const set = score[i];
+  const winner = setWinner(set);
+  if (!winner || Math.abs(set.p1 - set.p2) !== 1) return null;
+  const { tb, tb2 } = set;
+  if (winner === "p2") return { loser: tb ?? null };
+  if (tb2 != null) return { loser: tb2 };
+  const settled = tb != null && tb > 7 && !(tb === 10 && mayDecide(score, i));
+  return { loser: settled ? tb - 2 : null };
+}
 
 export interface MatchStats {
   aces?: [number, number];

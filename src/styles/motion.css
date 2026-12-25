@@ -1,7 +1,0 @@
-/* Honour prefers-reduced-motion: suppress the live dot's infinite pulse and the sheets' entrance rise
-   (the live arc's breathing is switched off beside its own rule in wheel.css). Its own file, imported
-   LAST, so it overrides the ≤720px bottom-sheet rules by source order (same specificity). The dot stays visible (opacity reset to full). */
-@media (prefers-reduced-motion: reduce) {
-  .ms-dot { animation: none; opacity: 1; }
-  .mi-detail, .stage .mi-detail, .help-sheet { animation: none; }
-}

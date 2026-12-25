@@ -1,11 +1,8 @@
-/* One file per part of the page, each with its own ≤960 / ≤720 / ≤380px rules directly after the base
-   rules they adjust. The order is part of the cascade: match.css docks the help sheet on phones, so it
-   follows help.css, and motion.css overrides both, so it stays last. */
+/* base first (tokens, primitives): the rest builds on it. */
 @import "./styles/base.css";
 @import "./styles/header.css";
+@import "./styles/stage.css";
 @import "./styles/wheel.css";
-@import "./styles/readout.css";
+@import "./styles/card.css";
 @import "./styles/panels.css";
 @import "./styles/help.css";
-@import "./styles/match.css";
-@import "./styles/motion.css";

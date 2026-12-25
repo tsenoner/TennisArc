@@ -1,69 +1,42 @@
-.controls { display: flex; gap: 10px; align-items: center; padding: 10px 14px;
-  border-bottom: 1px solid var(--line); flex-wrap: wrap; }
-.brand { display: inline-flex; align-items: center; gap: 8px; margin-right: 4px;
-  text-decoration: none; color: var(--text); }
+.controls { display: flex; align-items: center; gap: 12px; padding: 8px 16px; padding-top: calc(8px + env(safe-area-inset-top));
+  padding-inline: max(16px, env(safe-area-inset-left)) max(16px, env(safe-area-inset-right)); }
+.brand { display: inline-flex; align-items: center; gap: 8px; min-height: var(--tap); text-decoration: none; }
 .brand-mark { display: block; border-radius: 7px; }
-.brand-name { font-weight: 600; font-size: 16px; letter-spacing: -0.01em; }
-.brand-name span { color: var(--accent); }
-.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 9px; overflow: hidden; }
-.ctrl { background: transparent; color: var(--dim); border: 0; padding: 7px 12px;
-  font: inherit; font-size: 13px; cursor: pointer; }
-.seg .ctrl + .ctrl { border-left: 1px solid var(--line); }
-.ctrl.active { background: var(--accent); color: #fff; }
-.ctrl.theme { margin-left: auto; border: 1px solid var(--line); border-radius: 9px; }
-.ctrl.help { border: 1px solid var(--line); border-radius: 9px; font-weight: 700; line-height: 1; }
-.issues-link { border: 1px solid var(--line); border-radius: 9px; text-decoration: none; display: inline-flex; align-items: center; gap: 5px; }
+.brand-name { font-weight: 700; font-size: var(--fs-m); letter-spacing: -.01em; }
+.tools { display: flex; margin-left: auto; }
 
-.slam-switch { gap: 2px; }
-.slam-switch .yr { padding: 0 6px; font-variant-numeric: tabular-nums; font-size: 13px; align-self: center; }
-.slam-switch .ctrl.slam { min-width: 30px; }
-.slam-switch .ctrl.slam[disabled] { opacity: .35; cursor: default; }
-.slam-switch .ctrl.slam.live::after { content: "●"; color: var(--teal); font-size: 8px; vertical-align: super; margin-left: 1px; }
+.yr-row { display: flex; align-items: center; }
+.yr { font-size: var(--fs-s); font-weight: 600; font-variant-numeric: tabular-nums; }
+.slam-switch .icon-btn { width: 30px; }
+.slam { display: inline-flex; align-items: center; gap: 7px; }
 
-/* mobile-only top-bar dropdowns (slam / lens) — hidden on desktop, the inline segments show instead */
+/* the draw picker: bar on wide screens, menu on narrow ones (same buttons, see renderSlamPicker) */
 .only-narrow { display: none; }
-.dd { position: relative; }
-.dd-trig { display: inline-flex; align-items: center; gap: 5px; border: 1px solid var(--line); border-radius: 9px; white-space: nowrap; }
-.dd-caret { font-size: 10px; color: var(--dim); }
-.dd-pop { position: absolute; top: calc(100% + 6px); left: 0; z-index: 50;
-  background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 8px;
-  box-shadow: 0 6px 22px rgba(0, 0, 0, .38);
-  display: flex; flex-direction: column; gap: 6px; min-width: 160px; max-width: 78vw; }
-.dd-right .dd-pop { left: auto; right: 0; }              /* lens popover hugs the right edge so it can't overflow */
-.dd-pop .ctrl { border: 1px solid var(--line); border-radius: 8px; text-align: left; }
-.dd-pop .yr { padding: 0 6px; font-variant-numeric: tabular-nums; align-self: center; }
-.dd-slam { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
-.dd-slam .ctrl { text-align: center; }
-.dd-slam .ctrl.slam { min-width: 38px; }
+.dd-now .nm-short { display: none; }
+.dd { position: relative; min-width: 0; }
+.dd-trig { display: inline-flex; align-items: center; gap: 6px; padding: 0 8px; color: var(--text); font-size: var(--fs-m); font-weight: 700; }
+.dd-pop { position: absolute; top: calc(100% + 6px); left: 0; z-index: 50; display: grid; gap: 2px; width: 240px; padding: 8px;
+  border-radius: var(--r-l); background: var(--panel); box-shadow: var(--pop); }
+.dd-pop .yr-row { justify-content: space-between; }
+.dd-pop .yr { font-size: var(--fs-l); }
+.dd-pop .slam { min-height: 44px; font-size: var(--fs-m); color: var(--text); }
 
-@media (max-width: 720px) {
-  /* Width budget at 393px (iPhone 15), measured in WebKit: logo 28 + tour seg ~85 + slam dd ~70
-     + lens dd up to ~78 ("Country" — the widest label, the binding case) + a trailing icon trio
-     (theme · help · Issues, right-aligned by .ctrl.theme's margin-left:auto) + 6 gaps + 20px
-     h-padding. The trio is icon-only here. With 5px gaps + 7px trio side padding the Country
-     lens would push Issues ~11px past the edge, where the shell's overflow:hidden clips it; 4px gaps
-     + 5px trio side padding leave ~7px of slack. The tour seg must never absorb a deficit (it would
-     clip "WTA" to "WT"), hence flex-shrink: 0 below. */
-  .controls { flex-wrap: nowrap; gap: 4px; padding: 8px 10px;
-    padding-top: calc(8px + env(safe-area-inset-top)); } /* clear the Dynamic Island when installed */
-  .brand { margin-right: 2px; }
-  .brand-name { display: none; }            /* logo only on phones */
-  .ctrl { padding: 6px 9px; }
-  .ctrl.theme, .ctrl.help, .issues-link { padding: 6px 5px; }  /* icon-only trio: keep all four on one row */
-  .tour-seg { flex-shrink: 0; }
-  .issues-label { display: none; }          /* icon-only Issues link on phones */
-  .only-wide { display: none; }             /* inline slam/lens segments → replaced by dropdowns */
-  .only-narrow { display: inline-flex; }    /* show the slam/lens dropdowns */
+@media (max-width: 899px) {
+  .only-wide { display: none; }
+  .only-narrow { display: block; }
 }
-
-/* Sub-iPhone-15 phones (iPhone SE / 12-13 mini and other ≤375pt screens): even the
-   tightened ≤720 header can't seat logo + ATP|WTA + slam dd +
-   the widest lens dd ("Country") + the icon trio on one row here, so Issues would clip off the
-   edge (the shell is overflow:hidden, so it'd be unreachable, not scrollable). Shave the dropdown
-   triggers, the gap and the trio a little more. This block only bites BELOW the iPhone-15 width,
-   so the 393px reference layout above is left exactly as measured. */
-@media (max-width: 380px) {
-  .controls { gap: 3px; }
-  .dd-trig { padding: 6px 6px; }
-  .ctrl.theme, .ctrl.help, .issues-link { padding: 6px 4px; }
+@media (max-width: 560px) {
+  .controls { gap: 4px; padding-inline: 10px; }
+  .brand-name { display: none; }
+}
+/* the longest title, "Australian Open 2026", no longer fits beside the tours: the fans' own short form does */
+@media (max-width: 400px) {
+  .dd-now .nm-full { display: none; }
+  .dd-now .nm-short { display: inline; }
+}
+@media (max-width: 350px) {
+  .controls { gap: 0; }
+  .dd-trig { padding: 0 4px; }
+  .tour-seg .ctrl { padding: 0 9px; }
+  .tools .icon-btn { width: 36px; }
 }

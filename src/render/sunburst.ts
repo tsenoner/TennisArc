@@ -4,7 +4,6 @@ import type { ArcSched } from "../derive/schedule";
 import type { LayoutArc } from "../layout";
 import { emitArcLabel, pt, type LabelSink } from "./arc-label";
 import { escapeHtml } from "./html";
-import { renderQuarterCorners, type QuarterLabel } from "./quarters";
 
 const PAD_ANGLE = 0.004;   // radians of gap between adjacent arcs
 const PAD_RADIUS = 60;     // d3 reference radius for converting padAngle → linear gap
@@ -25,6 +24,11 @@ const arcGen = d3arc<LayoutArc>()
 const LIVE_HATCH =
   `<pattern id="liveHatch" patternUnits="userSpaceOnUse" width="5" height="5" patternTransform="rotate(45)">` +
   `<line class="live-hatch-line" x1="2.5" y1="0" x2="2.5" y2="5"></line></pattern>`;
+
+// The outline of the match on the card: its own path over the others, because an arc's own stroke would sit
+// half under its neighbours. Empty here. hover.ts gives it a shape, so picking a match redraws one path and
+// not the wheel.
+const OUTLINE = `<path class="arc-sel" aria-hidden="true"></path>`;
 
 export interface SunburstLabels {
   anchors: Set<string>;
@@ -68,15 +72,14 @@ function arcFlag(a: LayoutArc, url: string): string {
 export interface SunburstOptions {
   labels?: SunburstLabels;
   rings?: RingLabel[];
-  quarters?: QuarterLabel[];
   eliminated?: Set<string>;   // players knocked out — their decided arcs dim
 }
 
 /** Render the sunburst as a self-contained SVG string (centred), with optional write-once
- *  curved labels, a 12-o'clock round axis, and quarter-owner corner handles. */
+ *  curved labels and a 12-o'clock round axis. */
 export function renderSunburst(
   arcs: LayoutArc[], color: (arc: LayoutArc) => string, size: number,
-  { labels, rings = [], quarters, eliminated }: SunburstOptions = {},
+  { labels, rings = [], eliminated }: SunburstOptions = {},
 ): string {
   const c = size / 2;
   const out: LabelSink = { defs: [], texts: [] };
@@ -121,7 +124,7 @@ export function renderSunburst(
             emitArcLabel(out, a, { text: st.base, short: st.short, full: st.full, cls: schedMods(st) });
           } else if (a.depth === 0) {
             // The unfocused ROOT — the final's slot. A focused hub (y0 === 0 under zoom,
-            // original depth > 0) keeps its centre pill and crumbs instead.
+            // original depth > 0) keeps its centre pill instead.
             out.texts.push(renderCenterSched(a, st));
             // AT-visible via the svg aria-label even when the tag can't fit. "resumes" is spelled
             // out only here: a sighted user reads the amber paused arc, an AT user has just this
@@ -140,12 +143,8 @@ export function renderSunburst(
     })
     .join("");
 
-  // corner handles render AFTER the arcs — their hit rects paint on top, which is safe
-  // only because they never overlap the disc (the invariant documented at Q_HIT_W in quarters.ts)
-  const corners = quarters ? renderQuarterCorners(quarters, c) : "";
-
   // Live-ness reaches screen readers as text, not styling: the chart's accessible name carries
-  // the in-progress count (read on focus); per-match "live" also shows in the inspect strip. A
+  // the in-progress count (read on focus); per-match "live" also shows on the match card. A
   // suspended (paused) match is still in progress, so it's counted here too — even though its arc
   // wears the static amber outline rather than the live hatch above.
   const inProgressCount = liveCount + arcs.filter((a) => a.suspended).length;
@@ -157,7 +156,7 @@ export function renderSunburst(
     `<svg viewBox="0 0 ${size} ${size}" preserveAspectRatio="xMidYMid meet" ` +
     `role="img" aria-label="Tournament bracket sunburst${liveNote}${schedNote}">` +
     `<g transform="translate(${c},${c})">` +
-    `<defs>${out.defs.join("")}</defs>${paths}${out.texts.join("")}${ringTexts}${corners}</g></svg>`
+    `<defs>${out.defs.join("")}</defs>${paths}${OUTLINE}${out.texts.join("")}${ringTexts}</g></svg>`
   );
 }
 

@@ -1,113 +1,112 @@
-// One draw, start to finish: app state + snapshot → the page's HTML, plus what the hover layer needs to
-// name people on it. Pure — createApp swaps the result in and owns every side effect.
+// One draw, start to finish: app state + snapshot → the HTML of each page region, plus what the hover layer
+// needs to name people on the wheel. Pure — createApp swaps the results in and owns every side effect.
 import { colorScale } from "./color";
-import type { AppState, Selection } from "./controllers/state";
-import { drawKey } from "./controllers/state";
+import { drawKey, isFinishedView, type AppState, type Selection } from "./controllers/state";
 import {
-  buildSunburst, labelAnchors, nodeAt, parentId, quarterOwners, roundAbbrev, sectionId, sectionTitle, type SunNode,
+  buildSunburst, labelAnchors, nodeAt, parentId, quarterOwners, roundAbbrev, sectionId, sectionName, siblingId, type SunNode,
 } from "./derive/bracket";
 import { matchInsight } from "./derive/insight";
-import { surname } from "./derive/player";
+import { surname, surnameOf } from "./derive/player";
 import { formatScheduledArc, scheduledInfo, type ArcSched } from "./derive/schedule";
 import {
-  countryBreakdown, eliminatedSet, seedProgress, timeLeaderboard, timeOnCourt, type NationRow, type PlayerTime,
+  countryBreakdown, eliminatedSet, seedProgress, timeLeaderboard, timeOnCourt, type PlayerTime,
 } from "./derive/standings";
 import { sofascoreMatchUrl } from "./deeplink";
 import { flagAssetUrl } from "./flags";
 import { layout, type LayoutArc } from "./layout";
 import type { Match, Snapshot } from "./model";
-import { renderControls, renderLegend } from "./render/controls";
-import { escapeHtml } from "./render/html";
-import { renderMatchDetail, renderMatchStrip } from "./render/match";
-import { renderCountryPanel, renderLeaderboard, renderPanelFab, renderSeedPanel } from "./render/panels";
-import { renderQuarterFocusButtons, type QuarterLabel } from "./render/quarters";
-import {
-  renderCenterId, renderCenterSection, renderCrumbs, renderFloatCard, type CardModel,
-} from "./render/readout";
+import { renderControls, renderLegend, renderLensBar } from "./render/controls";
+import { icon, NEW_TAB } from "./render/html";
+import { renderMatchCard } from "./render/match";
+import { renderCountryPanel, renderLeaderboard, renderSeedPanel } from "./render/panels";
+import { renderQuarterCorners, renderZoomCorners } from "./render/quarters";
+import { renderCenterId, renderCenterSection, renderPlayerCard, type CardModel } from "./render/readout";
 import { renderSunburst, type RingLabel, type SunburstLabels } from "./render/sunburst";
 
 const SIZE = 700;
 
-export interface View { title: string; html: string; card: CardModel; }
+/** The page's regions. Each is swapped only when its own HTML changed, so a live score reaching the wheel
+ *  leaves the list's scroll position, focus and hover alone. */
+export const REGIONS = ["header", "chart", "lens", "card", "list", "foot"] as const;
+export type Region = (typeof REGIONS)[number];
+export interface View { title: string; regions: Record<Region, string>; card: CardModel | null; }
 
 /** The page for a loaded draw. `nowMs` is THE wall-clock reference for every time-dependent label on it
- *  (never generatedAt — a wedged refresh must not make stale data claim "Today"), so the strip, detail
- *  and on-arc tags always agree. */
+ *  (never generatedAt — a wedged refresh must not make stale data claim "Today"), so the card and the
+ *  on-arc tags always agree. */
 export function renderView(state: AppState, snap: Snapshot, nowMs: number): View {
   const nowSec = Math.floor(nowMs / 1000);
   const time = timeOnCourt(snap);
   const tree = buildSunburst(snap);
   const arcs = layout(tree, SIZE / 2 - 8, state.focusId);
   const color = colorScale(state.colorDim, snap, state.selectedCountry, state.seedSort, state.theme);
-  const nations = state.colorDim === "country" ? countryBreakdown(snap) : null;
   const match = (state.selected && snap.matches[state.selected.matchId]) || null;
   const focus = state.focusId ? nodeAt(tree, state.focusId) : undefined;
   const pinned = state.pinnedId && snap.players[state.pinnedId] ? state.pinnedId : null;
-  const card: CardModel = {
-    snap, time, pinned, match,
-    champion: { id: tree.occupant, projected: tree.projected },
-    nation: (!pinned && state.selectedCountry && nations?.find((r) => r.country === state.selectedCountry)) || null,
-    defaultId: pinned ?? focus?.occupant ?? tree.occupant,
-  };
-  // Hidden entirely while focused: the corners become free space and the crumbs name the section.
-  const quarters = state.focusId ? undefined : quarterLabels(snap, tree);
   const wheel = renderSunburst(arcs, color, SIZE, {
     labels: wheelLabels(state, snap, tree, nowSec),
     rings: ringLabels(arcs, snap),
-    quarters,
     eliminated: eliminatedSet(snap),
   });
-  // .chart carries tabindex="-1": a programmatic landing spot for keyboard focus after the
-  // strip's ✕ removes the element that held it (never tab-reachable, no visible ring).
-  // The sr-only quarter buttons are the keyboard/SR twins of the SVG corner handles —
-  // the svg is role="img", so nothing inside it is reachable or announced.
-  const html =
-    renderHeader(state) +
-    `<div class="stage">` +
-      `<div class="sunburst">` +
-        crumbs(state, snap, tree) +
-        (match ? matchStrip(state.selected!, state.focusId, snap, tree, match, time, nowSec) : "") +
-        `<div class="chart" tabindex="-1">${wheel}${centrePill(state, snap, tree, focus)}</div>` +
-        (quarters ? renderQuarterFocusButtons(quarters) : "") +
-        renderFloatCard(card, null) +
-      `</div>` +
-      `<div class="side${{ closed: "", peek: " open", tall: " open expanded" }[state.panel]}">${lensDrawer(state, snap, time, nations)}</div>` +
-    `</div>` +
-    renderLegend(state.colorDim, state.seedSort, arcs.some(color.pending)) +
-    statusBar(state, snap, nowMs);
-  return { title: `${snap.tournament.name} — TennisArc`, html, card };
+  return {
+    title: `${snap.tournament.name} ${snap.tournament.year} — TennisArc`,
+    regions: {
+      header: renderHeader(state),
+      chart: wheel + centrePill(state, snap, tree, focus) + corners(state, snap, tree),
+      lens: renderLensBar(state.colorDim),
+      card: match ? matchCard(state.selected!, state.focusId, snap, tree, match, nowSec)
+        : pinned ? renderPlayerCard(snap, pinned, time.get(pinned), nowSec) : "",
+      list: renderLegend(state.colorDim, state.seedSort, arcs.some(color.pending)) + lensList(state, snap, time, pinned),
+      foot: renderFooter(state, snap, nowMs),
+    },
+    card: { snap, tree, nowSec, pinned, match, selectedArc: match ? state.selected!.nodeId : null },
+  };
 }
 
 /** The page while there is no draw to show: still loading, or failed with a way to retry. */
-export const renderPlaceholder = (state: AppState): string =>
-  renderHeader(state) +
-  (state.loadFailed
-    ? `<div class="stage"><div class="loading load-error"><p>Couldn’t load the draw — check your connection.</p>` +
-      `<button class="retry" data-action="retry">Retry</button></div></div>`
-    : `<div class="stage"><div class="loading">Loading ${state.tour} draw…</div></div>`);
+export const renderPlaceholder = (state: AppState): View => ({
+  title: "TennisArc", // don't keep naming a tournament the screen no longer shows
+  regions: {
+    header: renderHeader(state),
+    chart: state.loadFailed
+      ? `<div class="loading load-error"><p>The draw didn’t load. Check your connection, then try again.</p>` +
+        `<button class="btn retry" data-action="retry">Try again</button></div>`
+      : `<div class="loading" role="status">Loading the ${state.tour} draw</div>`,
+    lens: renderLensBar(state.colorDim), card: "", list: "", foot: "",
+  },
+  card: null,
+});
 
 export const renderHeader = (state: AppState): string => renderControls({
-  tour: state.tour, colorDim: state.colorDim, theme: state.theme,
+  tour: state.tour, theme: state.theme,
   index: state.index, year: state.year || undefined, slam: state.slam || undefined,
-  open: state.openMenu, helpOpen: state.helpOpen,
+  slamOpen: state.slamMenuOpen, helpOpen: state.helpOpen,
 });
 
 /** The status chip's copy: manual-refresh state wins over the data's age. */
-export function freshnessLabel(state: AppState, snap: Snapshot, nowMs: number): string {
+function freshnessLabel(state: AppState, snap: Snapshot, nowMs: number): string {
   const key = drawKey(state);
   if (state.refreshing === key) return "updating…";
   if (state.refreshFailed === key) return "update failed";
   const ageMin = Math.round((nowMs - Date.parse(snap.generatedAt)) / 60000);
   if (!Number.isFinite(ageMin) || ageMin < 0) return "refresh"; // no usable timestamp: just offer the action
   if (ageMin < 1) return "updated just now";
-  return ageMin < 60 ? `updated ${ageMin} min ago` : `updated ${Math.round(ageMin / 60)}h ago`;
+  if (ageMin < 60) return `updated ${ageMin} min ago`;
+  const hours = Math.round(ageMin / 60);
+  return hours < 48 ? `updated ${hours}h ago` : `updated ${Math.round(hours / 24)} days ago`;
 }
 
-const statusBar = (state: AppState, snap: Snapshot, nowMs: number): string =>
-  `<div class="status">${escapeHtml(snap.tournament.name)} · ` +
-  `<button class="status-refresh" data-action="refresh" title="Refresh now"><span class="status-label">${freshnessLabel(state, snap, nowMs)}</span> <span aria-hidden="true">↻</span></button>` +
+/** How fresh the scores are, and where they come from. A finished draw no longer changes, so its age would
+ *  only look like a fault: the chip returns for one only to report a refresh. */
+export function renderFooter(state: AppState, snap: Snapshot, nowMs: number): string {
+  const key = drawKey(state);
+  const chip = !isFinishedView(state) || state.refreshing === key || state.refreshFailed === key
+    ? `<button class="status-refresh" data-action="refresh" title="Refresh now"><span class="status-label">${freshnessLabel(state, snap, nowMs)}</span>${icon("refresh")}</button>` : "";
   // CC BY-NC-SA: historical durations + ELO + birthdates come from Jeff Sackmann's data
-  ` · <span class="credits">durations &amp; ratings: <a href="https://www.tennisabstract.com/" target="_blank" rel="noopener noreferrer">Tennis Abstract</a> · live: <a href="https://www.flashscore.com/" target="_blank" rel="noopener noreferrer">Flashscore</a></span></div>`;
+  return chip + `<p class="credits">Match times and ratings from <a href="https://www.tennisabstract.com/" ${NEW_TAB}>Tennis Abstract</a>, ` +
+    `live scores from <a href="https://www.flashscore.com/" ${NEW_TAB}>Flashscore</a>. ` +
+    `<a href="https://github.com/tsenoner/TennisArc/issues" ${NEW_TAB}>Report a problem</a></p>`;
+}
 
 /** The round axis (R128 … Final): one label per ring, read off the laid-out arcs so it follows zoom. */
 function ringLabels(arcs: LayoutArc[], snap: Snapshot): RingLabel[] {
@@ -131,9 +130,9 @@ function wheelLabels(state: AppState, snap: Snapshot, tree: SunNode, nowSec: num
     anchors,
     // Unmapped nations have no bundled SVG: show the visible ISO code, never an emoji —
     // WebKit won't paint colour emoji on an SVG textPath (iOS), so it would just vanish.
-    text: (id) => (country ? snap.players[id]?.country ?? "" : surname(snap.players[id]?.name ?? id)),
+    text: (id) => (country ? snap.players[id]?.country ?? "" : surnameOf(snap, id) || id),
     image: country ? (id) => flagAssetUrl(snap.players[id]?.country ?? "") : undefined,
-    // Court is strip/detail-only; arcs stay compact. Lens-independent by design.
+    // The court is on the card only; arcs stay compact. Lens-independent by design.
     sched(matchId) {
       const m = snap.matches[matchId];
       const info = m ? scheduledInfo(m, nowSec, snap.tournament.slam) : null;
@@ -145,46 +144,26 @@ function wheelLabels(state: AppState, snap: Snapshot, tree: SunNode, nowSec: num
   };
 }
 
-const quarterLabels = (snap: Snapshot, tree: SunNode): QuarterLabel[] | undefined =>
-  quarterOwners(snap, tree)?.map((q) => {
-    const p = q.playerId ? snap.players[q.playerId] : undefined;
-    return { ...q, surname: p ? surname(p.name) : "", country: p?.country ?? "" };
-  });
-
-/** The lens panel. It doubles as a mobile bottom drawer: `.open` slides it in at peek height,
- *  `.expanded` makes it tall. The scrim dims the bracket only when expanded — at peek the chart above
- *  stays visible AND tappable. All inert on desktop (CSS). */
-function lensDrawer(
-  state: AppState, snap: Snapshot, time: Map<string, PlayerTime>, nations: NationRow[] | null,
-): string {
-  const panel = state.colorDim === "seed" ? renderSeedPanel(seedProgress(snap, state.seedSort), snap.rounds)
-    : nations ? renderCountryPanel(nations, state.selectedCountry, snap.rounds)
-    : renderLeaderboard(timeLeaderboard(snap, time));
-  return `<div class="lens-scrim${state.panel === "tall" ? " open" : ""}" data-action="panel" aria-hidden="true"></div>` +
-    panel + (state.panel === "closed" ? renderPanelFab(state.colorDim, state.seedSort) : "");
+/** The list that goes with the active lens. */
+function lensList(state: AppState, snap: Snapshot, time: Map<string, PlayerTime>, pinned: string | null): string {
+  if (state.colorDim === "seed") return renderSeedPanel(seedProgress(snap, state.seedSort), snap.rounds, pinned);
+  if (state.colorDim === "country") return renderCountryPanel(countryBreakdown(snap), state.selectedCountry, snap.rounds, pinned);
+  return renderLeaderboard(timeLeaderboard(snap, time), pinned);
 }
 
-/** The selected match: a slim strip ABOVE the wheel (all viewports) — never over it. Its detail tier
- *  expands in-flow on desktop and as a bottom sheet on phones. */
-function matchStrip(
-  { nodeId, expanded }: Selection, focusId: string | undefined,
-  snap: Snapshot, tree: SunNode, match: Match, time: Map<string, PlayerTime>, nowSec: number,
+function matchCard(
+  { nodeId }: Selection, focusId: string | undefined, snap: Snapshot, tree: SunNode, match: Match, nowSec: number,
 ): string {
-  const insight = matchInsight(snap, match.id, time, nowSec);
-  if (!insight) return "";
-  // ⊕ Zoom targets the selected node's own section — looked up in the full tree, because a focused
-  // wheel may not draw it. Three button states, keyed off whether the view already sits there:
-  //  • unfocused, or focused elsewhere → "⊕ Zoom" drills into the section.
-  //  • focused EXACTLY on the selected node → "Reset zoom" (un-zoom here).
+  // "Zoom in here" targets the selected node's own section — looked up in the full tree, because a
+  // focused wheel may not draw it. Three button states, keyed off whether the view already sits there:
+  //  • unfocused, or focused elsewhere → drills into the section.
+  //  • focused EXACTLY on the selected node → zooms back out.
   //  • selected node is a LEAF inside its already-focused parent section → no button: there is nothing
-  //    to zoom into, and "Reset zoom" would eject to the full draw.
+  //    to zoom into, and zooming out would eject to the full draw.
   const section = sectionId(tree, nodeId);
-  const zoomTo = focusId !== section ? section : nodeId === section ? "" : null;
-  const strip = renderMatchStrip(insight, zoomTo, { expanded, nowSec });
-  if (!expanded) return strip;
+  const zoomTo = section === tree.id ? null : focusId !== section ? section : nodeId === section ? "" : null;
   const player = (id: string | null) => (id && snap.players[id]) || null;
-  const url = sofascoreMatchUrl(match, player(match.p1), player(match.p2));
-  return strip + renderMatchDetail(insight, url, snap.rounds, nowSec);
+  return renderMatchCard(matchInsight(snap, match, nowSec), { zoomTo, sofaUrl: sofascoreMatchUrl(match, player(match.p1), player(match.p2)), nowSec });
 }
 
 /** The centre pill shows FACTS only: a DECIDED result (flag + surname) anchors every lens — a
@@ -195,16 +174,18 @@ function centrePill(state: AppState, snap: Snapshot, tree: SunNode, focus: SunNo
   const hub = focus ?? tree;
   const p = hub.occupant && !hub.projected ? snap.players[hub.occupant] : undefined;
   if (p) return renderCenterId(p.country, surname(p.name));
-  return focus && state.colorDim === "seed" ? renderCenterSection(sectionTitle(snap, tree, focus.id)) : "";
+  return focus && state.colorDim === "seed" ? renderCenterSection(sectionName(snap, tree, focus.id).title) : "";
 }
 
-/** Focus crumbs — the zoom's primary exit on every input: "‹ Full draw", a tappable chip per ancestor
- *  section, then the current section's name. In-flow at the top of the wheel column (an overlay pinned
- *  to the chart's top edge would sit on the 12-o'clock axis tab). */
-function crumbs(state: AppState, snap: Snapshot, tree: SunNode): string {
-  if (!state.focusId) return "";
-  const trail: { id: string; label: string }[] = [];
-  for (let id = parentId(state.focusId); id && id !== tree.id; id = parentId(id))
-    trail.unshift({ id, label: sectionTitle(snap, tree, id) });
-  return renderCrumbs(trail, sectionTitle(snap, tree, state.focusId));
+/** The corner controls: the four quarters of a full draw, or the ways out of a zoomed section. */
+function corners(state: AppState, snap: Snapshot, tree: SunNode): string {
+  const id = state.focusId;
+  if (!id) return renderQuarterCorners(quarterOwners(snap, tree));
+  const link = (to: string) => ({ id: to, ...sectionName(snap, tree, to) });
+  const up = parentId(id);
+  return renderZoomCorners({
+    title: sectionName(snap, tree, id).title,
+    up: up !== tree.id ? link(up) : null,
+    prev: link(siblingId(id, -1)), next: link(siblingId(id, 1)),
+  });
 }

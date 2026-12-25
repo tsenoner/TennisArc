@@ -10,11 +10,8 @@ import type { Theme } from "../theme";
 /** Which draw: one tour's edition of one slam. */
 export interface DrawRef { tour: Tour; year: number; slam: string; }
 
-export type Menu = "slam" | "lens";
-
-/** The match in the strip and the arc it was picked from. `expanded` is its detail tier (the strip's
- *  "Details ▾"), kept in here so that it cannot outlive its match. */
-export interface Selection { matchId: string; nodeId: string; expanded: boolean; }
+/** The match on the card and the arc it was picked from. */
+export interface Selection { matchId: string; nodeId: string; }
 
 export interface AppState extends DrawRef { // year 0 = not resolved against the manifest yet
   index: SlamIndex | undefined;
@@ -26,9 +23,8 @@ export interface AppState extends DrawRef { // year 0 = not resolved against the
   selected: Selection | undefined;
   selectedCountry: string | undefined;
   theme: Theme;
-  openMenu: Menu | undefined;
-  panel: "closed" | "peek" | "tall"; // the lens drawer (a bottom sheet; phones only)
-  pinnedId: string | undefined; // tap/click-pinned player: path stays lit, readout names them
+  slamMenuOpen: boolean;    // the header's draw picker (narrow screens)
+  pinnedId: string | undefined; // picked player: their path stays lit, and their card shows unless a match has it
   helpOpen: boolean;        // the Help modal (sourced from docs/HELP.md) — global overlay
   loadFailed: boolean;      // nothing renderable AND the last fetch failed → draw() shows Retry, not a spinner
   refreshing: string | undefined;    // drawKey of the view whose manual refresh is in flight — its chip shows "updating…"
@@ -43,7 +39,7 @@ export function initialState(route: Partial<Route>, theme: Theme): AppState {
     colorDim: route.view ?? "time", seedSort: route.sub ?? "seed", theme,
     focusId: undefined, selected: undefined,
     selectedCountry: undefined, pinnedId: undefined,
-    openMenu: undefined, panel: "closed", helpOpen: false,
+    slamMenuOpen: false, helpOpen: false,
     loadFailed: false, refreshing: undefined, refreshFailed: undefined,
   };
 }
@@ -54,6 +50,8 @@ export const drawKey = ({ tour, year, slam }: DrawRef): string => `${tour}:${yea
 export const currentSnap = (s: AppState): Snapshot | undefined => s.snapshots[drawKey(s)];
 
 export const isLiveView = (s: AppState): boolean => statusFor(s.index, s) === "live";
+
+export const isFinishedView = (s: AppState): boolean => statusFor(s.index, s) === "complete";
 
 /** The draw on screen as it should be SHOWN: the live Flashscore patch overlaid ONLY while this view
  *  is live. livePatch is never cleared, so applying it to a completed slam (or after a refresh / a
