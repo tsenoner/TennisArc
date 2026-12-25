@@ -10,6 +10,19 @@
 
 ---
 
+## 2026-12-25 — A missing `/assets/` file answered 200 with the app's HTML
+
+**Symptom.** A tab left open across a deploy asked for a hashed chunk that no longer existed and got the
+page itself, status 200. The browser then refused to run HTML as a module script.
+
+**Root cause.** The SPA fallback matched every path, `/assets/` included.
+
+**Fix.** The fallback skips `/assets/`, so a missing file is a plain 404. That is also what makes the
+one-year `immutable` header on `/assets/` safe: with the old fallback, a browser could have kept an HTML
+page under a script's URL for a year.
+
+> **Gotcha.** Keep the two together. Don't widen the fallback to `/(.*)` while `/assets/` is immutable.
+
 ## 2026-07-01 — Deep-link hard reload 404s: `cleanUrls` vs the SPA fallback
 
 **Symptom.** A full page load or shared link to any client route — e.g.

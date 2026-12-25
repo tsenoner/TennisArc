@@ -7,9 +7,10 @@
       "source": "/data/:tour(atp|wta)-:year(\\d{4})-:slam([a-z0-9-]+).json",
       "destination": "/data/slams/:year/:tour-:slam.json"
     },
-    { "source": "/(.*)", "destination": "/" }
+    { "source": "/((?!assets/).*)", "destination": "/" }
   ],
   "headers": [
+    { "source": "/assets/(.*)", "headers": [{ "key": "Cache-Control", "value": "public, max-age=31536000, immutable" }] },
     { "source": "/data/(.*)", "headers": [{ "key": "Cache-Control", "value": "public, max-age=0, must-revalidate" }] }
   ]
 }
