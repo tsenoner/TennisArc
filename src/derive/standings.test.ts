@@ -196,7 +196,8 @@ describe("countryBreakdown", () => {
     const rows = countryBreakdown(s);
     const esp = rows.find((r) => r.country === "ESP")!;
     expect(esp.entrants).toBe(5);
-    expect(esp.stillIn).toBeLessThanOrEqual(esp.entrants);
+    // the draw is complete, so only the champion's country has anyone left
+    expect(rows.map((r) => r.stillIn)).toEqual([1, 0]);
     expect(esp.players.length).toBe(5);
     // ranked by stillIn desc then entrants desc
     for (let i = 1; i < rows.length; i++) {

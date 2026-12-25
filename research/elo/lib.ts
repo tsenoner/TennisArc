@@ -149,12 +149,12 @@ function estEnd(date: number, drawSize: number, level: string): number {
 /** Load + parse every Sackmann yearly CSV for a tour, sorted by (date, input index). Keeps extra columns
  *  the engine's parser drops. `fromYear` lets callers skip deep history they don't need (faster). */
 export function loadMatches(tour: "ATP" | "WTA", fromYear = 2014): Match[] {
-  if (!existsSync(CSV_CACHE))
-    throw new Error(`${CSV_CACHE} missing — populate the season CSV cache first: npx tsx research/elo/calibrate.ts`);
-  const files = readdirSync(CSV_CACHE)
+  const files = (existsSync(CSV_CACHE) ? readdirSync(CSV_CACHE) : [])
     .filter((f) => f.startsWith(`${tour}_`) && f.endsWith(".csv"))
     .filter((f) => Number(f.match(/_(\d{4})\.csv$/)?.[1] ?? 0) >= fromYear)
     .sort();
+  if (!files.length)
+    throw new Error(`no ${tour} season files in ${CSV_CACHE} — fetch them first: npx tsx research/elo/calibrate.ts`);
   const out: Match[] = [];
   let idx = 0;
   for (const f of files) {

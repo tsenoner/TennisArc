@@ -15,7 +15,7 @@ per board "Last update" date, extracted from those captures (factual rating data
 
 Regenerate / refresh:
 ```bash
-tar -xzf data/wayback/ta-elo-boards-2016-2026.tar.gz -C data/wayback/raw  # unpack (raw/ is gitignored)
+mkdir -p data/wayback/raw && tar -xzf data/wayback/ta-elo-boards-2016-2026.tar.gz -C data/wayback/raw  # unpack (raw/ is gitignored)
 npx tsx research/elo/wayback-fixture.ts            # rebuild research/fixtures/ta-elo-historical.json from raw/
 npx tsx research/elo/wayback-fixture.ts --fetch    # re-download every monthly capture from Wayback first (network)
 npx tsx research/elo/burnin.ts             # validate the production engine against the fixture (per-year offset)

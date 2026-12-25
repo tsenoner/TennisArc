@@ -66,6 +66,7 @@ function build(): void {
     const b = parseYelo(readFileSync(resolve(WAYBACK_DENSE, f), "utf8"), tour, mt[2]);
     if (b) out[tour].push(b);
   }
+  if (!out.ATP.length || !out.WTA.length) throw new Error(`no yElo boards in ${WAYBACK_DENSE} — run research/elo/fetch-wayback.ts first`);
   // Dedup by lastUpdate: keep the DEEPEST board (most players) per as-of date.
   for (const t of ["ATP", "WTA"] as const)
     out[t] = dedupeByDateKeepDeepest(out[t], (b) => b.lastUpdate, (b) => b.players.length);

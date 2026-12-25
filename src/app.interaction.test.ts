@@ -338,6 +338,17 @@ describe("theme, help, dispose", () => {
     expect(document.body.children.length).toBe(kids - 1);
     expect(vi.getTimerCount()).toBe(0);
   });
+  it.each(["index", "snap"] as const)("an app disposed while its %s loads touches nothing when it arrives", async (part) => {
+    const late = deferred<unknown>();
+    net({ [part]: () => late.promise });
+    const d = await mount("/"); // the manifest would turn this into a full address
+    d();
+    const before = [root.innerHTML, location.href, document.title];
+    late.resolve(part === "index" ? FULL() : snapFor("ATP", 2026, "wimbledon"));
+    await tick(20);
+    expect([root.innerHTML, location.href, document.title]).toEqual(before);
+    expect(vi.getTimerCount()).toBe(0);
+  });
   it("a redraw with Help open keeps aria-expanded honest", async () => {
     await mount();
     click('[data-action="toggle-help"]');
