@@ -1,60 +1,67 @@
 :root {
-  --bg: #0d1014; --panel: #161b23; --text: #d7dee6; --dim: #8b95a3;
-  --line: #2a323d; --accent: #e0683c; --teal: #36b3a8; --seed: #a98bf0; --amber: #d9a441;
-  --teal-text: #36b3a8;  /* teal that meets AA (4.5:1) as small text on --bg; dark theme = --teal (~7.4:1) */
+  --bg: #0d1014; --panel: #161b23; --text: #d7dee6; --dim: #95a0ae;
+  --line: #2a323d; --accent: #e0683c; --teal: #36b3a8; --seed: #b69cf4; --amber: #d9a441;
+  --teal-text: #36b3a8;  /* teal that meets AA (4.5:1) as small text on --bg */
   /* sunken surfaces + in-panel chrome (hairlines/hover sit a step off --panel, not --line) */
   --inset: #0e151d; --inset-2: #1d2a36; --hairline: #1b2430; --hover: #1b2733;
   /* semantic accents tuned per theme for contrast on their actual surfaces */
-  --upset: #ffb59c; --champ: #f4c430; --country: #4ea1ff; --bar-muted: #5a6b7d;
+  --upset: #ffb59c; --champ: #f4c430; --country: #4ea1ff;
+  /* a chosen control inverts ink and ground: the data hues stay the wheel's alone */
+  --on: var(--text); --on-ink: #0d1014;
   /* wheel text + halo, and the NEUTRAL pending fill (color.ts) */
   --arc-text: #f4f8fc; --arc-halo: rgba(4, 10, 16, .72); --neutral: #3a4350;
+  --scrim: rgba(4, 8, 12, .6); --lift: 0 8px 28px rgba(0, 0, 0, .45);
+  /* one scale each for type, corners and touch */
+  --fs-xs: 12px; --fs-s: 13px; --fs-m: 15px; --fs-l: 18px;
+  --r-s: 6px; --r-m: 10px; --r-l: 16px;
+  --tap: 44px; --gap: 12px;
   color-scheme: dark;
 }
+@media (pointer: fine) { :root { --tap: 34px; } }
 :root[data-theme="light"] {
-  --bg: #f6f4ef; --panel: #ffffff; --text: #21262d; --dim: #5b6470;
-  --line: #d8dce2; --accent: #c9542b; --teal: #2a8f86; --seed: #6d4bbd; --amber: #b8791f;
-  --teal-text: #167a70;  /* darker than --teal: small teal text (.ms-rnd/.ms-zoom) hits 4.5:1 on #f6f4ef */
-  --inset: #f1efe9; --inset-2: #e3dfd5; --hairline: #e9ebee; --hover: #f2f4f6;
-  --upset: #a8431d; --champ: #85610a; --country: #1b63b4; --bar-muted: #6f7b89;
+  --bg: #f6f4ef; --panel: #ffffff; --text: #21262d; --dim: #57606c;
+  --line: #d3d7dd; --accent: #c9542b; --teal: #2a8f86; --seed: #6d4bbd; --amber: #8a5a10;
+  --teal-text: #14736a;
+  --inset: #eceae3; --inset-2: #e3dfd5; --hairline: #e4e6ea; --hover: #f1f3f5;
+  --upset: #a8431d; --champ: #85610a; --country: #1b63b4;
+  --on: #21262d; --on-ink: #ffffff;
   --arc-text: #0c1218; --arc-halo: rgba(255, 255, 255, .8); --neutral: #cfcbc1;
+  --scrim: rgba(33, 38, 45, .32); --lift: 0 8px 28px rgba(33, 38, 45, .18);
   color-scheme: light;
 }
 * { box-sizing: border-box; }
-/* app-shell scroll lock: the page itself never scrolls (only panels do), and
-   overscroll-behavior stops iOS rubber-banding the body when a drawer chains its scroll */
+/* app-shell scroll lock: the page itself never scrolls, only the stage or its side column does, and
+   overscroll-behavior stops iOS rubber-banding the body when one of them reaches its end */
 html, body { margin: 0; height: 100%; overflow: hidden; overscroll-behavior: none;
   background: var(--bg); color: var(--text);
-  font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  touch-action: manipulation; }
+  font: var(--fs-m)/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  -webkit-text-size-adjust: 100%; -webkit-tap-highlight-color: transparent; }
 #app { height: 100%; height: 100dvh; display: flex; flex-direction: column; }
+h2, p, ol, ul, dl, dd { margin: 0; padding: 0; }
+ol, ul { list-style: none; }
+button { font: inherit; color: inherit; cursor: pointer; }
+button[disabled] { opacity: .4; cursor: default; }
+a { color: inherit; text-underline-offset: 3px; }
+:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
 
-/* the frosted cards that float over the wheel */
-.match-strip, .readout.filled, .center-id { border: 1px solid var(--line);
-  background: var(--panel);  /* opaque fallback for browsers without color-mix() */
-  background: color-mix(in srgb, var(--bg) 82%, transparent);
-  -webkit-backdrop-filter: blur(3px); backdrop-filter: blur(3px); }
+/* ---- primitives ---- */
+.icon { flex: none; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: var(--tap); padding: 0 14px;
+  border: 1px solid var(--line); border-radius: var(--r-m); background: none; color: var(--text);
+  font-size: var(--fs-s); font-weight: 600; text-decoration: none; }
+.icon-btn { display: inline-grid; place-items: center; width: var(--tap); height: var(--tap); padding: 0; border: 0;
+  border-radius: var(--r-m); background: none; color: var(--dim); }
+/* a set of choices with one taken */
+.seg { display: inline-flex; gap: 2px; padding: 2px; border-radius: var(--r-m); background: var(--inset); }
+.ctrl { min-height: var(--tap); padding: 0 12px; border: 0; border-radius: calc(var(--r-m) - 2px);
+  background: none; color: var(--dim); font-size: var(--fs-s); font-weight: 600; white-space: nowrap; }
+.ctrl.active { background: var(--on); color: var(--on-ink); }
+.card { padding: 12px 14px 14px; border-radius: var(--r-l); background: var(--panel); }
+@media (hover: hover) {
+  .btn:hover, .icon-btn:hover, .ctrl:not(.active, [disabled]):hover { background: var(--hover); color: var(--text); }
+}
+.live-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--teal); }
 
 /* bundled SVG flags: hairline ring so white-heavy flags (JPN, POL) don't melt into panels */
-.flag { display: inline-block; vertical-align: -1.5px; border-radius: 2px;
-  box-shadow: 0 0 0 0.5px var(--line); }
-
-/* visually-hidden keyboard/SR twins of SVG-only controls: the chart svg is role="img",
-   so the corner handles (and their aria-labels) are presentational — these buttons are
-   the tab-reachable entry into quarter focus (see renderQuarterFocusButtons) */
-.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
-  overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
-
-.loading { flex: 1; display: flex; align-items: center; justify-content: center; color: var(--dim); }
-.load-error { flex-direction: column; gap: 12px; text-align: center; padding: 0 24px; }
-.load-error p { margin: 0; }
-.load-error .retry {
-  font: inherit; color: var(--text); background: var(--panel);
-  border: 1px solid var(--line); border-radius: 8px; padding: 8px 22px; cursor: pointer;
-}
-.load-error .retry:hover { border-color: var(--accent); }
-.status { padding: 4px 14px 12px; color: var(--dim); font-size: 12px; }
-.status-refresh {
-  font: inherit; color: inherit; background: none; border: 0; padding: 2px 4px; margin: -2px 0;
-  cursor: pointer; text-decoration: underline dotted transparent; text-underline-offset: 3px;
-}
-.status-refresh:hover { color: var(--text); text-decoration-color: var(--dim); }
+.flag { display: inline-block; flex: none; vertical-align: -1px; border-radius: 2px; box-shadow: 0 0 0 .5px var(--line); }
+.sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

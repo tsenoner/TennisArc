@@ -1,0 +1,66 @@
+/* Cards: the selected match, or the picked player. */
+.card-hd { display: flex; align-items: center; gap: 10px; min-height: 28px; margin-bottom: 6px; }
+.card-hd h2 { flex: 1; min-width: 0; font-size: var(--fs-s); font-weight: 600; color: var(--dim); }
+.card-close { margin: calc((28px - var(--tap)) / 2) calc((16px - var(--tap)) / 2) calc((28px - var(--tap)) / 2) -6px; }
+.card-actions { display: flex; gap: 8px; margin-top: 14px; }
+.card-actions .btn { flex: 1; }
+
+/* ---- the scoreboard ---- */
+.mc-state { display: inline-flex; align-items: center; gap: 6px; font-size: var(--fs-s); font-weight: 600; font-variant-numeric: tabular-nums; }
+.mc-live, .mc-sched { color: var(--teal-text); }
+.mc-susp { color: var(--amber); }
+.pause { width: 7px; height: 9px; border: solid var(--amber); border-width: 0 2.5px; }
+.mc-score { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.mc-score th { width: 99%; max-width: 0; padding: 0; text-align: left; font-weight: 600; }
+.mc-score tr + tr > * { border-top: 1px solid var(--hairline); }
+.mc-who { display: flex; align-items: center; gap: 8px; height: var(--tap); min-height: 40px; }
+.mc-name { min-width: 0; padding: 0; border: 0; background: none; font-size: 16px; font-weight: 600; text-align: left;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+button.mc-name { align-self: stretch; }
+.mc-seed { color: var(--dim); font-size: var(--fs-xs); font-weight: 500; }
+.mc-note { color: var(--dim); font-size: var(--fs-xs); font-weight: 500; }
+/* a won set is ink, a lost one recedes; the same for the players once it is decided */
+.mc-set { min-width: 26px; padding: 0 0 0 10px; text-align: right; font-size: 20px; color: var(--dim); }
+.mc-set.won { color: var(--text); font-weight: 700; }
+.mc-set sup { font-size: 11px; font-weight: 500; vertical-align: 7px; line-height: 0; }
+.mc-won .mc-name { font-weight: 800; }
+.mc-lost .mc-name { color: var(--dim); font-weight: 500; }
+.mc-tick { flex: none; width: 9px; height: 5px; margin: -3px 2px 0; border: solid var(--text); border-width: 0 0 2px 2px; rotate: -45deg; }
+.mc-serve { flex: none; width: 8px; height: 8px; border-radius: 50%; background: #d8e84a; box-shadow: 0 0 0 1px rgba(0, 0, 0, .35); }
+.mc-game { padding-left: 12px; text-align: right; white-space: nowrap; }
+.mc-pts { display: inline-block; min-width: 32px; padding: 3px 6px; border-radius: var(--r-s); background: var(--inset-2);
+  text-align: center; font-size: var(--fs-m); font-weight: 700; }
+.mc-chip { margin-right: 8px; color: var(--teal-text); font-size: var(--fs-xs); font-weight: 700; }
+
+.match-card p { font-size: var(--fs-s); color: var(--dim); }
+.match-card .mc-score + p { margin-top: 8px; }
+.mc-fav.upset b { color: var(--upset); }
+.mc-stats { display: grid; gap: 10px; margin-top: 12px; font-variant-numeric: tabular-nums; }
+.mc-stat { display: grid; grid-template: "a l b" auto "t t t" auto / 40px 1fr 40px; row-gap: 4px; align-items: baseline; font-size: var(--fs-s); }
+.mc-stat dt { grid-area: l; text-align: center; color: var(--dim); }
+.mc-stat dd { font-weight: 700; }
+.mc-stat dd:last-of-type { grid-area: b; text-align: right; }
+.mc-bar { grid-area: t; height: 4px; border-radius: 2px; background: var(--inset-2); overflow: hidden; }
+.mc-bar i { display: block; height: 100%; background: var(--dim); border-right: 2px solid var(--panel); }
+
+/* ---- the player ---- */
+.player-card h2 { font-size: var(--fs-l); font-weight: 700; color: var(--text); }
+.facts { display: flex; flex-wrap: wrap; gap: 8px 20px; margin-bottom: 8px; }
+.facts dt { font-size: var(--fs-xs); color: var(--dim); }
+.facts dd { font-weight: 700; font-variant-numeric: tabular-nums; }
+.road-list li + li { border-top: 1px solid var(--hairline); }
+.road { display: grid; grid-template-columns: 44px minmax(0, 1fr) auto; gap: 8px; align-items: center; width: 100%; min-height: 40px;
+  padding: 0; border: 0; background: none; text-align: left; font-size: var(--fs-s); }
+.road-rd { color: var(--dim); }
+.road-who { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.road-who i { color: var(--dim); font-style: normal; font-weight: 500; font-size: var(--fs-xs); }
+.road-score { color: var(--dim); font-variant-numeric: tabular-nums; }
+.road.won .road-score { color: var(--text); }
+
+/* ---- the tip beside the pointer ---- */
+.tip { position: fixed; top: 0; left: 0; z-index: 30; max-width: min(320px, 90vw); padding: 7px 11px; border-radius: var(--r-m);
+  background: var(--panel); box-shadow: var(--lift), 0 0 0 1px var(--line); font-size: var(--fs-s); pointer-events: none; }
+.tip[hidden] { display: none; }
+.tip b, .tip span { display: block; }
+.tip b i { color: var(--dim); font-style: normal; font-weight: 500; font-size: var(--fs-xs); }
+.tip span { color: var(--dim); }

@@ -2,12 +2,12 @@ import type { ColorDim } from "./color";
 import { createDataLoop } from "./controllers/data";
 import { createHelpOverlay } from "./controllers/help-overlay";
 import { createHover } from "./controllers/hover";
-import { createMenus } from "./controllers/menus";
+import { createSlamMenu } from "./controllers/menus";
 import { createNavigation } from "./controllers/navigation";
 import { createPointTicker } from "./controllers/points";
-import { currentSnap, drawKey, initialState, shownSnap, type Menu } from "./controllers/state";
+import { currentSnap, drawKey, initialState, shownSnap, type Selection } from "./controllers/state";
 import { whileVisible } from "./controllers/timers";
-import { buildSunburst, parentId, sectionId } from "./derive/bracket";
+import { buildSunburst, matchNodeId, parentId, sectionId } from "./derive/bracket";
 import { nationOf } from "./derive/player";
 import { msToNextSchedChange } from "./derive/schedule";
 import type { SeedSort } from "./derive/standings";
@@ -15,9 +15,19 @@ import type { Snapshot, Tour } from "./model";
 import { parseRoute } from "./route";
 import { pickSlam, slamsForYear } from "./slams";
 import { applyTheme, loadTheme, nextTheme, saveTheme } from "./theme";
-import { freshnessLabel, renderHeader, renderPlaceholder, renderView } from "./view";
+import { freshnessLabel, REGIONS, renderHeader, renderPlaceholder, renderView, type Region } from "./view";
 
-/** Mount the app. One mutable state, one full redraw (draw) after every change to it; controllers own
+// The page's fixed skeleton: the wheel is a square of its own, and everything else has a place beside it
+// (or below it, on a tall screen). Nothing in here is ever rebuilt, so nothing can move the wheel.
+const SHELL =
+  `<div data-region="header"></div>` +
+  `<main class="stage">` +
+  // tabindex -1: where keyboard focus lands when the control that held it has gone; never tab-reachable
+  `<div class="sunburst"><div class="chart" data-region="chart" tabindex="-1"></div></div>` +
+  `<div class="side"><div class="lens" data-region="lens"></div><div data-region="card"></div>` +
+  `<div data-region="list"></div><footer class="status" data-region="foot"></footer></div></main>`;
+
+/** Mount the app. One mutable state, one redraw (draw) after every change to it; controllers own
  *  the concerns that need their own listeners, timers or history. Returns a dispose function. */
 export function createApp(root: HTMLElement): () => void {
   // Every listener and timer below lives until this aborts, so dispose is one call and nothing leaks
@@ -30,35 +40,54 @@ export function createApp(root: HTMLElement): () => void {
   const wanted = parseRoute(location.pathname, location.search);
   const state = initialState(wanted, theme);
 
+  root.innerHTML = SHELL;
   const hover = createHover(root, signal);
   const help = createHelpOverlay({ root, state, signal, drawHeader });
-  const menus = createMenus({ root, state, signal, draw, drawHeader });
+  const slamMenu = createSlamMenu({ root, state, signal, drawHeader });
   const data = createDataLoop({ state, signal, draw });
   const nav = createNavigation({ state, signal, draw, load: (d) => void data.load(d) });
   const points = createPointTicker({ root, state, signal, onGameEnd: () => void data.loadLive() });
 
   const focusOn = (selector: string): void => root.querySelector<HTMLElement>(selector)?.focus();
 
+  // ---- painting ----
+  const painted: Partial<Record<Region, string>> = {};
+  /** Swap one region's HTML in, unless it is what is already there. Focus inside it moves to the same
+   *  control in the new markup, so a redraw never drops a keyboard user back to the top of the page. */
+  function paint(region: Region, html: string): void {
+    if (painted[region] === html) return;
+    painted[region] = html;
+    const el = root.querySelector<HTMLElement>(`[data-region="${region}"]`)!;
+    const held = el !== document.activeElement && el.contains(document.activeElement)
+      ? (document.activeElement as HTMLElement) : null;
+    const same = held && Object.entries(held.dataset)
+      .map(([k, v]) => `[data-${k.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}="${CSS.escape(v ?? "")}"]`).join("");
+    el.innerHTML = html;
+    if (same) focusOn(`[data-region="${region}"] ${same}`);
+  }
+
   let lastDrawMs = 0;
   function draw(): void {
     if (signal.aborted) return; // a fetch that outlived the app
     const snap = shownSnap(state);
-    const view = snap && renderView(state, snap, Date.now());
-    const title = view?.title ?? "TennisArc"; // don't keep naming a tournament the screen no longer shows
-    if (document.title !== title) document.title = title;
-    root.innerHTML = view?.html ?? renderPlaceholder(state);
-    hover.attach(view?.card ?? null);
-    if (view) {
+    const view = snap ? renderView(state, snap, Date.now()) : renderPlaceholder(state);
+    if (document.title !== view.title) document.title = view.title;
+    for (const region of REGIONS) paint(region, view.regions[region]);
+    hover.attach(view.card);
+    if (snap) {
       lastDrawMs = Date.now();
       points.apply();
     }
     armSchedTimer(snap);
   }
 
-  /** Repaint the top bar alone — all a dropdown needs; the wheel, panel scroll and hover stay put. */
-  function drawHeader(): void {
-    const header = root.querySelector("header.controls");
-    if (header) header.outerHTML = renderHeader(state);
+  /** Repaint the top bar alone — all the draw picker needs. */
+  function drawHeader(): void { paint("header", renderHeader(state)); }
+
+  /** After picking from the list on a tall screen, bring the wheel (and the card below it) back into view. */
+  function showWheel(): void {
+    const stage = root.querySelector(".stage")!;
+    if (stage.scrollTop > 0) stage.scrollTo({ top: 0, behavior: "smooth" });
   }
 
   /** Repaint the status chip's text alone. */
@@ -66,6 +95,7 @@ export function createApp(root: HTMLElement): () => void {
     const label = root.querySelector(".status-refresh .status-label");
     const snap = currentSnap(state);
     if (label && snap) label.textContent = freshnessLabel(state, snap, Date.now());
+    delete painted.foot; // edited in place: what was painted no longer describes it
   }
   // The chip is the user's staleness signal, and polling deliberately skips redrawing identical data —
   // so tick it, or "updated 2 min ago" would freeze exactly when the upstream refresh wedges.
@@ -95,7 +125,7 @@ export function createApp(root: HTMLElement): () => void {
   // One handler per data-action. Each owns its redraw; the ones that destroy the pressed control's
   // element also put keyboard focus back somewhere sensible.
   const actions: Record<string, (el: HTMLElement) => void> = {
-    "toggle-menu": (el) => menus.toggle(el.dataset.menu as Menu),
+    "toggle-menu": () => slamMenu.toggle(),
     "toggle-help": () => help.set(!state.helpOpen),
 
     tour(el) {
@@ -105,7 +135,7 @@ export function createApp(root: HTMLElement): () => void {
       nav.switchDraw({ tour, ...(pickSlam(state.index, tour, state.year, state.slam) ?? { year: state.year, slam: state.slam }) });
     },
     slam(el) {
-      state.openMenu = undefined;
+      state.slamMenuOpen = false;
       nav.switchDraw({ tour: state.tour, year: state.year, slam: el.dataset.slam! });
     },
     year(el) {
@@ -113,15 +143,17 @@ export function createApp(root: HTMLElement): () => void {
       if (!year || !state.index) return;
       const held = slamsForYear(state.index, year, state.tour).filter((s) => s.entry);
       const slot = held.find((s) => s.slam === state.slam) ?? held[0];
-      state.openMenu = undefined;
+      // the menu stays open: a year is a step on the way to a slam, not the choice itself
       nav.switchDraw({ tour: state.tour, year, slam: slot?.slam ?? state.slam });
+      if (state.slamMenuOpen) {
+        // the same stepper again, or (at the last year there is) the current slam
+        focusOn(`.dd-pop [aria-label="${el.getAttribute("aria-label")}"]:not([disabled]), .dd-pop [aria-checked="true"]`);
+      }
     },
 
     colordim(el) {
       state.colorDim = el.dataset.dim as ColorDim;
-      state.openMenu = undefined;
       if (state.colorDim !== "country") state.selectedCountry = undefined;
-      state.selected = undefined;
       nav.lensChanged();
       draw();
     },
@@ -130,28 +162,47 @@ export function createApp(root: HTMLElement): () => void {
       nav.lensChanged();
       draw();
     },
-    country(el) { toggleCountry(el.dataset.country!); draw(); },
+    country(el) {
+      const country = el.dataset.country!;
+      state.selectedCountry = state.selectedCountry === country ? undefined : country;
+      state.pinnedId = undefined; // one player's lit path would dim the nation just picked
+      state.selected = undefined;
+      draw();
+    },
     theme() {
       state.theme = nextTheme(state.theme);
       applyTheme(state.theme); saveTheme(state.theme);
       draw();
     },
 
-    panel() { state.panel = state.panel === "closed" ? "peek" : "closed"; draw(); },
-    "panel-expand"() { if (state.panel !== "closed") state.panel = state.panel === "tall" ? "peek" : "tall"; draw(); },
-
-    inspect: (el) => inspectArc(el),
-    focus(el) { // data-id is "" on the "‹ Full draw" chip and the strip's "Reset zoom"
-      nav.setFocus(el.dataset.id);
-      draw();
-    },
-    "detail-expand": () => toggleDetail(),
-    "close-detail"() {
+    player(el) { // a name in a list or on a card; pressing the pinned one lets go
+      const id = el.dataset.player!;
+      state.pinnedId = state.pinnedId === id && !state.selected ? undefined : id;
       state.selected = undefined;
       draw();
-      focusOn(".chart"); // the ✕ left with the strip
+      if (state.pinnedId) showWheel();
+    },
+    "open-match"(el) {
+      const matchId = el.dataset.match!;
+      select({ matchId, nodeId: matchNodeId(buildSunburst(currentSnap(state)!), matchId) });
+      focusOn(".card-close"); // the row left with the player's card
+      showWheel();
+    },
+    "close-card"() {
+      closeCard();
+      focusOn(".chart"); // the ✕ left with the card
     },
 
+    inspect: (el) => inspectArc(el),
+    focus(el) { // data-id is "" on the "Full draw" corner and the card's "Zoom out"
+      const held = el === document.activeElement;
+      nav.setFocus(el.dataset.id);
+      draw();
+      // Zooming turns the pressed control into its successor (another section, or the way back out), which
+      // paint() can't recognise as the same one: a corner hands focus to its own place on the wheel.
+      if (held) focusOn(el.matches(".corner") ? `.corner.${el.classList[1]}` : '.card-actions [data-action="focus"]');
+      if (held && document.activeElement === document.body) focusOn(".chart");
+    },
     retry() {
       state.loadFailed = false;
       draw(); // back to the spinner while we refetch
@@ -178,96 +229,80 @@ export function createApp(root: HTMLElement): () => void {
     },
   };
 
-  function toggleCountry(country: string): void {
-    state.selectedCountry = state.selectedCountry === country ? undefined : country;
-  }
-
-  function toggleDetail(): void {
-    if (!state.selected) return;
-    state.selected.expanded = !state.selected.expanded;
+  /** Put a match on the card. */
+  function select(next: Selection): void {
+    const before = state.selected?.matchId;
+    state.selected = next;
     draw();
-    if (!state.selected.expanded) { focusOn('.match-strip [data-action="detail-expand"]'); return; }
-    // Into the just-opened tier — its ✕ when actually visible (the phone sheet; offsetParent is null
-    // under display:none), else the region itself (desktop hides .sheet-bar, and a focus() on a
-    // hidden ✕ silently no-ops to <body>).
-    const close = root.querySelector<HTMLElement>(".mi-detail .sheet-close");
-    if (close?.offsetParent) close.focus(); else focusOn(".mi-detail");
+    // Don't make the user wait for the next tick to see the current game — but only when this
+    // actually changed the match: a re-tap must not force an extra fetch.
+    if (next.matchId !== before) void points.tick();
   }
 
-  /** A tap on an arc — one grammar on every input. */
+  /** Let go of whatever is picked: the match, the player and their lit path. */
+  function closeCard(): void {
+    state.selected = undefined;
+    state.pinnedId = undefined;
+    draw();
+  }
+
+  /** Let go of one thing: the card if there is one, else the lit nation. False when nothing was picked. */
+  function letGo(): boolean {
+    if (state.selected || state.pinnedId) closeCard();
+    else if (state.selectedCountry) { state.selectedCountry = undefined; draw(); }
+    else return false;
+    return true;
+  }
+
+  /** A tap on an arc — one grammar on every input and every lens. */
   function inspectArc(el: HTMLElement): void {
     const { id = "", match = "", occupant } = el.dataset;
-    const before = state.selected;
     if (id && id === state.focusId) {
-      // The focused section's own arc is the hub: tapping it zooms OUT one level. Checked before any
-      // lens semantics — while focused, the hub is navigation chrome on every lens.
+      // The zoomed section's own arc is the hub: tapping it zooms OUT one level.
       nav.setFocus(parentId(id));
-    } else if (state.colorDim === "country") {
-      // On the Country lens an arc tap selects that player's nation (no arc pin here) — touch users
-      // still pin a single player's path by tapping their row in the expanded nation list. A player
-      // with no known country toggles their "—" row.
-      const p = currentSnap(state)?.players[occupant ?? ""];
-      if (p) toggleCountry(nationOf(p.country));
-    } else if (id && id === before?.nodeId) {
+      draw();
+    } else if (id && id === state.selected?.nodeId) {
       // Tap-again-to-zoom: re-tapping the selected arc focuses its own section. State-based, not
-      // timing-based — no double-tap window to race. Selection and pin survive, so the strip stays open
-      // and flips to "Reset zoom".
+      // timing-based — no double-tap window to race. Selection and pin survive, so the card stays.
       nav.setFocus(sectionId(buildSunburst(currentSnap(state)!), id));
+      draw();
     } else {
-      // Pin the player AND open the match strip. The strip never covers the wheel, so touch needs no
-      // pin-first second-tap dance — unpin via chart-background tap or Esc (the centre hub is the
-      // final's own arc, so tapping it inspects the final).
-      if (occupant) state.pinnedId = occupant;
-      // a new match starts collapsed
-      state.selected = { matchId: match, nodeId: id, expanded: before?.matchId === match && before.expanded };
+      if (state.colorDim === "country") {
+        // The Nations lens lights a nation instead of one player's path. A player with no known country
+        // selects their "—" row.
+        const p = currentSnap(state)?.players[occupant ?? ""];
+        if (p) state.selectedCountry = nationOf(p.country);
+        state.pinnedId = undefined;
+      } else if (occupant) state.pinnedId = occupant;
+      select({ matchId: match, nodeId: id });
     }
-    draw();
-    // Don't make the user wait for the next tick to see the current game — but only when this tap
-    // actually changed the selection: zoom taps and re-taps must not force an extra fetch.
-    if (state.selected?.matchId !== before?.matchId) void points.tick();
   }
 
   root.addEventListener("click", (e) => {
     const target = e.target as HTMLElement;
     const el = target.closest<HTMLElement>("[data-action]");
-    // A panel row (seed / leaderboard / country player) pins that player's path — the only
-    // path-highlight trigger that works on touch, and a sticky one on desktop. Tap again to unpin.
-    // A [data-action] DESCENDANT of the row takes precedence over pinning.
-    const row = target.closest<HTMLElement>("[data-hl-path]");
-    if (row?.dataset.occupant && !(el && el !== row && row.contains(el))) {
-      state.pinnedId = state.pinnedId === row.dataset.occupant ? undefined : row.dataset.occupant;
-      if (state.pinnedId && state.panel === "tall") state.panel = "peek"; // so the lit path is visible
-      draw();
-      return;
-    }
     if (!el) {
-      // A tap on the chart with no [data-action] target releases a pinned path: the inter-arc
-      // gaps and the empty circle-in-square corners aren't painted, so the event target is the
-      // bare <svg>. Scoped to .chart (not .sunburst) so dead space in the match strip never unpins.
-      if (state.pinnedId && target.closest(".chart")) { state.pinnedId = undefined; draw(); }
+      // A tap on the chart with no [data-action] target lets go: the gaps between arcs and the empty
+      // corners aren't painted, so the event target is the bare <svg>.
+      if (target.closest(".chart")) letGo();
       return;
     }
     if (el.hasAttribute("disabled")) return;
     const action = el.dataset.action!;
-    const menuBefore = state.openMenu;
+    const menuBefore = state.slamMenuOpen;
     actions[action]?.(el);
-    // Choosing an item from an open dropdown closes it: hand focus back to its trigger. (Help manages
-    // its own focus — taking it back here would steal it from the dialog.)
-    if (menuBefore && !state.openMenu && action !== "toggle-help") menus.focusTrigger(menuBefore);
+    // Choosing from the open menu closes it: hand focus back to its trigger. (Help manages its own
+    // focus — taking it back here would steal it from the dialog.)
+    if (menuBefore && !state.slamMenuOpen && action !== "toggle-help") slamMenu.focusTrigger();
   }, { signal });
 
-  // Escape unwinds the most recently opened layer, one per press: Help modal → dropdown →
-  // match detail tier → match strip → lens drawer → pinned path → focused section. Focus stays
-  // the LAST rung — crumbs, the hub and browser Back are its primary exits.
+  // Escape unwinds the most recently opened layer, one per press: Help → menu → card → zoomed section.
+  // Zoom is the LAST rung — the corners, the hub and browser Back are its primary exits.
   window.addEventListener("keydown", (e) => {
     if (e.key !== "Escape") return;
     if (state.helpOpen) help.set(false);
-    else if (state.openMenu) menus.dismiss();
-    else if (state.selected?.expanded) toggleDetail();
-    else if (state.selected) { state.selected = undefined; draw(); }
-    else if (state.panel !== "closed") { state.panel = "closed"; draw(); }
-    else if (state.pinnedId) { state.pinnedId = undefined; draw(); }
-    else if (state.focusId) { nav.setFocus(undefined); draw(); }
+    else if (state.slamMenuOpen) slamMenu.dismiss();
+    else if (!letGo() && state.focusId) { nav.setFocus(undefined); draw(); }
   }, { signal });
 
   // ---- startup ----

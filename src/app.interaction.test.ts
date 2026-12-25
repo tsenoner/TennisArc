@@ -162,28 +162,29 @@ describe("switching draws", () => {
     net({ snap: (t, y, s) => (t === "WTA" ? wta.promise : snapFor(t, y, s)) });
     await mount();
     expect(hits(/wta-australian-open/)).toBe(1);
-    const chart = $(".chart");
+    const chart = $(".chart svg");
     wta.resolve(null);
     await tick(5);
-    expect($(".chart")).toBe(chart);
+    expect($(".chart svg")).toBe(chart);
   });
   it("a background success for another view never repaints or re-stamps the current one", async () => {
     const wta = deferred<unknown>();
     net({ snap: (t, y, s) => (t === "WTA" ? wta.promise : snapFor(t, y, s)) });
     await mount();
-    const chart = $(".chart");
+    const chart = $(".chart svg");
     wta.resolve(snapFor("WTA", 2026, "australian-open"));
     await tick(5);
-    expect($(".chart")).toBe(chart);
+    expect($(".chart svg")).toBe(chart);
   });
-  it("the year stepper keeps the slam, closes the menu and loads the draw", async () => {
+  it("the year stepper keeps the slam and loads the draw; the menu stays open for the next step", async () => {
     await mount();
-    click('[data-menu="slam"]');
+    click('[data-action="toggle-menu"]');
     click('.dd-pop [data-action="year"][data-year="2025"]');
     expect(url()).toBe("/atp/2025/roland-garros");
-    expect($(".dd-pop")).toBeNull();
+    expect(document.activeElement).toBe($('.dd-pop [aria-checked="true"]')); // no year further back to step to
     await tick(20);
     expect(title()).toContain("ATP roland-garros 2025");
+    expect($(".dd-pop")).not.toBeNull();
   });
   it("the year stepper falls back to the first slam that year has", async () => {
     await mount("/atp/2026/wimbledon");
@@ -195,7 +196,7 @@ describe("switching draws", () => {
     lens("country");
     click(".ct-row");
     expect($(".ct-row.on")).not.toBeNull();
-    click('[data-menu="slam"]');
+    click('[data-action="toggle-menu"]');
     click('.dd-pop [data-slam="wimbledon"]');
     expect($(".dd-pop")).toBeNull();
     await tick(20);
@@ -218,11 +219,11 @@ describe("switching draws", () => {
   it("a slam switch while zoomed: the next zoom pushes its own entry", async () => {
     await mount();
     const push = vi.spyOn(history, "pushState");
-    click(".q-owner-btn");
+    click(".corner");
     click('[data-slam="wimbledon"]');
     await tick(20);
     push.mockClear();
-    click(".q-owner-btn");
+    click(".corner");
     expect(push).toHaveBeenCalledTimes(1);
   });
 });
@@ -247,13 +248,13 @@ describe("lens and sort", () => {
   });
   it("a lens change while zoomed replaces, never pushes", async () => {
     await mount();
-    click(".q-owner-btn");
+    click(".corner");
     const push = vi.spyOn(history, "pushState");
     lens("seed");
     expect(push).not.toHaveBeenCalled();
     expect(url()).toMatch(/view=seed#r\.0\.0$/);
   });
-  it("blank-country players toggle the — nation from an arc", async () => {
+  it("blank-country players select the — nation from an arc", async () => {
     net({
       snap: (t, y, s) => {
         const x = snapFor(t, y, s);
@@ -268,13 +269,14 @@ describe("lens and sort", () => {
   });
 });
 
-describe("dropdown keyboard and focus", () => {
+describe("draw picker keyboard and focus", () => {
   const items = () => [...root.querySelectorAll<HTMLElement>('.dd-pop [role^="menuitem"]:not([disabled])')];
-  it("opens onto the first item, roves with arrows/Home/End, wraps", async () => {
+  it("opens onto the current slam, roves with arrows/Home/End, wraps", async () => {
     await mount();
-    click('[data-menu="lens"]');
+    click('[data-action="toggle-menu"]');
     const it = items();
-    expect(document.activeElement).toBe(it[0]);
+    expect((document.activeElement as HTMLElement).dataset.slam).toBe("roland-garros");
+    key("Home");
     key("ArrowDown");
     expect(document.activeElement).toBe(it[1]);
     key("End");
@@ -288,26 +290,26 @@ describe("dropdown keyboard and focus", () => {
   });
   it.each(["Tab", "Escape"])("%s closes it and returns focus to the trigger", async (k) => {
     await mount();
-    click('[data-menu="lens"]');
+    click('[data-action="toggle-menu"]');
     key(k);
     expect($(".dd-pop")).toBeNull();
-    expect(document.activeElement).toBe($('[data-menu="lens"]'));
+    expect(document.activeElement).toBe($('[data-action="toggle-menu"]'));
   });
   it("choosing an item closes it and returns focus to the trigger", async () => {
     await mount();
-    click('[data-menu="lens"]');
-    click('.dd-pop [data-dim="seed"]');
+    click('[data-action="toggle-menu"]');
+    click('.dd-pop [data-slam="wimbledon"]');
     expect($(".dd-pop")).toBeNull();
-    expect(document.activeElement).toBe($('[data-menu="lens"]'));
+    expect(document.activeElement).toBe($('[data-action="toggle-menu"]'));
   });
   it("an outside tap closes it, an inside one does not; Back closes it too", async () => {
     await mount();
-    click('[data-menu="lens"]');
+    click('[data-action="toggle-menu"]');
     $(".dd-pop")!.dispatchEvent(new Event("pointerdown", { bubbles: true }));
     expect($(".dd-pop")).not.toBeNull();
-    $(".chart")!.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+    $(".chart svg")!.dispatchEvent(new Event("pointerdown", { bubbles: true }));
     expect($(".dd-pop")).toBeNull();
-    click('[data-menu="lens"]');
+    click('[data-action="toggle-menu"]');
     pop("/atp/2026/roland-garros?view=seed");
     expect($(".dd-pop")).toBeNull();
   });
@@ -316,13 +318,13 @@ describe("dropdown keyboard and focus", () => {
 describe("theme, help, dispose", () => {
   it("the theme toggle repaints and persists", async () => {
     await mount();
-    const g = $(".ctrl.theme")!.textContent;
+    const g = $(".ctrl.theme")!.innerHTML;
     click('[data-action="theme"]');
-    expect($(".ctrl.theme")!.textContent).not.toBe(g);
+    expect($(".ctrl.theme")!.innerHTML).not.toBe(g);
     expect(store.get("tennisarc-theme")).toBe("light");
     expect(document.documentElement.dataset.theme).toBe("light");
   });
-  it("dispose removes the help host, inert and every timer", async () => {
+  it("dispose removes the help host, the tip, inert and every timer", async () => {
     net({ index: () => indexOf([entry("ATP", 2026, "roland-garros", "live")]) });
     const d = await mount();
     const kids = document.body.children.length;
@@ -330,7 +332,7 @@ describe("theme, help, dispose", () => {
     expect(root.hasAttribute("inert")).toBe(true);
     d();
     expect(root.hasAttribute("inert")).toBe(false);
-    expect(document.body.children.length).toBe(kids - 1);
+    expect(document.body.children.length).toBe(kids - 2);
     expect(vi.getTimerCount()).toBe(0);
   });
   it.each(["index", "snap"] as const)("an app disposed while its %s loads touches nothing when it arrives", async (part) => {
@@ -360,47 +362,18 @@ describe("theme, help, dispose", () => {
   });
 });
 
-describe("pin, readout, nation", () => {
-  it("the readout names the PINNED player, not the champion", async () => {
-    await mount();
-    const row = rowOf(champ());
-    const name = row.querySelector(".lb-who")!.textContent;
-    click(row);
-    expect($(".ro-name")!.textContent).toBe(name);
-  });
-  it("a pin outranks the selected nation on the readout; pinning drops the sheet to peek", async () => {
-    await mount();
-    lens("country");
-    click(".ct-row");
-    expect($(".ro-nation")).not.toBeNull();
-    click('[data-action="panel"]');
-    click('[data-action="panel-expand"]');
-    expect($(".expanded")).not.toBeNull();
-    click("[data-hl-path]");
-    expect($(".ro-nation")).toBeNull();
-    expect($(".expanded")).toBeNull();
-  });
-  it("hovering previews a player over the nation card; leaving restores the card", async () => {
-    await mount();
-    lens("country");
-    click(".ct-row");
-    $('path.arc[data-id="r.0"]')!.dispatchEvent(
-      new PointerEvent("pointermove", { bubbles: true, pointerType: "mouse" }),
-    );
-    expect($(".ro-nation")).toBeNull();
-    root.dispatchEvent(new Event("pointerleave"));
-    expect($(".ro-nation")).not.toBeNull();
-  });
-  it("repeated moves over one arc never rebuild the readout or re-query the arcs", async () => {
+describe("hovering the wheel", () => {
+  it("repeated moves over one arc never rewrite the tip or re-query the arcs", async () => {
     await mount();
     const a = $('path.arc[data-id="r.0"]')!;
     const mv = () => a.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, pointerType: "mouse" }));
     mv();
-    const ro = $(".readout");
+    const named = document.querySelector(".tip b");
+    expect(named).not.toBeNull();
     const q = vi.spyOn(root, "querySelectorAll");
     mv();
     mv();
-    expect($(".readout")).toBe(ro);
+    expect(document.querySelector(".tip b")).toBe(named);
     expect(q).not.toHaveBeenCalled();
   });
   it("a pointerleave on an ARC (it does not bubble) already clears the preview", async () => {
@@ -419,13 +392,6 @@ describe("pin, readout, nation", () => {
     );
     expect(p).not.toHaveBeenCalled();
   });
-  it("selecting a different match with the detail open starts it collapsed", async () => {
-    await mount();
-    click('path.arc[data-id="r.0.0"]');
-    click('.match-strip [data-action="detail-expand"]');
-    click('path.arc[data-id="r.1.0"]');
-    expect($(".mi-detail")).toBeNull();
-  });
 });
 
 describe("popstate", () => {
@@ -436,26 +402,26 @@ describe("popstate", () => {
     pop("/atp/2025/roland-garros");
     await tick(20);
     expect(title()).toContain("ATP roland-garros 2025");
-    expect($(".match-strip")).toBeNull();
+    expect($(".match-card")).toBeNull();
     expect($(".row-pinned")).toBeNull();
   });
   it("enters focus from a bare hash, owns that entry, and scrubs a hash that resolves to nothing", async () => {
     await mount();
     pop("/atp/2026/roland-garros#r.0.0");
-    expect($(".crumbs")).not.toBeNull();
+    expect($('.corner[data-id=""]')).not.toBeNull();
     const push = vi.spyOn(history, "pushState");
-    click('.crumb[data-id="r.0"]');
+    click('.corner.tr');
     expect(push).not.toHaveBeenCalled();
     pop("/atp/2026/roland-garros#r.9.9");
-    expect($(".crumbs")).toBeNull();
+    expect($('.corner[data-id=""]')).toBeNull();
     expect(location.hash).toBe("");
   });
   it("leaving the zoom scrubs the hash at once and keeps a lens chosen while zoomed", async () => {
     await mount();
     const back = noBack();
-    click(".q-owner-btn");
+    click(".corner");
     lens("seed");
-    click('.crumb[data-id=""]');
+    click('.corner[data-id=""]');
     expect(back).toHaveBeenCalledTimes(1);
     expect(location.hash).toBe("");
     pop("/atp/2026/roland-garros");
@@ -476,6 +442,8 @@ describe("popstate", () => {
   });
 });
 
+const LIVE = () => indexOf([entry("ATP", 2026, "roland-garros", "live"), entry("ATP", 2026, "wimbledon", "live")]);
+
 describe("retry and refresh", () => {
   it("Retry after a switch reloads the view on screen, not the one the page was opened with", async () => {
     let ok = false;
@@ -493,6 +461,7 @@ describe("retry and refresh", () => {
   it("an older view's refresh finishing does not end the current view's 'updating…'", async () => {
     const gates: Record<string, Promise<unknown>> = {};
     net({
+      index: LIVE,
       snap: async (t, y, sl) => {
         if (t === "ATP") await gates[sl];
         return snapFor(t, y, sl);
@@ -534,6 +503,7 @@ describe("retry and refresh", () => {
   it("the chip says updating…, ignores a second press, keeps focus and restores the label", async () => {
     let gate: Promise<unknown> | null = null;
     net({
+      index: LIVE,
       snap: async (t, y, s) => {
         if (gate) await gate;
         return snapFor(t, y, s);
@@ -549,9 +519,9 @@ describe("retry and refresh", () => {
     click(".status-refresh");
     expect($(".status-label")!.textContent).toBe("updating…");
     expect(document.activeElement).toBe($(".status-refresh"));
-    const chart = $(".chart");
+    const chart = $(".chart svg");
     click(".status-refresh");
-    expect($(".chart")).toBe(chart);
+    expect($(".chart svg")).toBe(chart);
     d.resolve(0);
     await tick(20);
     expect(hits(/atp-roland/)).toBe(n + 1);
@@ -564,17 +534,17 @@ describe("retry and refresh", () => {
     net({ index: () => indexOf(slams) });
     await mount();
     const slam = (name: string) => $<HTMLButtonElement>(`[data-slam="${name}"]`)!;
-    expect(slam("roland-garros").classList.contains("live")).toBe(true);
+    expect(slam("roland-garros").querySelector(".live-dot")).not.toBeNull();
     expect(slam("wimbledon").disabled).toBe(true);
     slams = [entry("ATP", 2026, "roland-garros"), entry("ATP", 2026, "wimbledon", "upcoming")];
     click(".status-refresh");
     await tick(20);
-    expect(slam("roland-garros").classList.contains("live")).toBe(false);
+    expect(slam("roland-garros").querySelector(".live-dot")).toBeNull();
     expect(slam("wimbledon").disabled).toBe(false);
   });
   it("a failed refresh keeps the bracket and says so until data arrives", async () => {
     let ok = true;
-    net({ snap: (t, y, s) => (ok ? snapFor(t, y, s) : null) });
+    net({ index: LIVE, snap: (t, y, s) => (ok ? snapFor(t, y, s) : null) });
     await mount();
     ok = false;
     click(".status-refresh");
@@ -589,6 +559,7 @@ describe("retry and refresh", () => {
   it("a refresh that lands after a view switch never repaints the new view", async () => {
     let gate: Promise<unknown> | null = null;
     net({
+      index: LIVE,
       snap: async (t, y, s) => {
         if (gate && s === "roland-garros" && y === 2026) await gate;
         return snapFor(t, y, s);
@@ -600,15 +571,16 @@ describe("retry and refresh", () => {
     click(".status-refresh");
     click('[data-slam="wimbledon"]');
     await tick(20);
-    const chart = $(".chart");
+    const chart = $(".chart svg");
     d.resolve(0);
     await tick(20);
-    expect($(".chart")).toBe(chart);
+    expect($(".chart svg")).toBe(chart);
   });
   it("an older payload never replaces newer data", async () => {
     let gen = "2026-06-10T00:00:00.000Z";
     let nm = "NEW";
     net({
+      index: LIVE,
       snap: (t, y, s) => {
         const x = snapFor(t, y, s);
         x.generatedAt = gen;
@@ -641,10 +613,10 @@ describe("retry and refresh", () => {
       },
     });
     await mount();
-    const chart = $(".chart");
+    const chart = $(".chart svg");
     mode = how;
     await tick(90_020);
-    expect($(".chart")).toBe(chart);
+    expect($(".chart svg")).toBe(chart);
   });
   it("an error already on screen is not rebuilt by each failed poll", async () => {
     net({ index: () => indexOf([entry("ATP", 2026, "roland-garros", "live")]), snap: () => null });
@@ -656,7 +628,6 @@ describe("retry and refresh", () => {
   });
 });
 
-const LIVE = () => indexOf([entry("ATP", 2026, "roland-garros", "live"), entry("ATP", 2026, "wimbledon", "live")]);
 /** Match 0-0 is the joinable one: undecided in the snapshot, live in the overlay. */
 const liveSnap = (t: Tour, y: number, s: string): Snapshot => {
   const x = snapFor(t, y, s, 0);
@@ -781,20 +752,21 @@ describe("polling and wall-clock timers", () => {
     await tick(90_000);
     expect(hits(/atp-roland/)).toBe(n + 1);
   });
-  it("a tab return re-reads the manifest, live overlay and points; it redraws only after a minute", async () => {
-    net({ index: LIVE, snap: liveSnap });
+  it("a tab return re-reads the manifest, live overlay and points, and brings the age up to date", async () => {
+    net({ index: LIVE, snap: (t, y, s) => ({ ...liveSnap(t, y, s), generatedAt: NOW.toISOString() }) });
     await mount();
-    const chart = $(".chart");
+    const chart = $(".chart svg");
     hide(true);
     hide(false);
     await tick(5);
-    expect($(".chart")).toBe(chart);
+    expect($(".chart svg")).toBe(chart);
     hide(true);
     await tick(61_000);
     const ix = hits(/index\.json/),
       lv = hits(/api\/live/);
     hide(false);
-    expect($(".chart")).not.toBe(chart);
+    expect($(".status-label")!.textContent).toBe("updated 1 min ago");
+    expect($(".chart svg")).toBe(chart); // the wheel itself says nothing new, so it stays
     await tick(5);
     expect(hits(/index\.json/)).toBe(ix + 1);
     expect(hits(/api\/live/)).toBeGreaterThan(lv);
@@ -807,12 +779,12 @@ describe("polling and wall-clock timers", () => {
         return x;
       },
     });
-    await mount();
+    await mount("/atp/2026/wimbledon"); // upcoming: a finished draw has no age to show
     expect($(".status-label")!.textContent).toBe("updated 1 min ago");
-    const chart = $(".chart");
+    const chart = $(".chart svg");
     await tick(120_000);
     expect($(".status-label")!.textContent).toBe("updated 3 min ago");
-    expect($(".chart")).toBe(chart);
+    expect($(".chart svg")).toBe(chart);
   });
   const sched = (start: number, precise: boolean) =>
     net({
@@ -858,10 +830,10 @@ describe("polling and wall-clock timers", () => {
 
     vi.setSystemTime(new Date("2026-06-16T23:59:00.000Z"));
     await mount("/atp/2025/australian-open");
-    const chart = $(".chart");
+    const chart = $(".chart svg");
     expect(chart).toBeTruthy();
     await tick(62_000);
-    expect($(".chart")).toBe(chart);
+    expect($(".chart svg")).toBe(chart);
   });
   it("a resume slot only the overlay supplied still retires once the feed has gone quiet", async () => {
     vi.setSystemTime(new Date("2026-06-15T12:00:00.000Z"));
@@ -878,9 +850,9 @@ describe("polling and wall-clock timers", () => {
   });
 });
 
-describe("points in the strip", () => {
+describe("points on the card", () => {
   const arc = () => $('path.arc[data-match="0-0"]')!;
-  const pts = () => [...root.querySelectorAll(".ms-pts")].map((e) => e.textContent);
+  const pts = () => [...root.querySelectorAll(".mc-pts")].map((e) => e.textContent);
   const setup = async (o: object, game: () => unknown) => {
     net({ index: LIVE, snap: liveSnap, live: () => ({ matches: [rec(o)] }), pbp: game });
     await mount();
@@ -891,10 +863,7 @@ describe("points in the strip", () => {
     await setup({ home: JOIN_RECORD.away, away: JOIN_RECORD.home }, () => ({ home: "40", away: "15" }));
     expect(pts()).toEqual(["15", "40"]);
     lens("seed");
-    click(arc());
-    lens("seed");
-    click(arc());
-    click('.match-strip [data-action="detail-expand"]');
+    lens("country");
     expect(pts()).toEqual(["15", "40"]);
   });
   it("shows the serve dot in a normal game and none in a tiebreak", async () => {
@@ -908,31 +877,28 @@ describe("points in the strip", () => {
     await mount();
     click(arc());
     await tick(10);
-    const visible = () => [...root.querySelectorAll<HTMLElement>(".ms-serve")].filter((d) => !d.hidden).length;
+    const visible = () => [...root.querySelectorAll<HTMLElement>(".mc-serve")].length;
     expect(visible()).toBe(1);
     sets = [[6, 6]];
     await tick(15_000);
     expect(visible()).toBe(0);
   });
-  it("shows then clears the break-point chip with its label", async () => {
+  it("shows then clears the break point, on the row of whoever has it", async () => {
     let g = { home: "15", away: "40" };
     await setup({}, () => g);
-    const chip = () => $(".ms-chip")!;
-    expect(chip().hidden).toBe(false);
-    expect(chip().getAttribute("aria-label")).toBeTruthy();
+    const chips = () => [...root.querySelectorAll<HTMLElement>(".mc-chip:not([hidden])")].map((c) => [c.dataset.side, c.textContent]);
+    expect(chips()).toEqual([["p2", "break point"]]);
     g = { home: "15", away: "15" };
     await tick(8000);
-    expect(chip().hidden).toBe(true);
-    expect(chip().getAttribute("aria-label")).toBeNull();
-    expect(chip().dataset.for).toBeUndefined();
+    expect(chips()).toEqual([]);
   });
   it("points that land after the match was closed are not shown on the next one", async () => {
     const d = deferred<unknown>();
     await setup({}, () => d.promise);
-    click(".ms-close");
+    click(".match-card .card-close");
     d.resolve({ home: "30", away: "0" });
     await tick(10);
-    expect($(".ms-pts")).toBeNull();
+    expect($(".mc-pts")).toBeNull();
     click('path.arc[data-match="0-1"]');
     expect(pts().every((p) => p === "–" || p == null)).toBe(true);
   });
@@ -976,13 +942,16 @@ describe("untrusted text", () => {
       if (dim === "country") click(".ct-row");
       expect(injected(), dim).toBe(0);
     }
-    lens("time"); // on the country lens an arc selects its nation instead
     click('path.arc[data-match="1-0"]');
-    expect($(".match-strip")!.textContent).toContain(evil);
+    expect($(".match-card")!.textContent).toContain(evil);
     expect(injected(), "scheduled match").toBe(0);
     click('path.arc[data-match="0-0"]');
-    click('.match-strip [data-action="detail-expand"]');
-    expect($(".mi-detail")).not.toBeNull();
-    expect(injected(), "match detail").toBe(0);
+    expect(injected(), "decided match").toBe(0);
+    $('path.arc[data-match="0-0"]')!.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, pointerType: "mouse" }));
+    expect(document.querySelector(".tip")!.textContent).toContain(evil);
+    expect(document.querySelectorAll("[onerror]").length, "tip").toBe(0);
+    click(".mc-name");
+    expect($(".player-card")!.textContent).toContain(evil);
+    expect(injected(), "player card").toBe(0);
   });
 });

@@ -26,6 +26,25 @@ export function nodeAt(root: SunNode, id: string): SunNode | undefined {
 /** The enclosing section's id; "" for the root. */
 export const parentId = (id: string): string => id.split(".").slice(0, -1).join(".");
 
+/** The section `step` places round the wheel at the same depth, wrapping: ids are binary paths, so this is
+ *  just counting. "r.0.1" → "r.1.0". */
+export function siblingId(id: string, step: 1 | -1): string {
+  const bits = id.split(".").slice(1).join("");
+  const size = 2 ** bits.length;
+  const next = (parseInt(bits, 2) + step + size) % size;
+  return ["r", ...next.toString(2).padStart(bits.length, "0")].join(".");
+}
+
+/** The id of the node a match decides, or "" when the draw has no such match. */
+export function matchNodeId(root: SunNode, matchId: string): string {
+  if (root.matchId === matchId) return root.id;
+  for (const c of root.children) {
+    const found = c.children.length ? matchNodeId(c, matchId) : "";
+    if (found) return found;
+  }
+  return "";
+}
+
 /** The section a node zooms into: its own when it has children, else its parent — a leaf's section is
  *  its match. */
 export const sectionId = (root: SunNode, id: string): string =>

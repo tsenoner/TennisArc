@@ -76,7 +76,7 @@ export function createNavigation(
   // and the stale hash is scrubbed so the URL stays honest. iOS back-swipe lands here too.
   window.addEventListener("popstate", (e) => {
     if (!state.index) return;   // nothing to resolve against yet
-    state.openMenu = undefined; // a Back/Forward navigation dismisses any open top-bar dropdown
+    state.slamMenuOpen = false; // a Back/Forward navigation dismisses the open menu
     if (exitingZoom) {
       // Our own zoom-clear history.back(). We stepped out to STAY on the current view, so keep the
       // lens, sort and draw — only drop focus — and rewrite the landed entry's URL to the current view

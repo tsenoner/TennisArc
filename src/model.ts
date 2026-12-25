@@ -27,7 +27,27 @@ export const isPlayed = (status: MatchStatus): boolean => status === "finished" 
 export const showsScheduledSlot = (status: MatchStatus): boolean =>
   isUpcoming(status) || status === "suspended";
 
-export interface SetScore { p1: number; p2: number; tb?: number; }
+/** `tb` is PLAYER 1's points in the set's tiebreak and `tb2` player 2's. Snapshots written before `tb2`
+ *  existed carry only `tb`, so read them through setTiebreak, never directly. */
+export interface SetScore { p1: number; p2: number; tb?: number; tb2?: number; }
+
+/** Who took a finished set (≥6 games with two clear, 7-6, or the 13-12 of Wimbledon's 2019-21 final sets), or
+ *  null for one still open or cut short. */
+export const setWinner = ({ p1, p2 }: SetScore): "p1" | "p2" | null => {
+  const hi = Math.max(p1, p2), lo = Math.min(p1, p2);
+  return (hi >= 6 && hi - lo >= 2) || (hi - lo === 1 && (hi === 7 || hi === 13)) ? (p1 > p2 ? "p1" : "p2") : null;
+};
+
+/** The set's tiebreak, if it had one: the LOSER's points — the number tennis scores quote — or null when
+ *  they aren't known. An old snapshot has only player 1's points: exact when player 1 lost it; when they
+ *  won, past 7 the margin is two; at 7 the loser had anything from 0 to 5. */
+export function setTiebreak(set: SetScore): { loser: number | null } | null {
+  const winner = setWinner(set);
+  if (!winner || Math.abs(set.p1 - set.p2) !== 1) return null;
+  const { tb, tb2 } = set;
+  if (winner === "p2") return { loser: tb ?? null };
+  return { loser: tb2 ?? (tb != null && tb > 7 ? tb - 2 : null) };
+}
 
 export interface MatchStats {
   aces?: [number, number];

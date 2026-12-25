@@ -4,6 +4,7 @@
 // committed to the repo — app and doc can never drift.
 // Each top-level "## " heading in the doc becomes one collapsible accordion section.
 import { marked } from "marked";
+import { icon } from "./render/html";
 import helpMd from "../docs/HELP.md?raw";
 
 marked.setOptions({ gfm: true });
@@ -78,7 +79,7 @@ export function renderHelp(): string {
     `<div class="help-scrim" data-action="toggle-help" aria-hidden="true"></div>` +
     `<aside class="help-sheet" role="dialog" aria-modal="true" aria-label="Help" tabindex="-1">` +
     `<div class="help-bar"><h2 class="help-title">Help</h2>` +
-    `<button class="help-close" data-action="toggle-help" aria-label="Close help">✕</button></div>` +
+    `<button class="icon-btn help-close" data-action="toggle-help" aria-label="Close help">${icon("close")}</button></div>` +
     `<div class="help-content">${helpSections}</div>` +
     `</aside>`
   );

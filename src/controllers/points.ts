@@ -1,5 +1,5 @@
-// Point-by-point: while a LIVE match is selected, poll its current game and write the values into the
-// strip IN PLACE — never draw(): a point tick must not wipe panel scroll/focus or rebuild the wheel.
+// Point-by-point: while a LIVE match is selected, poll its current game and write the values into its
+// card IN PLACE — never draw(): a point tick must not wipe panel scroll/focus or rebuild the wheel.
 import { fetchPbp } from "../live";
 import type { CurrentGame, Match } from "../model";
 import { bestOfForTour, CHIP_LABEL, deriveContext, pointState } from "../points";
@@ -16,7 +16,7 @@ type JoinedMatch = Match & Required<Pick<Match, "flash">>;
 
 export interface PointTicker {
   tick(): Promise<void>;
-  /** Re-write the last known values into a freshly rendered strip, so a redraw doesn't blank them. */
+  /** Re-write the last known values into a freshly rendered card, so a redraw doesn't blank them. */
   apply(): void;
 }
 
@@ -34,27 +34,20 @@ export function createPointTicker(
 
   const apply = (m = target()): void => {
     if (!last || m?.flash.id !== last.flashId || Date.now() - last.at > MAX_AGE_MS) return;
-    const slot = root.querySelector<HTMLElement>(".ms-game");
-    if (!slot) return;
+    const card = root.querySelector<HTMLElement>(".match-card");
+    if (!card) return;
     const { home, away } = last.game;
     const pts = m.flash.homeIsP1 ? { p1: home, p2: away } : { p1: away, p2: home };
     const point =
       pointState({ pts, serving: m.serving, ...deriveContext(m.score), bestOf: bestOfForTour(state.tour) });
     for (const side of ["p1", "p2"] as const) {
-      const el = slot.querySelector(`.ms-pts[data-side="${side}"]`);
+      const el = card.querySelector(`.mc-pts[data-side="${side}"]`);
       if (el) el.textContent = pts[side];
-    }
-    const chipEl = slot.querySelector<HTMLElement>(".ms-chip");
-    if (chipEl) {
-      chipEl.hidden = !point;
-      chipEl.textContent = point?.chip ?? "";
-      if (point) {
-        chipEl.dataset.for = point.side;
-        chipEl.setAttribute("aria-label", CHIP_LABEL[point.chip]);
-      } else {
-        delete chipEl.dataset.for;
-        chipEl.removeAttribute("aria-label");
-      }
+      const chip = card.querySelector<HTMLElement>(`.mc-chip[data-side="${side}"]`);
+      if (!chip) continue;
+      const mine = point?.side === side ? point : null;
+      chip.hidden = !mine;
+      chip.textContent = mine ? CHIP_LABEL[mine.chip] : "";
     }
   };
 
@@ -68,7 +61,7 @@ export function createPointTicker(
     if (m?.flash.id !== flashId) return;       // selection changed mid-fetch
     // A points RESET (non-zero pair → 0-0 on the same match) marks a game boundary. The games
     // score rides the slower /api/live path (15s tick + 10s edge cache), so kick it now —
-    // otherwise the strip pairs the OLD games with the NEW game's 0-0 for up to ~25s
+    // otherwise the card pairs the OLD games with the NEW game's 0-0 for up to ~25s
     // ("2-4 0·0" while the court says 2-5). Fires once per boundary by construction: the next
     // tick's previous pair is already 0-0.
     const love = (g: CurrentGame) => g.home === "0" && g.away === "0";

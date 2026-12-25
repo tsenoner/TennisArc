@@ -1,10 +1,10 @@
-import type { SetScore, Tour } from "./model";
+import { setWinner, type SetScore, type Tour } from "./model";
 
 /** ATP slams are best-of-5, WTA best-of-3 — the single home of the tour→format rule. */
 export const bestOfForTour = (tour: Tour): 3 | 5 => (tour === "ATP" ? 5 : 3);
 export const setsToWin = (bestOf: 3 | 5): 2 | 3 => (bestOf === 5 ? 3 : 2);
 
-/** Live current-game rules for the match strip: tiebreak detection and the single BP/SP/MP
+/** Live current-game rules for the match card: tiebreak detection and the single BP/SP/MP
  *  chip. Inputs are the RAW feed point strings ("0"|"15"|"30"|"40"|"A", digits in tiebreaks);
  *  anything unrecognized suppresses the chip rather than guessing (fail quiet, never wrong-loud). */
 interface PointStateInput {
@@ -31,12 +31,6 @@ const RANK: Record<string, number> = { "0": 0, "15": 1, "30": 2, "40": 3, "A": 4
 const isGamePts = (s: string): boolean => Object.prototype.hasOwnProperty.call(RANK, s);
 const other = (s: "p1" | "p2"): "p1" | "p2" => (s === "p1" ? "p2" : "p1");
 
-/** A set score that already ended the set by the standard rule: ≥6 with a 2-game margin, or 7-6. */
-const decided = (g: { p1: number; p2: number }): boolean => {
-  const hi = Math.max(g.p1, g.p2), lo = Math.min(g.p1, g.p2);
-  return (hi >= 6 && hi - lo >= 2) || (hi === 7 && lo === 6);
-};
-
 export function pointState(i: PointStateInput): PointState | null {
   const toWin = setsToWin(i.bestOf);
   const finalSet = i.sets.p1 + i.sets.p2 === i.bestOf - 1;
@@ -44,7 +38,7 @@ export function pointState(i: PointStateInput): PointState | null {
   // Stale-context guard: the games context rides the slower overlay poll while the points ride
   // their own — a DECIDED last set means the new set hasn't been appended yet, so any chip
   // computed from it is stale-loud. Suppress them all until the context catches up.
-  if (decided(i.games)) return null;
+  if (setWinner(i.games)) return null;
   // Winning the current SET: MP if it completes the match for that side, else SP.
   const setChip = (side: "p1" | "p2"): "SP" | "MP" => (i.sets[side] + 1 >= toWin ? "MP" : "SP");
 
@@ -94,7 +88,8 @@ export function deriveContext(score: SetScore[] | null): { games: { p1: number; 
   const last = score[score.length - 1];
   games.p1 = last.p1; games.p2 = last.p2;
   for (const set of score.slice(0, -1)) {
-    if (decided(set)) sets[set.p1 > set.p2 ? "p1" : "p2"]++;
+    const winner = setWinner(set);
+    if (winner) sets[winner]++;
   }
   return { games, sets };
 }

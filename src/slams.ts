@@ -1,11 +1,14 @@
 import type { AvailableSlam, SlamIndex, SlamStatus, Tour } from "./model";
 
 export const SLAM_ORDER = ["australian-open", "roland-garros", "wimbledon", "us-open"] as const;
-const SLAM_ABBR: Record<string, string> = {
-  "australian-open": "AO", "roland-garros": "RG", wimbledon: "W", "us-open": "US",
+const SLAM_NAMES: Record<string, { name: string; abbr: string }> = {
+  "australian-open": { name: "Australian Open", abbr: "AO" },
+  "roland-garros": { name: "Roland Garros", abbr: "RG" },
+  wimbledon: { name: "Wimbledon", abbr: "Wim" },
+  "us-open": { name: "US Open", abbr: "USO" },
 };
 
-interface SlamSlot { slam: string; abbr: string; entry: AvailableSlam | null; }
+interface SlamSlot { slam: string; name: string; abbr: string; entry: AvailableSlam | null; }
 
 const orderIdx = (slam: string): number => {
   const i = (SLAM_ORDER as readonly string[]).indexOf(slam);
@@ -24,7 +27,7 @@ export function availableYears(index: SlamIndex, tour: Tour): number[] {
 export function slamsForYear(index: SlamIndex, year: number, tour: Tour): SlamSlot[] {
   return SLAM_ORDER.map((slam) => ({
     slam,
-    abbr: SLAM_ABBR[slam],
+    ...SLAM_NAMES[slam],
     entry: index.slams.find((s) => s.tour === tour && s.year === year && s.slam === slam) ?? null,
   }));
 }

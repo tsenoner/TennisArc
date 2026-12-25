@@ -1,13 +1,19 @@
-// One match, explained: badges, ELO context and per-player path for the strip and detail tier.
-import { isPlayed, type MatchStatus, type SetScore, type Snapshot } from "../model";
-import { birthFacts, surfaceElo, winProbability, type BirthFacts } from "./player";
+// One match, explained: the score, the ratings' favourite, and what stood out — for the match card.
+import { isPlayed, setTiebreak, type MatchStatus, type SetScore, type Snapshot } from "../model";
+import { surfaceElo, winProbability } from "./player";
 import { scheduledInfo, type ScheduledInfo } from "./schedule";
-import type { PlayerTime } from "./standings";
 
-export interface InsightSide extends BirthFacts {
-  name: string; country: string;
-  seed: number | null; ranking: number | null;
-  elo: number | null; roundReached: number;
+/** A score read from one side: "6-4 6-7(5) 7-5". The bracketed number is the tiebreak loser's points. */
+export const scoreLine = (score: SetScore[] | null, side: "p1" | "p2"): string =>
+  (score ?? []).map((s) => {
+    const [mine, theirs] = side === "p1" ? [s.p1, s.p2] : [s.p2, s.p1];
+    const loser = setTiebreak(s)?.loser;
+    return `${mine}-${theirs}${loser != null ? `(${loser})` : ""}`;
+  }).join(" ");
+
+export interface InsightSide {
+  id: string | null; name: string; country: string;
+  seed: number | null; elo: number | null;
 }
 
 export interface MatchInsight {
@@ -15,60 +21,46 @@ export interface MatchInsight {
   status: MatchStatus; winner: "p1" | "p2" | null;
   score: SetScore[] | null; durationSec: number | null; durationProvisional: boolean;
   p1: InsightSide; p2: InsightSide;
-  badges: string[]; upset: boolean; eloLine: string;
+  /** Who the surface Elo ratings expected to win, and how strongly; null when either is unrated. */
+  favourite: { side: "p1" | "p2"; pct: number } | null;
+  upset: boolean; badges: string[];
   aces: [number, number] | null; doubleFaults: [number, number] | null;
   scheduled: ScheduledInfo | null;
-  /** Present only while the match is live AND the Flashscore overlay joined it: the strip then shows
+  /** Present only while the match is live AND the Flashscore overlay joined it: the card then shows
    *  the current-game slot (filled by the point-by-point tick) and marks who serves. */
   live: { serving?: "p1" | "p2" } | null;
 }
 
-function insightSide(s: Snapshot, pid: string | null, surface: string, time: Map<string, PlayerTime>, ref: string): InsightSide {
+function insightSide(s: Snapshot, pid: string | null): InsightSide {
   const p = pid ? s.players[pid] : null;
-  const t = pid ? time.get(pid) : undefined;
   return {
-    name: p?.name ?? "TBD", country: p?.country ?? "",
-    seed: p?.seed ?? null, ranking: p?.ranking ?? null,
-    elo: p ? surfaceElo(p, surface) : null,
-    roundReached: t?.roundReached ?? 0,
-    ...birthFacts(p?.birthdate ?? null, ref),
+    id: p ? pid : null, name: p?.name ?? "To be decided", country: p?.country ?? "",
+    seed: p?.seed ?? null, elo: p ? surfaceElo(p, s.tournament.surface) : null,
   };
 }
 
-/** Derive a rich, narrative match insight (badges, ELO context, per-player path) for one match.
+/** Derive a rich, narrative match insight (the ratings' favourite, what stood out) for one match.
  *  `nowSec` is deliberately required: the one-wall-clock-capture-per-draw() invariant is enforced
  *  by the signature, not by caller discipline — a defaulted Date.now() here would let a second,
  *  drifting clock sneak into a render pass unnoticed. */
-export function matchInsight(
-  s: Snapshot, matchId: string, time: Map<string, PlayerTime>, nowSec: number,
-): MatchInsight | null {
+export function matchInsight(s: Snapshot, matchId: string, nowSec: number): MatchInsight | null {
   const m = s.matches[matchId];
   if (!m) return null;
   const surface = s.tournament.surface;
-  const ref = s.generatedAt; // ages/birthdays reference only — never gates scheduled display
-  const p1 = insightSide(s, m.p1, surface, time, ref);
-  const p2 = insightSide(s, m.p2, surface, time, ref);
+  const p1 = insightSide(s, m.p1), p2 = insightSide(s, m.p2);
   const badges: string[] = [];
-  let upset = false;
-  let eloLine = "";
-
-  const e1 = p1.elo, e2 = p2.elo; // locals so the null check narrows through the fav/oth indirection
-  if (e1 != null && e2 != null) {
-    // ONE favourite decision — side, name and numbers all destructure from the same branch,
-    // so a future tiebreak change can't desync the label from the pct/diff it carries.
-    const [favSide, fav, favElo, othElo] = e1 >= e2
-      ? (["p1", p1, e1, e2] as const)
-      : (["p2", p2, e2, e1] as const);
-    const pct = Math.round(winProbability(favElo, othElo) * 100);
-    const diff = Math.round(favElo - othElo);
-    eloLine = `${surface}-ELO favoured ${fav.name} ${pct}% (+${diff})`;
-    if (m.winner && m.winner !== favSide) upset = true;
+  let favourite: MatchInsight["favourite"] = null;
+  if (p1.elo != null && p2.elo != null) {
+    const side = p1.elo >= p2.elo ? "p1" : "p2";
+    const [fav, oth] = side === "p1" ? [p1.elo, p2.elo] : [p2.elo, p1.elo];
+    favourite = { side, pct: Math.round(winProbability(fav, oth) * 100) };
   }
+  const upset = !!(m.winner && favourite && m.winner !== favourite.side);
   if (m.winner && m.score && m.score.length) {
     const won = (set: SetScore) => (m.winner === "p1" ? set.p1 > set.p2 : set.p2 > set.p1);
     if (!won(m.score[0])) badges.push("From a set down");
     if (m.score.every(won)) badges.push("Straight sets");
-    const tb = m.score.filter((set) => set.tb != null).length;
+    const tb = m.score.filter(setTiebreak).length;
     if (tb) badges.push(`${tb} tiebreak${tb > 1 ? "s" : ""}`);
   }
   // Marathon/Quick describe a measured final duration — skip them while the value is provisional (a live
@@ -85,7 +77,7 @@ export function matchInsight(
     roundName: s.rounds[m.roundIndex]?.name ?? "", surface,
     status: m.status, winner: m.winner, score: m.score,
     durationSec: m.durationSec, durationProvisional: m.durationProvisional,
-    p1, p2, badges, upset, eloLine,
+    p1, p2, favourite, upset, badges,
     aces: m.stats?.aces ?? null, doubleFaults: m.stats?.doubleFaults ?? null,
     scheduled: scheduledInfo(m, nowSec, s.tournament.slam),
     live: m.status === "live" && m.flash != null ? { serving: m.serving } : null,

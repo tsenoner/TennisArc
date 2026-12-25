@@ -1,0 +1,30 @@
+/* The wheel is a square with nothing in front of it, and the side is everything there is to say about it.
+   A wide screen puts them next to each other; a tall one, on top of each other. That is the whole layout:
+   it follows the screen's shape, not a list of device widths. */
+.stage { flex: 1; min-height: 0; display: grid; gap: 0 20px;
+  grid-template-columns: minmax(0, 1fr) clamp(300px, 28vw, 400px);
+  padding: 4px max(16px, env(safe-area-inset-right)) env(safe-area-inset-bottom) max(16px, env(safe-area-inset-left)); }
+.sunburst { min-width: 0; min-height: 0; margin-bottom: 12px; display: grid; place-items: center; container-type: size; }
+.chart { position: relative; width: min(100cqw, 100cqh); aspect-ratio: 1; }
+.chart:focus { outline: none; }
+.side { min-width: 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; padding-bottom: 12px; }
+.side > [data-region="card"]:not(:empty) { margin-bottom: 16px; }
+/* the lens switch stays put while the list under it scrolls */
+.lens { position: sticky; top: 0; z-index: 2; padding-bottom: 10px; background: var(--bg); }
+.lens-seg { display: flex; }
+.lens-seg .ctrl { flex: 1; }
+
+@media (orientation: portrait) {
+  .stage { display: block; overflow-y: auto; overscroll-behavior: contain; padding-inline: 8px; }
+  /* leave room under the wheel for the start of what follows, so it is plain that there is more */
+  .sunburst { height: min(100vw - 16px, 60dvh); margin-bottom: 8px; }
+  .side { overflow: visible; max-width: 640px; margin-inline: auto; padding-inline: 8px; }
+  .side > * { padding-inline: 0; }
+}
+
+.loading { height: 100%; display: flex; align-items: center; justify-content: center; color: var(--dim); }
+.load-error { flex-direction: column; gap: 14px; text-align: center; padding: 0 24px; }
+
+.status { padding: 16px 2px 4px; color: var(--dim); font-size: var(--fs-xs); }
+.status-refresh { display: inline-flex; align-items: center; gap: 6px; min-height: var(--tap); padding: 0; border: 0; background: none; }
+.status-refresh::first-letter { text-transform: uppercase; }

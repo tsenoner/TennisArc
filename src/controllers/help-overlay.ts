@@ -25,7 +25,7 @@ export function createHelpOverlay(
     // Opening over a top-bar dropdown? Dismiss it first. Otherwise the .dd-pop stays rendered behind
     // the about-to-be-inert background, and its keydown handler stays armed — a stray Tab could then
     // jump focus onto the (inert) trigger and need a 2nd Escape.
-    if (open && state.openMenu) { state.openMenu = undefined; drawHeader(); }
+    if (open && state.slamMenuOpen) { state.slamMenuOpen = false; drawHeader(); }
     // The background is genuinely inert while the dialog is up: it can't be focused, clicked, or
     // Tab-reached, and assistive tech skips it — so aria-modal is enforced, not merely asserted.
     root.toggleAttribute("inert", open);

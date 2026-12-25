@@ -1,43 +1,45 @@
-// The top bar's dropdowns on narrow screens (slam and lens), as ARIA menus.
-import type { AppState, Menu } from "./state";
+// The header's draw picker on narrow screens, as an ARIA menu.
+import type { AppState } from "./state";
 
-export interface Menus {
-  /** Open `menu`, or close it if it is the open one. Focus goes in with it, or back to its trigger. */
-  toggle(menu: Menu): void;
-  /** Close whatever is open and hand focus back to its trigger. */
+export interface SlamMenu {
+  /** Open the menu, or close it if it is open. Focus goes in with it, or back to its trigger. */
+  toggle(): void;
+  /** Close it and hand focus back to its trigger. */
   dismiss(): void;
-  focusTrigger(menu: Menu): void;
+  focusTrigger(): void;
 }
 
-export function createMenus(
-  { root, state, signal, draw, drawHeader }:
-    { root: HTMLElement; state: AppState; signal: AbortSignal; draw: () => void; drawHeader: () => void },
-): Menus {
+export function createSlamMenu(
+  { root, state, signal, drawHeader }: { root: HTMLElement; state: AppState; signal: AbortSignal; drawHeader: () => void },
+): SlamMenu {
   const items = () =>
     [...root.querySelectorAll<HTMLElement>('.dd-pop [role^="menuitem"]:not([disabled])')];
-  const focusTrigger = (menu: Menu): void =>
-    root.querySelector<HTMLElement>(`.dd [data-action="toggle-menu"][data-menu="${menu}"]`)?.focus();
-  const show = (menu: Menu | undefined): void => { state.openMenu = menu; drawHeader(); };
+  const focusTrigger = (): void => root.querySelector<HTMLElement>('[data-action="toggle-menu"]')?.focus();
+  const show = (open: boolean): void => { state.slamMenuOpen = open; drawHeader(); };
 
   const dismiss = (): void => {
-    const menu = state.openMenu;
-    if (!menu) return;
-    show(undefined);
-    focusTrigger(menu);
+    if (!state.slamMenuOpen) return;
+    show(false);
+    focusTrigger();
   };
 
-  // Outside-tap closes an open dropdown — and nothing else: the full redraw detaches whatever was
-  // pressed, so the click that follows can't also select the arc or button under it.
+  // Outside-tap closes an open menu — and nothing else: the click that follows the press is swallowed, so
+  // it can't also select the arc or button under it. The next press re-arms.
+  let swallow = false;
   document.addEventListener("pointerdown", (e) => {
-    if (!state.openMenu || (e.target as HTMLElement).closest(".dd")) return;
-    state.openMenu = undefined;
-    draw();
+    swallow = state.slamMenuOpen && !(e.target as HTMLElement).closest(".dd");
+    if (swallow) show(false);
   }, { signal });
+  document.addEventListener("click", (e) => {
+    if (swallow) { e.stopPropagation(); e.preventDefault(); }
+    swallow = false;
+  }, { capture: true, signal });
 
   // ARIA menu pattern: Arrow/Home/End rove between items; Tab closes the menu and returns focus to
   // its trigger so it isn't lost when the tree re-renders.
   window.addEventListener("keydown", (e) => {
-    if (!state.openMenu) return;
+    swallow = false; // the press that armed it never became a click
+    if (!state.slamMenuOpen) return;
     if (e.key === "Tab") { e.preventDefault(); dismiss(); return; }
     const all = items();
     const at = all.indexOf(document.activeElement as HTMLElement);
@@ -53,9 +55,9 @@ export function createMenus(
   }, { signal });
 
   return {
-    toggle(menu) {
-      if (state.openMenu === menu) dismiss();
-      else { show(menu); items()[0]?.focus(); }
+    toggle() {
+      if (state.slamMenuOpen) dismiss();
+      else { show(true); (root.querySelector<HTMLElement>('.dd-pop [aria-checked="true"]') ?? items()[0])?.focus(); }
     },
     dismiss,
     focusTrigger,

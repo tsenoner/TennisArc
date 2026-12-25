@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildSunburst, labelAnchors, nodeAt, parentId, quarterOwners, sectionId, roundAbbrev, sectionTitle, type SunNode } from "./bracket";
+import { buildSunburst, labelAnchors, nodeAt, parentId, quarterOwners, sectionId, roundAbbrev, sectionTitle, type SunNode, matchNodeId, siblingId } from "./bracket";
 import { makeSyntheticSnapshot } from "../fixtures/synthetic";
 import { winnerId } from "../model";
 
@@ -211,5 +211,23 @@ describe("bracket edge cases", () => {
     const s = makeSyntheticSnapshot({ tour: "ATP", drawSize: 4, seed: 1 });
     s.players.p0.name = "Jannik Sinner";
     expect(sectionTitle(s, buildSunburst(s), "r.0.0")).toBe("Sinner");
+  });
+});
+
+describe("siblingId", () => {
+  it("steps round the wheel at the same depth, across halves, and wraps", () => {
+    expect(siblingId("r.0.1", 1)).toBe("r.1.0");
+    expect(siblingId("r.1.1", 1)).toBe("r.0.0");
+    expect(siblingId("r.0.0.0", -1)).toBe("r.1.1.1");
+    expect(siblingId("r.0", 1)).toBe("r.1");
+  });
+});
+
+describe("matchNodeId", () => {
+  it("finds the arc a match decides, and says so when there is none", () => {
+    const s = makeSyntheticSnapshot({ tour: "ATP", drawSize: 8, seed: 3 });
+    const root = buildSunburst(s);
+    for (const m of Object.values(s.matches)) expect(nodeAt(root, matchNodeId(root, m.id))?.matchId).toBe(m.id);
+    expect(matchNodeId(root, "nope")).toBe("");
   });
 });

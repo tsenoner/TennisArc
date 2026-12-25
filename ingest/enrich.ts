@@ -41,8 +41,8 @@ function buildScore(home?: SofaScoreSide, away?: SofaScoreSide): SetScore[] | nu
   for (let n = 1; n <= 5; n++) {
     const p1 = home[`period${n}`], p2 = away[`period${n}`];
     if (p1 == null || p2 == null) break;
-    const tb = home[`period${n}TieBreak`] ?? away[`period${n}TieBreak`];
-    sets.push(tb != null ? { p1, p2, tb } : { p1, p2 });
+    const tb = home[`period${n}TieBreak`], tb2 = away[`period${n}TieBreak`];
+    sets.push({ p1, p2, ...(tb != null && { tb }), ...(tb2 != null && { tb2 }) });
   }
   return sets.length ? sets : null;
 }

@@ -267,7 +267,7 @@ describe("suspended-match handling", () => {
   it("badges a finished match that spanned a suspension", () => {
     const s = makeSyntheticSnapshot({ tour: "ATP", drawSize: 8, seed: 1 });
     s.matches["0-0"] = { ...s.matches["0-0"], wasSuspended: true };
-    const ins = matchInsight(s, "0-0", timeOnCourt(s), 1_700_000_000)!;
+    const ins = matchInsight(s, "0-0", 1_700_000_000)!;
     expect(ins.badges).toContain("Suspended");
   });
 
@@ -280,7 +280,7 @@ describe("suspended-match handling", () => {
     const s = makeSyntheticSnapshot({ tour: "ATP", drawSize: 8, seed: 1 });
     // a finished match whose >3h duration is a suspension-healed ESTIMATE, not measured minutes
     s.matches["0-0"] = { ...s.matches["0-0"], status: "finished", durationSec: 12000, durationProvisional: true, wasSuspended: true };
-    const ins = matchInsight(s, "0-0", timeOnCourt(s), 1_700_000_000)!;
+    const ins = matchInsight(s, "0-0", 1_700_000_000)!;
     expect(ins.badges).not.toContain("Marathon"); // an estimate is not a confirmed marathon
     expect(ins.badges).toContain("Suspended");
     // and the estimate carries a provisional total (the `*`) rather than ranking as measured
