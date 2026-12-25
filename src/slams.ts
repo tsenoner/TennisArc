@@ -33,11 +33,11 @@ export function slamsForYear(index: SlamIndex, year: number, tour: Tour): SlamSl
   }));
 }
 
-/** Manifest status for one tour/year/slam, or undefined when the entry is absent. */
+/** Manifest status of one draw, or undefined when the entry is absent. */
 export function statusFor(
-  index: SlamIndex | undefined, tour: Tour, year: number, slam: string,
+  index: SlamIndex | undefined, draw: { tour: Tour; year: number; slam: string },
 ): SlamStatus | undefined {
-  return index?.slams.find((s) => s.tour === tour && s.year === year && s.slam === slam)?.status;
+  return index?.slams.find((s) => s.tour === draw.tour && s.year === draw.year && s.slam === draw.slam)?.status;
 }
 
 /** Default selection for a tour: most recent live, else most recent complete, else most recent of any. */
@@ -49,4 +49,13 @@ export function pickDefaultSlam(index: SlamIndex, tour: Tour): { year: number; s
     pick(mine.filter((s) => s.status === "complete").sort(byRecency)) ??
     pick([...mine].sort(byRecency))
   );
+}
+
+/** The wanted edition when the tour has it, else the tour's default — null only when it has none. */
+export function pickSlam(
+  index: SlamIndex, tour: Tour, year?: number, slam?: string,
+): { year: number; slam: string } | null {
+  return year != null && slam != null && statusFor(index, { tour, year, slam })
+    ? { year, slam }
+    : pickDefaultSlam(index, tour);
 }

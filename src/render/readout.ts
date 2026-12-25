@@ -1,6 +1,7 @@
 // Who or what the wheel is naming: the float card, the centre pill and the zoom breadcrumbs.
-import type { BirthFacts } from "../derive/player";
-import type { NationRow } from "../derive/standings";
+import { birthFacts, surfaceElo, type BirthFacts } from "../derive/player";
+import type { NationRow, PlayerTime } from "../derive/standings";
+import type { Match, Snapshot } from "../model";
 import { escapeHtml, flagImg, formatDuration } from "./html";
 
 export interface ReadoutInfo extends BirthFacts {
@@ -20,7 +21,7 @@ const roCtryLine = (country: string): string =>
   `<div class="ro-ctry">${flagImg(country, 11)} ${escapeHtml(country)}</div>`;
 
 /** The legible frosted card naming the hovered/pinned/focused player. The app renders one
- *  instance with cls "ro-float": the chart's top-left corner card on desktop, the docked
+ *  instance with cls "ro-float" (renderFloatCard): the chart's top-left corner card on desktop, the docked
  *  strip above the chart on narrow viewports. Append "ro-idle" when it would only
  *  duplicate the centre finalist pill (desktop blanks it then). */
 export function renderReadout(info: ReadoutInfo | null, cls = ""): string {
@@ -49,7 +50,7 @@ export function renderReadout(info: ReadoutInfo | null, cls = ""): string {
 
 /** Nation-summary variant of the readout card: owns the float slot while a nation is
  *  selected on the Country lens (#7) — flag + ISO3 code and the still-in count. Same
- *  .readout chrome so the CSS and updateReadout's outerHTML swap treat both cards alike. */
+ *  .readout chrome so the CSS and the hover swap treat both cards alike. */
 export function renderNationReadout(
   info: Pick<NationRow, "country" | "entrants" | "stillIn">, cls = "",
 ): string {
@@ -63,6 +64,50 @@ export function renderNationReadout(
     `<div class="ro-name">${escapeHtml(line)}</div>` +
     `</div>`
   );
+}
+
+/** Everything the float card needs to name anyone on the wheel, fixed when the wheel is drawn. */
+export interface CardModel {
+  snap: Snapshot;
+  time: Map<string, PlayerTime>;
+  champion: { id: string | null; projected: boolean };
+  pinned: string | null;     // owns the card until something is hovered
+  nation: NationRow | null;  // selected on the Country lens: owns the card instead (null while a pin outranks it)
+  defaultId: string | null;  // whom the card falls back to: the pin, else the focused or drawn centre
+  match: Match | null;       // selected: its strip names both players, so CSS hides the card (.has-match)
+}
+
+function cardInfo({ snap, time, champion }: CardModel, playerId: string | null): ReadoutInfo | null {
+  if (!playerId || !snap.players[playerId]) return null;
+  const p = snap.players[playerId];
+  const t = time.get(playerId);
+  const elo = surfaceElo(p, snap.tournament.surface);
+  const isChamp = playerId === champion.id && snap.rounds.length > 0;
+  return {
+    name: p.name, country: p.country, ranking: p.ranking, seed: p.seed,
+    eloLabel: elo != null ? `${snap.tournament.surface} ELO ${Math.round(elo)}` : "",
+    roundLabel: isChamp
+      ? (champion.projected ? "title contender" : "champion")
+      : (snap.rounds[t?.roundReached ?? 0]?.name ?? ""),
+    sec: t?.sec ?? 0, provisional: t?.provisional ?? false,
+    projected: isChamp && champion.projected,
+    ...birthFacts(p.birthdate, snap.generatedAt),
+  };
+}
+
+/** The card blanks (ro-idle) only when it has nothing to add beyond the centre pill: nobody hovered,
+ *  pinned or selected. Judged from that INPUT, never from the resolved player — hovering the champion
+ *  must show their card like anyone else's. A focused section's occupant is named by the centre pill,
+ *  so focus alone keeps the card idle: never the same player twice. */
+export const cardIsIdle = (m: CardModel, hoveredId: string | null): boolean =>
+  !hoveredId && !m.pinned && !m.nation;
+
+/** The float card for whoever is hovered — else its owner (see CardModel). */
+export function renderFloatCard(m: CardModel, hoveredId: string | null): string {
+  const cls = "ro-float" + (cardIsIdle(m, hoveredId) ? " ro-idle" : "") + (m.match ? " has-match" : "");
+  return !hoveredId && m.nation
+    ? renderNationReadout(m.nation, cls)
+    : renderReadout(cardInfo(m, hoveredId ?? m.defaultId), cls);
 }
 
 /** Minimal finalist identity (flag + surname) holding the chart centre on every viewport

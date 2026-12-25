@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { formatScheduled, msToNextSchedFlip, msToVenueMidnight, scheduledInfo } from "./schedule";
-import type { Match } from "../model";
+import { formatScheduled, msToNextSchedChange, msToNextSchedFlip, msToVenueMidnight, scheduledInfo } from "./schedule";
+import type { Match, Snapshot } from "../model";
 
 const schedMatch = (o: Partial<Match> = {}): Match => ({
   id: "1-0", roundIndex: 1, slot: 0, nextMatchId: null, p1: "a", p2: "b",
@@ -182,5 +182,25 @@ describe("formatScheduled", () => {
     const s = formatScheduled(at(2), null, { nowSec: NOW });
     expect(s).not.toContain("·");
     expect(s).not.toContain("null");
+  });
+});
+
+describe("msToNextSchedChange", () => { // TZ=UTC in tests, so the viewer's midnight is UTC's
+  const at = (iso: string) => Date.parse(iso);
+  const HOUR = 3600_000;
+  it("ticks at the viewer's midnight, when \"Today\" and \"Tmrw\" roll over", () => {
+    expect(msToNextSchedChange(undefined, "nowhere", at("2026-07-01T20:00:00Z"))).toBe(4 * HOUR);
+  });
+  it("ticks at the venue's midnight when that comes first", () => {
+    // Melbourne is UTC+11 in January: its midnight falls at 13:00 UTC
+    expect(msToNextSchedChange(undefined, "australian-open", at("2026-01-20T10:00:00Z"))).toBe(3 * HOUR);
+  });
+  it("ticks when a published slot goes stale, 6h past its start", () => {
+    const now = at("2026-07-01T12:00:00Z");
+    const m = schedMatch({ scheduledStart: now / 1000 - 5 * 3600, scheduledPrecise: true });
+    const snap = { matches: { [m.id]: m } } as unknown as Snapshot;
+    const ms = msToNextSchedChange(snap, "nowhere", now);
+    expect(ms).toBeGreaterThanOrEqual(HOUR);
+    expect(ms).toBeLessThan(HOUR + 2000);
   });
 });

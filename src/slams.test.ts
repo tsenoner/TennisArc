@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { availableYears, slamsForYear, pickDefaultSlam, statusFor, SLAM_ORDER } from "./slams";
+import { availableYears, slamsForYear, pickDefaultSlam, pickSlam, statusFor, SLAM_ORDER } from "./slams";
 import type { AvailableSlam, SlamIndex } from "./model";
 
 const slam = (o: Partial<AvailableSlam>): AvailableSlam => ({
@@ -65,8 +65,24 @@ describe("pickDefaultSlam", () => {
 describe("statusFor", () => {
   it("returns the manifest status for a tour/year/slam and undefined when absent", () => {
     const idx = index([slam({ slam: "wimbledon", status: "live" })]);
-    expect(statusFor(idx, "ATP", 2026, "wimbledon")).toBe("live");
-    expect(statusFor(idx, "WTA", 2026, "wimbledon")).toBeUndefined();
-    expect(statusFor(undefined, "ATP", 2026, "wimbledon")).toBeUndefined();
+    expect(statusFor(idx, { tour: "ATP", year: 2026, slam: "wimbledon" })).toBe("live");
+    expect(statusFor(idx, { tour: "WTA", year: 2026, slam: "wimbledon" })).toBeUndefined();
+    expect(statusFor(undefined, { tour: "ATP", year: 2026, slam: "wimbledon" })).toBeUndefined();
+  });
+});
+
+describe("pickSlam", () => {
+  const idx = index([slam({ year: 2025, slam: "wimbledon" }), slam({ year: 2026, slam: "roland-garros" })]);
+  it("keeps the wanted edition when the tour has it", () => {
+    expect(pickSlam(idx, "ATP", 2025, "wimbledon")).toEqual({ year: 2025, slam: "wimbledon" });
+  });
+  it("falls back to the tour's default when the edition is missing or only partly named", () => {
+    const def = { year: 2026, slam: "roland-garros" };
+    expect(pickSlam(idx, "ATP", 2026, "wimbledon")).toEqual(def);
+    expect(pickSlam(idx, "ATP", 2025)).toEqual(def);
+    expect(pickSlam(idx, "ATP", undefined, "wimbledon")).toEqual(def);
+  });
+  it("is null for a tour with no slams at all", () => {
+    expect(pickSlam(idx, "WTA", 2026, "roland-garros")).toBeNull();
   });
 });

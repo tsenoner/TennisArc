@@ -1,4 +1,5 @@
 export type Tour = "ATP" | "WTA";
+export const otherTour = (t: Tour): Tour => (t === "ATP" ? "WTA" : "ATP");
 export type EntryType = "Q" | "WC" | "LL" | "PR" | null;
 export type MatchStatus =
   | "notstarted" | "scheduled" | "live" | "suspended" | "finished" | "retired" | "walkover";

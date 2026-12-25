@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildSunburst, labelAnchors, quarterOwners, roundAbbrev, sectionTitle, type SunNode } from "./bracket";
+import { buildSunburst, labelAnchors, nodeAt, parentId, quarterOwners, roundAbbrev, sectionTitle, type SunNode } from "./bracket";
 import { makeSyntheticSnapshot } from "../fixtures/synthetic";
 import { winnerId } from "../model";
 
@@ -173,5 +173,20 @@ describe("quarterOwners", () => {
   it("returns null when the draw has no quarter structure (fewer than 3 rounds)", () => {
     const s = makeSyntheticSnapshot({ tour: "ATP", drawSize: 4, seed: 1 });
     expect(quarterOwners(s, buildSunburst(s))).toBeNull();
+  });
+});
+
+describe("nodeAt / parentId", () => {
+  const tree = buildSunburst(makeSyntheticSnapshot({ tour: "ATP", drawSize: 8, seed: 1 }));
+  it("walks a path id to its node", () => {
+    expect(nodeAt(tree, "r")).toBe(tree);
+    expect(nodeAt(tree, "r.1.0")).toBe(tree.children[1].children[0]);
+  });
+  it("is undefined for ids the draw doesn't have", () => {
+    for (const id of ["", "x", "x.0", "r.2", "r.0.0.0.0.0", "r.foo"]) expect(nodeAt(tree, id), id).toBeUndefined();
+  });
+  it("names the enclosing section, and nothing above the root", () => {
+    expect(parentId("r.1.0")).toBe("r.1");
+    expect(parentId("r")).toBe("");
   });
 });

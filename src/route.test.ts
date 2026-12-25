@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
-import { parseRoute, buildRoute, type Route } from "./route";
+import type { SlamIndex } from "./model";
+import { parseRoute, buildRoute, resolveRoute, type Route } from "./route";
 import type { ColorDim } from "./color";
 import type { SeedSort } from "./derive/standings";
 
@@ -144,4 +145,26 @@ describe("round-trip: build∘parse is identity on canonical URLs", () => {
       expect(buildRoute(fill(parseRoute(...split(url))))).toBe(url);
     });
   }
+});
+
+describe("resolveRoute — against the manifest", () => {
+  const entry = (tour: "ATP" | "WTA", year: number, slam: string) =>
+    ({ tour, year, slam, name: slam, surface: "Hard", status: "complete" as const, generatedAt: "t", drawSize: 128 });
+  const index = (...slams: SlamIndex["slams"]): SlamIndex => ({ schemaVersion: 2, generatedAt: "t", slams });
+
+  it("honours a view the manifest has, lens and sort included", () => {
+    const want: Route = { tour: "WTA", year: 2025, slam: "wimbledon", view: "seed", sub: "elo" };
+    expect(resolveRoute(want, index(entry("WTA", 2025, "wimbledon"), entry("WTA", 2026, "us-open")))).toEqual(want);
+  });
+  it("replaces a missing edition with the tour's default, filling the default lens and sort", () => {
+    expect(resolveRoute({ tour: "ATP", year: 1999, slam: "us-open" }, index(entry("ATP", 2026, "wimbledon"))))
+      .toEqual({ tour: "ATP", year: 2026, slam: "wimbledon", view: "time", sub: "seed" });
+  });
+  it("falls over to the other tour when the wanted one has nothing", () => {
+    expect(resolveRoute({ tour: "ATP" }, index(entry("WTA", 2026, "wimbledon"))))
+      .toMatchObject({ tour: "WTA", year: 2026, slam: "wimbledon" });
+  });
+  it("keeps year 0 — the loading gate — when the manifest is empty", () => {
+    expect(resolveRoute({}, index())).toMatchObject({ tour: "ATP", year: 0, slam: "" });
+  });
 });
