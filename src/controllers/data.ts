@@ -1,7 +1,7 @@
 // Everything the app fetches on its own clock: the manifest, the snapshot on screen, the live overlay.
 import { fetchIndex, fetchSnapshot } from "../api";
 import { fetchLive, overlayLive, samePatch } from "../live";
-import { otherTour, type LiveRecord } from "../model";
+import { otherTour, type LiveRecord, type Snapshot } from "../model";
 import { pickSlam, statusFor } from "../slams";
 import { currentSnap, drawKey, isLiveView, type AppState, type DrawRef } from "./state";
 import { whileVisible } from "./timers";
@@ -14,6 +14,9 @@ const LIVE_FIRST_PAINT_MS = 1200;
 export interface DataLoop {
   /** Re-read the manifest (a failure keeps the old one). */
   refreshIndex(): Promise<void>;
+  /** Start fetching the draw a URL names, before the manifest has vouched for it: the first load()
+   *  adopts the request. A partial name is left for the manifest to complete. */
+  prefetch(want: Partial<DrawRef>): void;
   /** Fetch one draw; resolves true when that produced a snapshot. Draws if it is the one on screen. */
   load(d: DrawRef): Promise<boolean>;
   /** Re-read the manifest and the snapshot on screen; resolves true when the snapshot arrived. */
@@ -42,6 +45,18 @@ export function createDataLoop(
     if (index) { state.index = index; lastIndexMs = Date.now(); }
   };
 
+  // At most one request is held, and the first load() either adopts it or drops it, so an early answer
+  // can never stand in for a later fetch.
+  let early: { key: string; snap: Promise<Snapshot | null> } | undefined;
+  const prefetch = ({ tour, year, slam }: Partial<DrawRef>): void => {
+    if (tour && year && slam) early = { key: drawKey({ tour, year, slam }), snap: fetchSnapshot(tour, year, slam) };
+  };
+  const takeEarly = (key: string): Promise<Snapshot | null> | undefined => {
+    const snap = early?.key === key ? early.snap : undefined;
+    early = undefined;
+    return snap;
+  };
+
   // Single-flight per draw: coincident callers (poll tick, visibility refetch, the chip, Retry, view
   // switches) share one fetch, so two responses for the same view can never resolve out of order and
   // clobber newer data.
@@ -54,7 +69,7 @@ export function createDataLoop(
     const pending = inflight.get(key);
     if (pending) return pending;
     const p = (async () => {
-      const fresh = await fetchSnapshot(d.tour, d.year, d.slam);
+      const fresh = await (takeEarly(key) ?? fetchSnapshot(d.tour, d.year, d.slam));
       const onScreen = drawKey(state) === key;
       const prev = state.snapshots[key];
       if (!fresh) {
@@ -143,7 +158,7 @@ export function createDataLoop(
   whileVisible(OVERLAY_POLL_MS, signal, () => { if (isLiveView(state)) void loadLive(); });
 
   return {
-    refreshIndex, load, loadLive, firstPaint,
+    refreshIndex, prefetch, load, loadLive, firstPaint,
     refresh: async () => (await Promise.all([refreshIndex(), load(state)]))[1],
     warmOtherTour() {
       const tour = otherTour(state.tour);

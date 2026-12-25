@@ -15,7 +15,7 @@ import type { Tour } from "./model";
 import { parseRoute } from "./route";
 import { pickSlam, slamsForYear } from "./slams";
 import { applyTheme, loadTheme, nextTheme, saveTheme } from "./theme";
-import { freshnessLabel, renderPlaceholder, renderView } from "./view";
+import { freshnessLabel, renderHeader, renderPlaceholder, renderView } from "./view";
 
 /** Mount the app. One mutable state, one full redraw (draw) after every change to it; controllers own
  *  the concerns that need their own listeners, timers or history. Returns a dispose function. */
@@ -31,8 +31,8 @@ export function createApp(root: HTMLElement): () => void {
   const state = initialState(wanted, theme);
 
   const hover = createHover(root, signal);
-  const help = createHelpOverlay({ root, state, signal, draw });
-  const menus = createMenus({ root, state, signal, draw });
+  const help = createHelpOverlay({ root, state, signal, drawHeader });
+  const menus = createMenus({ root, state, signal, draw, drawHeader });
   const data = createDataLoop({ state, signal, draw });
   const nav = createNavigation({ state, signal, draw, load: (d) => void data.load(d) });
   const points = createPointTicker({ root, state, signal, onGameEnd: () => void data.loadLive() });
@@ -56,6 +56,22 @@ export function createApp(root: HTMLElement): () => void {
     armSchedTimer();
   }
 
+  /** Repaint the top bar alone — all a dropdown needs; the wheel, panel scroll and hover stay put. */
+  function drawHeader(): void {
+    const header = root.querySelector("header.controls");
+    if (header) header.outerHTML = renderHeader(state);
+  }
+
+  /** Repaint the status chip's text alone. */
+  function drawFreshness(): void {
+    const label = root.querySelector(".status-refresh .status-label");
+    const snap = currentSnap(state);
+    if (label && snap) label.textContent = freshnessLabel(state, snap, Date.now());
+  }
+  // The chip is the user's staleness signal, and polling deliberately skips redrawing identical data —
+  // so tick it, or "updated 2 min ago" would freeze exactly when the upstream refresh wedges.
+  whileVisible(60_000, signal, drawFreshness);
+
   // Scheduled times are worded against the wall clock ("Today", "Tmrw") and hide once past, so a
   // long-lived tab must redraw when one can next change. Re-armed by every draw, because the instant
   // comes from the CURRENT data: a newly suspended match (or a rewritten resume slot) must retime it.
@@ -66,15 +82,6 @@ export function createApp(root: HTMLElement): () => void {
     schedTimer = window.setTimeout(draw, msToNextSchedChange(currentSnap(state), state.slam, Date.now()) + 1000);
   }
   signal.addEventListener("abort", () => clearTimeout(schedTimer));
-
-  // The chip is the user's staleness signal, and polling deliberately skips redrawing identical data —
-  // so tick the label TEXT in place, or "updated 2 min ago" would freeze exactly when the upstream
-  // refresh wedges.
-  whileVisible(60_000, signal, () => {
-    const label = root.querySelector(".status-refresh .status-label");
-    const snap = currentSnap(state);
-    if (label && snap) label.textContent = freshnessLabel(state, snap, Date.now());
-  });
 
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) return;
@@ -157,8 +164,7 @@ export function createApp(root: HTMLElement): () => void {
       const key = drawKey(state);
       if (state.refreshing === key) return;
       state.refreshing = key;
-      draw(); // show "updating…" immediately
-      focusOn(".status-refresh");
+      drawFreshness(); // show "updating…" immediately
       void data.refresh().then((ok) => {
         if (state.refreshing !== key) return; // superseded — a newer refresh owns the chip now
         state.refreshing = undefined;
@@ -267,7 +273,9 @@ export function createApp(root: HTMLElement): () => void {
 
   // ---- startup ----
   async function bootstrap(): Promise<void> { // also Retry, after a mount-time outage
-    await data.refreshIndex();
+    const index = data.refreshIndex();
+    data.prefetch(wanted);
+    await index;
     if (state.index) nav.settle(wanted);
     if (!state.year) { state.loadFailed = true; draw(); return; } // no manifest → Retry state
     await data.firstPaint();

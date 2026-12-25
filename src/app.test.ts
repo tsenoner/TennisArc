@@ -958,6 +958,21 @@ describe("URL routing (shareable deep links)", () => {
     expect(url()).toBe("/atp/2026/wimbledon?view=seed&sub=elo");                  // already canonical → unchanged
   });
 
+  it("asks for a fully named draw alongside the manifest, and fetches it only once", async () => {
+    history.replaceState(null, "", "/atp/2026/roland-garros");
+    const snapCalls = installFetchStub();
+    const stub = globalThis.fetch;
+    let releaseIndex = () => {};
+    const gate = new Promise<void>((r) => { releaseIndex = r; });
+    globalThis.fetch = (async (u: string) => { if (u.includes("index.json")) await gate; return stub(u); }) as typeof fetch;
+    const mount = mountApp();
+    await Promise.resolve();
+    expect(snapCalls()).toBe(1);                                                  // in flight before the manifest answers
+    releaseIndex();
+    await mount;
+    expect(snapCalls()).toBe(1);                                                  // …and adopted, not repeated
+  });
+
   it("cold-loads '/' to the current tournament and canonicalizes the URL", async () => {
     history.replaceState(null, "", "/");
     const root = await mountApp();
@@ -1322,8 +1337,33 @@ describe("Help modal (sourced from docs/HELP.md)", () => {
   });
 });
 
+describe("top-bar dropdowns redraw the header alone", () => {
+  const menu = (root: HTMLElement) => root.querySelector(".dd-pop");
+  const trigger = (root: HTMLElement) => root.querySelector<HTMLElement>('[data-action="toggle-menu"][data-menu="lens"]')!;
+
+  it("opens and closes without rebuilding the wheel", async () => {
+    const root = await mountApp();
+    const wheel = root.querySelector(".chart");
+    click(trigger(root));
+    expect(menu(root)).not.toBeNull();
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    expect(menu(root)).toBeNull();
+    expect(root.querySelector(".chart")).toBe(wheel);
+  });
+
+  it("an outside press detaches what was under it, so its click can't also act", async () => {
+    const root = await mountApp();
+    click(trigger(root));
+    const arc = pickArc(root);
+    arc.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+    expect(menu(root)).toBeNull();
+    expect(arc.isConnected).toBe(false);
+  });
+});
+
 describe("load failure", () => {
-  it("shows an error with Retry when nothing can be fetched, and recovers on retry", async () => {
+  it.each(["/", "/atp/2026/roland-garros"])("shows an error with Retry when nothing can be fetched, and recovers on retry (%s)", async (path) => {
+    history.replaceState(null, "", path);
     // every fetch fails → the bootstrap can get neither manifest nor snapshot
     globalThis.fetch = vi.fn(async () => ({ ok: false, status: 500, json: async () => null } as Response)) as typeof fetch;
     document.body.innerHTML = `<div id="app"></div>`;

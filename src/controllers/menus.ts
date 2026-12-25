@@ -10,13 +10,14 @@ export interface Menus {
 }
 
 export function createMenus(
-  { root, state, signal, draw }: { root: HTMLElement; state: AppState; signal: AbortSignal; draw: () => void },
+  { root, state, signal, draw, drawHeader }:
+    { root: HTMLElement; state: AppState; signal: AbortSignal; draw: () => void; drawHeader: () => void },
 ): Menus {
   const items = () =>
     [...root.querySelectorAll<HTMLElement>('.dd-pop [role^="menuitem"]:not([disabled])')];
   const focusTrigger = (menu: Menu): void =>
     root.querySelector<HTMLElement>(`.dd [data-action="toggle-menu"][data-menu="${menu}"]`)?.focus();
-  const show = (menu: Menu | undefined): void => { state.openMenu = menu; draw(); };
+  const show = (menu: Menu | undefined): void => { state.openMenu = menu; drawHeader(); };
 
   const dismiss = (): void => {
     const menu = state.openMenu;
@@ -25,9 +26,12 @@ export function createMenus(
     focusTrigger(menu);
   };
 
-  // Outside-tap closes an open dropdown.
+  // Outside-tap closes an open dropdown — and nothing else: the full redraw detaches whatever was
+  // pressed, so the click that follows can't also select the arc or button under it.
   document.addEventListener("pointerdown", (e) => {
-    if (state.openMenu && !(e.target as HTMLElement).closest(".dd")) show(undefined);
+    if (!state.openMenu || (e.target as HTMLElement).closest(".dd")) return;
+    state.openMenu = undefined;
+    draw();
   }, { signal });
 
   // ARIA menu pattern: Arrow/Home/End rove between items; Tab closes the menu and returns focus to
