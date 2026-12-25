@@ -26,6 +26,11 @@ export function nodeAt(root: SunNode, id: string): SunNode | undefined {
 /** The enclosing section's id; "" for the root. */
 export const parentId = (id: string): string => id.split(".").slice(0, -1).join(".");
 
+/** The section a node zooms into: its own when it has children, else its parent — a leaf's section is
+ *  its match. */
+export const sectionId = (root: SunNode, id: string): string =>
+  nodeAt(root, id)?.children.length ? id : parentId(id);
+
 /** Build the champion-centred sunburst tree from the flat match list. */
 export function buildSunburst(s: Snapshot): SunNode {
   // Group every match under the one it feeds, so each node finds its children without a scan.

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildSunburst, labelAnchors, nodeAt, parentId, quarterOwners, roundAbbrev, sectionTitle, type SunNode } from "./bracket";
+import { buildSunburst, labelAnchors, nodeAt, parentId, quarterOwners, sectionId, roundAbbrev, sectionTitle, type SunNode } from "./bracket";
 import { makeSyntheticSnapshot } from "../fixtures/synthetic";
 import { winnerId } from "../model";
 
@@ -184,6 +184,10 @@ describe("nodeAt / parentId", () => {
   });
   it("is undefined for ids the draw doesn't have", () => {
     for (const id of ["", "x", "x.0", "r.2", "r.0.0.0.0.0", "r.foo"]) expect(nodeAt(tree, id), id).toBeUndefined();
+  });
+  it("zooms a node to its own section and a leaf to its match", () => {
+    expect(sectionId(tree, "r.1")).toBe("r.1");
+    expect(sectionId(tree, "r.1.0.1")).toBe("r.1.0");
   });
   it("names the enclosing section, and nothing above the root", () => {
     expect(parentId("r.1.0")).toBe("r.1");

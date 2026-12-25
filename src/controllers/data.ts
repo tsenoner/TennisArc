@@ -126,6 +126,9 @@ export function createDataLoop(
   // cap the snapshot paints alone and the overlay joins as soon as it does arrive.
   const firstPaint = async (): Promise<void> => {
     if (!isLiveView(state)) { await load(state); return; }
+    const key = drawKey(state);
+    // as in loadLive, records must not be joined onto a view switched to while they were in flight
+    const join = (records: LiveRecord[]): boolean => drawKey(state) === key && storeOverlay(records);
     const live = fetchLive(state.tour, state.slam);
     // Armed HERE, beside the fetch it is capping, so it burns down DURING the snapshot round-trip:
     // the worst case is max(snapshot, cap), not snapshot + cap.
@@ -134,15 +137,10 @@ export function createDataLoop(
     await load(state, true);
     const records = await Promise.race([live, cap]);
     clearTimeout(capTimer);
-    if (records) storeOverlay(records);
+    if (records) join(records);
     draw(); // the deferred snapshot paint, overlay included
-    if (records) return;
     // Cap expired: keep the ORIGINAL request rather than firing a second one at the same endpoint.
-    // Guarded like loadLive: a late arrival must not be joined onto whatever view is current by then.
-    const key = drawKey(state);
-    void live.then((late) => {
-      if (late && !signal.aborted && drawKey(state) === key && storeOverlay(late)) draw();
-    });
+    if (!records) void live.then((late) => { if (late && join(late)) draw(); });
   };
 
   // Live polling: while the manifest says the viewed slam is in play, refetch on a fixed tick. An idle

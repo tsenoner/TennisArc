@@ -4,7 +4,7 @@ import { colorScale } from "./color";
 import type { AppState } from "./controllers/state";
 import { drawKey } from "./controllers/state";
 import {
-  buildSunburst, labelAnchors, nodeAt, parentId, quarterOwners, roundAbbrev, sectionTitle, type SunNode,
+  buildSunburst, labelAnchors, nodeAt, parentId, quarterOwners, roundAbbrev, sectionId, sectionTitle, type SunNode,
 } from "./derive/bracket";
 import { matchInsight } from "./derive/insight";
 import { surname } from "./derive/player";
@@ -66,7 +66,7 @@ export function renderView(state: AppState, snap: Snapshot, nowMs: number): View
     `<div class="stage">` +
       `<div class="sunburst">` +
         crumbs(state, snap, tree) +
-        (match ? matchStrip(state, snap, match, arcs, time, nowSec) : "") +
+        (match ? matchStrip(state, snap, tree, match, time, nowSec) : "") +
         `<div class="chart" tabindex="-1">${wheel}${centrePill(state, snap, tree, focus)}</div>` +
         (quarters ? renderQuarterFocusButtons(quarters) : "") +
         renderFloatCard(card, null) +
@@ -170,18 +170,18 @@ function lensDrawer(
 /** The selected match: a slim strip ABOVE the wheel (all viewports) — never over it. Its detail tier
  *  expands in-flow on desktop and as a bottom sheet on phones. */
 function matchStrip(
-  state: AppState, snap: Snapshot, match: Match, arcs: LayoutArc[], time: Map<string, PlayerTime>, nowSec: number,
+  state: AppState, snap: Snapshot, tree: SunNode, match: Match, time: Map<string, PlayerTime>, nowSec: number,
 ): string {
   const insight = matchInsight(snap, match.id, time, nowSec);
   if (!insight) return "";
-  // ⊕ Zoom targets the selected node's own SECTION — itself when it has children, a leaf's parent
-  // match otherwise. Three button states, all keyed off whether the view already sits at that section:
+  // ⊕ Zoom targets the selected node's own section — looked up in the full tree, because a focused
+  // wheel may not draw it. Three button states, keyed off whether the view already sits there:
   //  • focused EXACTLY on the selected node → "Reset zoom" (un-zoom here).
   //  • selected node is a LEAF inside its already-focused parent section → nothing to zoom into, and
   //    "Reset zoom" would eject to the full draw — so drop the button (noZoom).
   //  • otherwise (unfocused, or focused elsewhere) → "⊕ Zoom" drills into the section.
   const nodeId = state.selectedNodeId ?? "r";
-  const zoomId = arcs.some((a) => a.id.startsWith(`${nodeId}.`)) ? nodeId : parentId(nodeId);
+  const zoomId = sectionId(tree, nodeId);
   const atSection = state.focusId !== undefined && state.focusId === zoomId;
   const strip = renderMatchStrip(insight, zoomId, {
     expanded: state.detailExpanded,

@@ -7,7 +7,7 @@ import { createNavigation } from "./controllers/navigation";
 import { createPointTicker } from "./controllers/points";
 import { closeMatch, currentSnap, drawKey, initialState, shownSnap, type Menu } from "./controllers/state";
 import { whileVisible } from "./controllers/timers";
-import { parentId } from "./derive/bracket";
+import { buildSunburst, parentId, sectionId } from "./derive/bracket";
 import { nationOf } from "./derive/player";
 import { msToNextSchedChange } from "./derive/schedule";
 import type { SeedSort } from "./derive/standings";
@@ -208,11 +208,10 @@ export function createApp(root: HTMLElement): () => void {
       const p = currentSnap(state)?.players[occupant ?? ""];
       if (p) toggleCountry(nationOf(p.country));
     } else if (id && id === state.selectedNodeId) {
-      // Tap-again-to-zoom: re-tapping the selected arc focuses its own section — itself, or a leaf's
-      // parent match. State-based, not timing-based — no double-tap window to race. Selection and pin
-      // survive, so the strip stays open and flips to "Reset zoom". (The DOM holds the full laid-out
-      // subtree, so probing for a child arc is exact.)
-      nav.setFocus(root.querySelector(`.sunburst path.arc[data-id^="${id}."]`) ? id : parentId(id));
+      // Tap-again-to-zoom: re-tapping the selected arc focuses its own section. State-based, not
+      // timing-based — no double-tap window to race. Selection and pin survive, so the strip stays open
+      // and flips to "Reset zoom".
+      nav.setFocus(sectionId(buildSunburst(currentSnap(state)!), id));
     } else {
       // Pin the player AND open the match strip. The strip never covers the wheel, so touch needs no
       // pin-first second-tap dance — unpin via chart-background tap or Esc (the centre hub is the

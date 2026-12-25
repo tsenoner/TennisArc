@@ -779,6 +779,15 @@ describe("tap-again zoom + hub zoom-out (focus grammar)", () => {
     expect(root.querySelector(".ms-zoom")).toBeNull();
   });
 
+  it("⊕ Zoom drills into the selected node's own section even when the focused view doesn't show it", async () => {
+    const root = await mountApp();
+    mockBack();
+    click(root.querySelector<HTMLElement>('path.arc[data-id="r.1.0"]')!);   // select a quarter…
+    click(root.querySelector<HTMLElement>('.q-owner-btn[data-id="r.0.0"]')!); // …then zoom another
+    expect(root.querySelector('path.arc[data-id="r.1.0"]')).toBeNull();     // so its arc isn't drawn
+    expect(root.querySelector<HTMLElement>(".ms-zoom")!.dataset.id).toBe("r.1.0"); // not its parent, r.1
+  });
+
   it("hides the zoom control for a leaf selected INSIDE its already-focused section (no eject-to-full-draw)", async () => {
     const root = await mountApp();
     mockBack();
@@ -1505,6 +1514,33 @@ describe("live score overlay (/api/live)", () => {
 
     expect(root.innerHTML).toContain("15:00");                        // the resume slot is what shows
     expect(painted.some((h) => h.includes("12:30"))).toBe(false);     // and the original NEVER did
+  });
+
+  it("never joins the first overlay onto a view switched to while it was in flight", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true, now: NOON2 });
+    const wta = { ...LIVE_INDEX.slams[0], tour: "WTA" as const };
+    installFetchStub({ index: () => ({ ...LIVE_INDEX, slams: [...LIVE_INDEX.slams, wta] }), snap: () => ({
+      ...LIVE_SNAP, // both draws hold the pair, still to play
+      matches: { ...LIVE_SNAP.matches, [M.id]: { ...M, status: "scheduled", winner: null, score: null } },
+    }) });
+    const stub = globalThis.fetch;
+    let release = () => {};
+    const held = new Promise<void>((r) => { release = r; });
+    globalThis.fetch = (async (u: string) => {
+      if (!u.includes("/api/live")) return stub(u);
+      if (u.includes("tour=atp")) await held;
+      return { ok: true, status: 200, json: async () => ({ matches: u.includes("tour=atp") ? [JOIN_RECORD] : [] }) };
+    }) as typeof fetch;
+    document.body.innerHTML = `<div id="app"></div>`;
+    const root = document.getElementById("app")!;
+    mounted.push(createApp(root));
+    await vi.advanceTimersByTimeAsync(50);                            // manifest + snapshot in, overlay held
+    click(root.querySelector('[data-action="tour"][data-tour="WTA"]')!);
+    await vi.advanceTimersByTimeAsync(50);
+    release();
+    await vi.advanceTimersByTimeAsync(50);
+    expect(root.querySelector(".sunburst path.arc")).not.toBeNull();
+    expect(root.querySelector(".sunburst path.arc.live")).toBeNull(); // ATP's record stayed off the WTA draw
   });
 
   it("polls /api/live and overlays a changing live score onto the draw", async () => {
