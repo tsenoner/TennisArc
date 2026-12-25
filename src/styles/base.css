@@ -36,7 +36,8 @@
 html, body { margin: 0; height: 100%; overflow: hidden; overscroll-behavior: none;
   background: var(--bg); color: var(--text);
   font: var(--fs-m)/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  -webkit-text-size-adjust: 100%; -webkit-tap-highlight-color: transparent; }
+  /* no double-tap zoom: two quick presses of a year step are two presses. Pinching still zooms. */
+  touch-action: manipulation; -webkit-text-size-adjust: 100%; -webkit-tap-highlight-color: transparent; }
 #app { height: 100%; height: 100dvh; display: flex; flex-direction: column; }
 h2, p, ol, ul, dl, dd { margin: 0; padding: 0; }
 ol, ul { list-style: none; }

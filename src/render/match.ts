@@ -27,9 +27,10 @@ function statusTag(ins: MatchInsight, nowSec: number): string {
 
 /** One set for one side. The tiebreak number is the loser's points, so it sits on the loser's games:
  *  "7-6(5)" in the scoreboard's own form. A set cut short belongs to nobody. */
-function setCell(set: SetScore, side: Side): string {
+function setCell(score: SetScore[], i: number, side: Side): string {
+  const set = score[i];
   const winner = setWinner(set);
-  const loser = winner === otherSide(side) ? setTiebreak(set)?.loser : null;
+  const loser = winner === otherSide(side) ? setTiebreak(score, i)?.loser : null;
   return `<td class="mc-set${winner === side ? " won" : ""}">${set[side]}${loser != null ? `<sup>${loser}</sup>` : ""}</td>`;
 }
 
@@ -45,7 +46,7 @@ function playerRow(ins: MatchInsight, side: Side): string {
     (ins.live?.serving === side ? `<span class="mc-serve" role="img" aria-label="serving"></span>` : "") +
     (won ? `<span class="mc-tick" role="img" aria-label="winner"></span>` : "") + note +
     `</span></th>` +
-    (ins.score ?? []).map((set) => setCell(set, side)).join("") +
+    (ins.score ?? []).map((_, i, all) => setCell(all, i, side)).join("") +
     // the current game, written IN PLACE by controllers/points.ts (data-side addressing)
     (ins.live
       ? `<td class="mc-game"><span class="mc-chip" data-side="${side}" hidden></span><span class="mc-pts" data-side="${side}">${NO_POINTS}</span></td>` : "") +

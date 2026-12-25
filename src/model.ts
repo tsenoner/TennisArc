@@ -42,15 +42,25 @@ export const setWinner = ({ p1, p2 }: SetScore): Side | null => {
   return (hi >= 6 && hi - lo >= 2) || (hi - lo === 1 && (hi === 7 || hi === 13)) ? (p1 > p2 ? "p1" : "p2") : null;
 };
 
+/** Whether a set can have been the deciding one: the last played, third or later, with the sets before it shared. */
+const mayDecide = (score: SetScore[], i: number): boolean => {
+  const won = score.slice(0, i).map(setWinner);
+  return i >= 2 && i === score.length - 1 && won.filter((w) => w === "p1").length === won.filter((w) => w === "p2").length;
+};
+
 /** The set's tiebreak, if it had one: the LOSER's points — the number tennis scores quote — or null when
  *  they aren't known. An old snapshot has only player 1's points: exact when player 1 lost it; when they
- *  won, past 7 the margin is two; at 7 the loser had anything from 0 to 5. */
-export function setTiebreak(set: SetScore): { loser: number | null } | null {
+ *  won, past the target the margin is two, and at the target the loser could have had any fewer. The target
+ *  is 7, and 10 in a deciding set (7 there too at some older slams: then 10 is ambiguous, so unknown). */
+export function setTiebreak(score: SetScore[], i: number): { loser: number | null } | null {
+  const set = score[i];
   const winner = setWinner(set);
   if (!winner || Math.abs(set.p1 - set.p2) !== 1) return null;
   const { tb, tb2 } = set;
   if (winner === "p2") return { loser: tb ?? null };
-  return { loser: tb2 ?? (tb != null && tb > 7 ? tb - 2 : null) };
+  if (tb2 != null) return { loser: tb2 };
+  const settled = tb != null && tb > 7 && !(tb === 10 && mayDecide(score, i));
+  return { loser: settled ? tb - 2 : null };
 }
 
 export interface MatchStats {

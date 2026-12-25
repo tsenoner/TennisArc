@@ -327,6 +327,15 @@ describe("keyboard focus survives what a press does to the page", () => {
     press(root.querySelector<HTMLElement>(".mc-lost .mc-name")!);
     expect(document.activeElement).toBe(root.querySelector(".player-card .card-close"));
   });
+  it("handing focus on never scrolls: a redraw must not pull the page back to the button pressed last", async () => {
+    const root = await mountApp();
+    const focus = vi.spyOn(HTMLElement.prototype, "focus");
+    press(root.querySelector<HTMLElement>(".lb-row")!);              // the list is redrawn around the pressed row
+    expect(document.activeElement).toBe(root.querySelector(".lb-row.row-pinned"));
+    expect(focus.mock.calls.length).toBeGreaterThan(2);
+    for (const [how] of focus.mock.calls.slice(1)) expect(how).toEqual({ preventScroll: true }); // [0] is press()'s own
+    focus.mockRestore();
+  });
   it("Escape inside a card leaves focus on the wheel", async () => {
     const root = await mountApp();
     click(pickArc(root));

@@ -42,6 +42,14 @@ describe("renderTip", () => {
     expect(tipFor(live, sf.id)).toContain("13:00");
     expect(tipFor(live, "2-0")).toContain("To be decided");
   });
+  it("never calls a match that is over 'not scheduled yet', even before anyone says who won", () => {
+    const over = structuredClone(s), sf = over.matches["1-0"];
+    Object.assign(sf, { status: "finished", winner: null, score: [{ p1: 6, p2: 4 }, { p1: 3, p2: 1 }] }); // a retirement, as the live feed tells it
+    expect(tipFor(over, sf.id)).toContain("result to follow");
+    expect(tipFor(over, sf.id)).toContain("6-4 3-1");
+    Object.assign(sf, { status: "notstarted", score: null });
+    expect(tipFor(over, sf.id)).toContain("not scheduled yet");
+  });
 });
 
 describe("renderPlayerCard", () => {

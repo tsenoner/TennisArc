@@ -26,17 +26,18 @@ export function createHover(root: HTMLElement, signal: AbortSignal): Hover {
   document.body.appendChild(tip);
   signal.addEventListener("abort", () => tip.remove());
 
-  let tipArc: Element | null = null;
+  let tipArc: HTMLElement | null = null;
   let tipW = 0, tipH = 0;
   const hideTip = (): void => { tipArc = null; tip.hidden = true; };
+  const fillTip = (arc: HTMLElement): void => {
+    tipArc = arc;
+    tip.innerHTML = renderTip(model!, arc.dataset.id!);
+    tip.hidden = !tip.innerHTML;
+    tipW = tip.offsetWidth; tipH = tip.offsetHeight; // measured once per text, not per move
+  };
   const showTip = (arc: HTMLElement | null, e: PointerEvent): void => {
     if (!model || !arc) { hideTip(); return; }
-    if (arc !== tipArc) {
-      tipArc = arc;
-      tip.innerHTML = renderTip(model, arc.dataset.id!);
-      tip.hidden = !tip.innerHTML;
-      tipW = tip.offsetWidth; tipH = tip.offsetHeight; // measured once per arc, not per move
-    }
+    if (arc !== tipArc) fillTip(arc);
     // Beside a mouse; above a finger, which would otherwise cover it. Kept inside the viewport.
     const touch = e.pointerType !== "mouse";
     const gap = touch ? 44 : 14;
@@ -105,7 +106,8 @@ export function createHover(root: HTMLElement, signal: AbortSignal): Hover {
   return {
     attach(next) {
       model = next;
-      if (tipArc && !tipArc.isConnected) hideTip();
+      // a score can change without the wheel changing: the open tip must follow it
+      if (tipArc) { if (model && tipArc.isConnected) fillTip(tipArc); else hideTip(); }
       if (under && !under.isConnected) under = null;
       const m = next?.match;
       pair = m && isUndecidedInPlay(m) && m.p1 && m.p2 ? m : null;

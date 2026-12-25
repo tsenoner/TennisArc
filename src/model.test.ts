@@ -85,5 +85,17 @@ describe("setTiebreak", () => {
     ["neither side stored", { p1: 7, p2: 6 }, { loser: null }],
     ["no tiebreak", { p1: 7, p2: 5 }, null],
     ["still being played", { p1: 6, p2: 6, tb: 3, tb2: 2 }, null],
-  ] as const)("%s", (_n, set, expected) => expect(setTiebreak(set)).toEqual(expected));
+  ] as const)("%s", (_n, set, expected) => expect(setTiebreak([set], 0)).toEqual(expected));
+
+  // player 1 won 7-6 with 10 points and nothing else is known
+  const OLD = { p1: 7, p2: 6, tb: 10 }, A = { p1: 6, p2: 4 }, B = { p1: 4, p2: 6 };
+  it.each([
+    ["a third set that decided it is played to 10: the loser had 0 to 8", [A, B, OLD], null],
+    ["so is a fifth", [A, B, B, A, OLD], null],
+    ["a second set is not", [B, OLD, A], 8],
+    ["nor a third with two more to come", [A, B, OLD, B, A], 8],
+    ["nor a third that wins it in straight sets", [A, A, OLD], 8],
+    ["past 10 the margin is two there as well", [A, B, { ...OLD, tb: 12 }], 10],
+    ["and a stored answer is never doubted", [A, B, { ...OLD, tb2: 3 }], 3],
+  ] as const)("%s", (_n, score, loser) => expect(setTiebreak([...score], score.findIndex((s) => s.p2 === 6 && s.p1 === 7))).toEqual({ loser }));
 });

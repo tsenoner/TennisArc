@@ -641,6 +641,16 @@ const rec = (o: object = {}) => ({ ...JOIN_RECORD, setsWon: [0, 0], sets: [[3, 2
 const liveArcs = () => root.querySelectorAll("path.arc.live").length;
 
 describe("live overlay gating and races", () => {
+  it("an open tip follows the score without the pointer moving", async () => {
+    let sets = [[3, 2]];
+    net({ index: LIVE, snap: liveSnap, live: () => ({ matches: [rec({ sets })] }) });
+    await mount();
+    $("path.arc.live")!.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, pointerType: "mouse" }));
+    expect(document.querySelector(".tip")!.textContent).toMatch(/3-2|2-3/);
+    sets = [[4, 2]];
+    await tick(15_000);
+    expect(document.querySelector(".tip")!.textContent).toMatch(/4-2|2-4/);
+  });
   it("records that land after a view switch are dropped", async () => {
     let gate: Promise<unknown> | null = null;
     net({

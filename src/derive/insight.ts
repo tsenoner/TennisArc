@@ -8,8 +8,8 @@ import { scheduledInfo, type ScheduledInfo } from "./schedule";
 
 /** A score read from one side: "6-4 6-7(5) 7-5". The bracketed number is the tiebreak loser's points. */
 export const scoreLine = (score: SetScore[] | null, side: Side): string =>
-  (score ?? []).map((set) => {
-    const loser = setTiebreak(set)?.loser;
+  (score ?? []).map((set, i, all) => {
+    const loser = setTiebreak(all, i)?.loser;
     return `${set[side]}-${set[otherSide(side)]}${loser != null ? `(${loser})` : ""}`;
   }).join(" ");
 
@@ -67,7 +67,7 @@ export function matchInsight(s: Snapshot, m: Match, nowSec: number): MatchInsigh
     const took = m.score.map(setWinner); // a set cut short is nobody's
     if (took[0] === otherSide(m.winner)) badges.push("From a set down");
     if (took.every((side) => side === m.winner)) badges.push("Straight sets");
-    const tb = m.score.filter(setTiebreak).length;
+    const tb = m.score.filter((_, i, all) => setTiebreak(all, i)).length;
     if (tb) badges.push(`${tb} tiebreak${tb > 1 ? "s" : ""}`);
   }
   // Marathon/Quick describe a measured final duration — skip them while the value is provisional (a live

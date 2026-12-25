@@ -58,7 +58,9 @@ export function createApp(root: HTMLElement): () => void {
   const nav = createNavigation({ state, signal, draw, load: (d) => void data.load(d) });
   const points = createPointTicker({ root, state, signal, onGameEnd: () => void data.loadLive() });
 
-  const focusOn = (selector: string): void => root.querySelector<HTMLElement>(selector)?.focus();
+  // Never scrolling: a score that arrives while someone reads further down must not pull the page back up.
+  const focusQuietly = (el: HTMLElement | null): void => el?.focus({ preventScroll: true });
+  const focusOn = (selector: string): void => focusQuietly(root.querySelector(selector));
 
   // ---- painting ----
   const painted: Partial<Record<Region, string>> = {};
@@ -75,7 +77,7 @@ export function createApp(root: HTMLElement): () => void {
     if (held === null) return;
     // Tried one by one: a disabled control, or the header's twin for the other screen width, won't take it.
     const next = [held, ...(LANDING[region] ?? [])].flatMap((sel) => (sel ? [...el.querySelectorAll<HTMLElement>(sel)] : []));
-    if (!next.some((n) => { n.focus(); return n === document.activeElement; })) focusOn(".chart");
+    if (!next.some((n) => { focusQuietly(n); return n === document.activeElement; })) focusOn(".chart");
   }
 
   let lastDrawMs = 0;
@@ -282,7 +284,7 @@ export function createApp(root: HTMLElement): () => void {
     }
     if (el.hasAttribute("disabled")) return;
     // Safari doesn't focus a button it is told to press, and paint() hands on the focus of whatever was
-    if (el.matches("button")) el.focus({ preventScroll: true });
+    if (el.matches("button")) focusQuietly(el);
     actions[el.dataset.action!]?.(el);
   }, { signal });
 

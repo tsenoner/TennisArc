@@ -4,7 +4,7 @@ import { fromSide } from "../derive/insight";
 import { birthFacts, surfaceElo, surname, surnameOf } from "../derive/player";
 import { formatScheduled } from "../derive/schedule";
 import type { PlayerTime } from "../derive/standings";
-import { isInProgress, type Match, type Snapshot } from "../model";
+import { isInProgress, isUpcoming, type Match, type Snapshot } from "../model";
 import { cardHead, escapeHtml, flagImg, formatDuration, seedTag } from "./html";
 
 /** Everything the hover layer needs to name anyone on the wheel, fixed when the wheel is drawn. */
@@ -23,7 +23,8 @@ function matchLines(s: Snapshot, m: Match, playerId: string | null, nowSec: numb
   const { rival, won, score, slot } = fromSide(s, m, playerId, nowSec);
   const name = rival ? surname(rival.name) : "";
   if (won === null) {
-    const state = isInProgress(m.status) ? m.status : slot ? formatScheduled(slot.start, slot.court, { nowSec }) : "not scheduled yet";
+    const state = isInProgress(m.status) ? m.status : slot ? formatScheduled(slot.start, slot.court, { nowSec })
+      : isUpcoming(m.status) ? "not scheduled yet" : "over, result to follow"; // the live feed can't name who won a retirement
     return [`${round}: ${name ? `against ${name}, ` : ""}${state}`, score];
   }
   const how = m.status === "walkover" ? " by walkover" : "";
