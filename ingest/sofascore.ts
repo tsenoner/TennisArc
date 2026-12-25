@@ -22,20 +22,26 @@ const pageToken = new WeakMap<Page, string>();
 /** Open a Cloudflare-cleared SofaScore page context for issuing API fetches. */
 export async function openContext(): Promise<{ browser: Browser; page: Page }> {
   const browser = await chromium.launch({ headless: true });
-  const page = await browser.newPage({
-    userAgent:
-      "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36",
-  });
-  page.on("request", (r) => {
-    const u = r.url();
-    if (!pageToken.has(page) && u.includes("sofascore.com/api/v1/") && !u.includes("img.sofascore")) {
-      const t = r.headers()["x-requested-with"];
-      if (t) pageToken.set(page, t);
-    }
-  });
-  await page.goto(HOME, { waitUntil: "domcontentloaded", timeout: 60_000 });
-  await waitForToken(page);
-  return { browser, page };
+  try {
+    const page = await browser.newPage({
+      userAgent:
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36",
+    });
+    page.on("request", (r) => {
+      const u = r.url();
+      if (!pageToken.has(page) && u.includes("sofascore.com/api/v1/") && !u.includes("img.sofascore")) {
+        const t = r.headers()["x-requested-with"];
+        if (t) pageToken.set(page, t);
+      }
+    });
+    await page.goto(HOME, { waitUntil: "domcontentloaded", timeout: 60_000 });
+    await waitForToken(page);
+    return { browser, page };
+  } catch (err) {
+    // The caller never gets a handle to close, and a running Chromium keeps the node process alive.
+    await browser.close();
+    throw err;
+  }
 }
 
 /** Wait for the page's own first data-API call: it carries the token we must echo, and its

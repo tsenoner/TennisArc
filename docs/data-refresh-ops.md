@@ -16,7 +16,7 @@ written for both).
 launchd (com.tennisarc.refresh, every 1800s)
   └─ /bin/bash -lc 'exec "$HOME/Library/Application Support/TennisArc/run-refresh.sh"'   ← a SNAPSHOT copy
        └─ syncs the dedicated clone ~/Library/Application Support/TennisArc/refresh to origin/main
-            └─ scripts/publish-data.sh   (ingest → carry-forward → durations → reindex → force-push)
+            └─ scripts/publish-data.sh   (carry-forward → ingest → durations → reindex → force-push)
                  └─ pnpm ingest → headless Chromium → SofaScore
                       └─ force-push the `data` branch  →  Vercel app reads it (when VITE_DATA_BASE_URL is set)
 ```
@@ -50,9 +50,12 @@ next interval fires, that tick is silently skipped. So a single stuck run blocks
 tick until it's killed — nothing publishes, the `data` branch freezes, and there is no error: the
 job just looks "running."
 
-The realistic way this happens: `pnpm ingest` launches headless Chromium, a SofaScore navigation
-hangs, and the 60s `page.goto` timeout doesn't fire (or its teardown also blocks). The run sits
-there indefinitely.
+The way this kept happening: `pnpm ingest` launches headless Chromium, the first SofaScore navigation
+hits its 60s `page.goto` timeout, and nobody closed the browser that had already started. A running
+Chromium keeps the node process alive, so the run sat there indefinitely. `openContext()` in
+`ingest/sofascore.ts` now closes the browser before it passes the error on, so such a cycle reports its
+failure within a couple of minutes and still publishes the carry-forward; the guard below stays for
+whatever else might hang.
 
 ### The guard (added after the 2026-06 incident)
 
