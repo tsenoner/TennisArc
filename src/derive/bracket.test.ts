@@ -194,3 +194,22 @@ describe("nodeAt / parentId", () => {
     expect(parentId("r")).toBe("");
   });
 });
+
+describe("bracket edge cases", () => {
+  it("takes the draw order from slot, not from the order matches appear in the payload", () => {
+    const s = makeSyntheticSnapshot({ tour: "ATP", drawSize: 8, seed: 3 });
+    const reversed = { ...s, matches: Object.fromEntries(Object.entries(s.matches).reverse()) };
+    expect(buildSunburst(reversed)).toEqual(buildSunburst(s));
+  });
+  it("never marks a decided match suspended", () => {
+    const s = makeSyntheticSnapshot({ tour: "ATP", drawSize: 8, seed: 1 });
+    s.matches["0-0"].status = "suspended"; // it keeps its winner
+    const anySuspended = (n: SunNode): boolean => n.suspended || n.children.some(anySuspended);
+    expect(anySuspended(buildSunburst(s))).toBe(false);
+  });
+  it("titles a single slot with the player's surname", () => {
+    const s = makeSyntheticSnapshot({ tour: "ATP", drawSize: 4, seed: 1 });
+    s.players.p0.name = "Jannik Sinner";
+    expect(sectionTitle(s, buildSunburst(s), "r.0.0")).toBe("Sinner");
+  });
+});

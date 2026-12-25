@@ -88,7 +88,7 @@ export function overlayLive(
       patch.flash = { id: r.id, homeIsP1 };
       // Tiebreak (last set reads e.g. 6-6, or the rare 12-12+): CX (r.srv) rotates every two
       // points, far faster than the overlay poll, so each tick would produce a differing patch and
-      // defeat samePatch. The client hides the serve dot in tiebreaks anyway, so omit `serving`.
+      // defeat samePatch. Omit `serving` instead, which leaves the strip without a serve dot.
       const last = r.sets[r.sets.length - 1];
       const inTb = last != null && isTiebreak(last[0], last[1]);
       if (r.srv && !inTb) {

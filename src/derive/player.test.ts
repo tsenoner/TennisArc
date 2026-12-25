@@ -1,10 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { ageOn, birthdayInWindow, formatBirthday, projectFavorite, surfaceElo, winProbability } from "./player";
+import { player } from "../fixtures/entities";
 import type { Player } from "../model";
 
-const mkPlayer = (o: Partial<Player>): Player => ({
-  id: "x", name: "X", country: "", seed: null, entry: null, ranking: null, sofaSlug: null, elo: null, birthdate: null, ...o,
-});
+const mkPlayer = (o: Partial<Player>): Player => player("x", o);
 
 describe("surfaceElo", () => {
   it("picks the slam surface, falling back to overall then null", () => {
@@ -14,6 +13,10 @@ describe("surfaceElo", () => {
     expect(surfaceElo(p, "Hard")).toBe(2100);
     expect(surfaceElo(mkPlayer({ elo: { overall: 2000, hard: null, clay: null, grass: null } }), "Clay")).toBe(2000);
     expect(surfaceElo(mkPlayer({ elo: null }), "Clay")).toBeNull();
+  });
+  it("recognises the long surface names SofaScore uses", () => {
+    const p = mkPlayer({ elo: { overall: 1, hard: 2, clay: 3, grass: 4 } });
+    expect(["Hardcourt outdoor", "Red clay", "Natural grass"].map((s) => surfaceElo(p, s))).toEqual([2, 3, 4]);
   });
 });
 
@@ -30,6 +33,13 @@ describe("projectFavorite", () => {
   });
   it("falls back to ranking then seed when elo is missing", () => {
     expect(projectFavorite(players, "c", "d", "Clay")).toBe("c"); // c rank 50 < d rank 80
+  });
+  it("lets a ranking outweigh a seed, and a seed decide when neither is ranked", () => {
+    const favourite = (a: Partial<Player>, b: Partial<Player>) =>
+      projectFavorite({ a: player("a", a), b: player("b", b) }, "a", "b", "Clay");
+    expect(favourite({ seed: 1, ranking: 50 }, { seed: 9, ranking: 2 })).toBe("b");
+    expect(favourite({ ranking: 40 }, { ranking: 12 })).toBe("b");
+    expect(favourite({ seed: 9 }, { seed: 2 })).toBe("b");
   });
   it("handles null participants (TBD)", () => {
     expect(projectFavorite(players, null, "b", "Clay")).toBe("b");

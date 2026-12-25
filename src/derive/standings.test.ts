@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { buildSunburst, type SunNode } from "./bracket";
 import { matchInsight } from "./insight";
-import { countryBreakdown, countsTime, cumulativeOnCourt, seedProgress, timeLeaderboard, timeOnCourt } from "./standings";
+import { countryBreakdown, countsTime, cumulativeOnCourt, eloRank, seedProgress, timeLeaderboard, timeOnCourt } from "./standings";
+import { player } from "../fixtures/entities";
 import { makeSyntheticSnapshot } from "../fixtures/synthetic";
 
 describe("timeOnCourt", () => {
@@ -209,10 +210,7 @@ describe("countryBreakdown", () => {
     Object.keys(s.players).forEach((id) => { s.players[id] = { ...s.players[id], country: "ESP" }; });
     // A placeholder occupies only later-round slots (never a round-0 match) and has no country —
     // exactly the "R16P1"/"Qf1" teams SofaScore seeds for the unresolved bracket.
-    s.players["ph-r16p1"] = {
-      id: "ph-r16p1", name: "R16P1", country: "", seed: null, entry: null,
-      ranking: null, sofaSlug: "r16p1", elo: null, birthdate: null,
-    };
+    s.players["ph-r16p1"] = player("ph-r16p1", { name: "R16P1", sofaSlug: "r16p1" });
 
     const rows = countryBreakdown(s);
 
@@ -226,10 +224,7 @@ describe("countryBreakdown", () => {
     // SofaScore sometimes drops a real player's first-round block, so they surface only from a later
     // round (e.g. Federer at 2014 Roland Garros). Unlike a placeholder they carry a country / seed /
     // ranking, so they must still be counted — never silently dropped from the Nations panel.
-    s.players["fed"] = {
-      id: "fed", name: "Roger Federer", country: "CHE", seed: 4, entry: null,
-      ranking: 4, sofaSlug: "federer-roger", elo: null, birthdate: null,
-    };
+    s.players.fed = player("fed", { name: "Roger Federer", country: "CHE", seed: 4, ranking: 4 });
 
     const rows = countryBreakdown(s);
 
@@ -243,10 +238,7 @@ describe("countryBreakdown", () => {
     // A malformed payload dropped a synthetic "R64Pn" team into a real first-round slot. Unlike the
     // earlier test (placeholder never in a match), this one occupies a round-0 slot, so the
     // first-round fingerprint alone would let it through — only the placeholder check excludes it.
-    s.players["ph-r64p1"] = {
-      id: "ph-r64p1", name: "R64P1", country: "", seed: null, entry: null,
-      ranking: null, sofaSlug: "r64p1", elo: null, birthdate: null,
-    };
+    s.players["ph-r64p1"] = player("ph-r64p1", { name: "R64P1", sofaSlug: "r64p1" });
     s.matches["0-0"] = { ...s.matches["0-0"], p2: "ph-r64p1" };
 
     const rows = countryBreakdown(s);
@@ -292,5 +284,21 @@ describe("suspended-match handling", () => {
     expect(ins.badges).toContain("Suspended");
     // and the estimate carries a provisional total (the `*`) rather than ranking as measured
     expect(timeOnCourt(s).get(s.matches["0-0"].p1!)!.provisional).toBe(true);
+  });
+});
+
+describe("standings edge cases", () => {
+  it("ranks equal ELOs by id, and calls losing to an equal no upset", () => {
+    const s = makeSyntheticSnapshot({ tour: "ATP", drawSize: 4, seed: 1 });
+    s.players = Object.fromEntries(Object.entries(s.players).reverse());
+    for (const p of Object.values(s.players)) p.elo = { overall: 1800, hard: 1800, clay: 1800, grass: 1800 };
+    expect([...eloRank(s).keys()]).toEqual(["p0", "p1", "p2", "p3"]);
+    expect(seedProgress(s).rows.some((r) => r.upset)).toBe(false);
+  });
+  it("credits a match's time to both players, and reads a round before the first as the first", () => {
+    const s = makeSyntheticSnapshot({ tour: "ATP", drawSize: 8, seed: 3 });
+    const { p1, p2, durationSec } = s.matches["0-0"];
+    const time = cumulativeOnCourt(s);
+    expect([time.through(p1!, 0), time.through(p2!, 0), time.through(p2!, -1)]).toEqual([durationSec, durationSec, durationSec]);
   });
 });

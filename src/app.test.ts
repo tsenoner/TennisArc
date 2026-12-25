@@ -129,14 +129,17 @@ const litArcs = (root: HTMLElement) => root.querySelectorAll(".sunburst path.arc
 const setLens = (root: HTMLElement, dim: string) =>
   click(root.querySelector<HTMLElement>(`[data-action="colordim"][data-dim="${dim}"]`)!);
 
+/** vi.waitFor looks every 50 ms by default, which adds up to most of this file's run time. */
+const waitFor = (check: () => void) => vi.waitFor(check, { timeout: 2000, interval: 1 });
+
 /** Mount the app and wait for the bracket (async bootstrap: fetch index → snapshot → draw). */
 async function mountApp(): Promise<HTMLElement> {
   document.body.innerHTML = `<div id="app"></div>`;
   const root = document.getElementById("app")!;
   mounted.push(createApp(root));
-  await vi.waitFor(() => {
+  await waitFor(() => {
     if (!root.querySelector(".sunburst path.arc")) throw new Error("bracket not rendered yet");
-  }, { timeout: 2000 });
+  });
   return root;
 }
 
@@ -325,9 +328,9 @@ describe("selecting an in-play match lights BOTH contenders' paths", () => {
     installFetchStub({ index: () => LIVE_INDEX, snap: () => s, live: () => ({ matches: [JOIN_RECORD] }) });
 
     const root = await mountApp();
-    await vi.waitFor(() => { // the mount-time loadLive() has applied the overlay once the arc hatches
+    await waitFor(() => { // the mount-time loadLive() has applied the overlay once the arc hatches
       if (!root.querySelector('.sunburst path.arc.live[data-match="1-0"]')) throw new Error("overlay not applied yet");
-    }, { timeout: 2000 });
+    });
 
     click(root.querySelector<HTMLElement>('.sunburst path.arc[data-match="1-0"]')!);
     expect(litOccs(root)).toEqual(new Set([m.p1!, m.p2!]));
@@ -560,9 +563,9 @@ describe("createApp lifecycle", () => {
     document.body.innerHTML = `<div id="app"></div>`;
     const root = document.getElementById("app")!;
     const dispose = createApp(root);
-    await vi.waitFor(() => {
+    await waitFor(() => {
       if (!root.querySelector(".sunburst path.arc")) throw new Error("bracket not rendered yet");
-    }, { timeout: 2000 });
+    });
 
     click(root.querySelector<HTMLElement>(".leaderboard [data-hl-path][data-occupant]")!);
     expect(litArcs(root).length).toBeGreaterThan(0);   // pinned
@@ -948,7 +951,7 @@ describe("startup history scrub (no deep-link restore — the URL must not lie)"
     click(qArc(root)); click(qArc(root));
     expect(location.hash).toBe("#r.0.0");
     click(root.querySelector<HTMLElement>('.crumb[data-id=""]')!);
-    await vi.waitFor(() => { if (location.hash) throw new Error("entry not popped yet"); });
+    await waitFor(() => { if (location.hash) throw new Error("entry not popped yet"); });
     expect(root.querySelector(".crumbs")).toBeNull();     // the clear stayed a clear
   });
 });
@@ -1087,12 +1090,12 @@ describe("URL routing (shareable deep links)", () => {
     const root = document.getElementById("app")!;
     mounted.push(createApp(root));
     // loading state: the lens buttons render before the manifest resolves (year still 0)
-    await vi.waitFor(() => { if (!root.querySelector('[data-action="colordim"][data-dim="seed"]')) throw new Error("controls not up"); });
+    await waitFor(() => { if (!root.querySelector('[data-action="colordim"][data-dim="seed"]')) throw new Error("controls not up"); });
     expect(root.querySelector(".sunburst path.arc")).toBeNull();   // still loading
     setLens(root, "seed");                                          // click a lens mid-load
     expect(location.pathname.startsWith("/atp/0")).toBe(false);     // no malformed /atp/0/ pushed
     release!();                                                     // let the manifest (then snapshot) resolve
-    await vi.waitFor(() => { if (!root.querySelector(".sunburst path.arc")) throw new Error("bracket not up"); });
+    await waitFor(() => { if (!root.querySelector(".sunburst path.arc")) throw new Error("bracket not up"); });
     expect(root.querySelector(".seed-panel")).not.toBeNull();      // the mid-load lens choice survived
   });
 });
@@ -1258,7 +1261,7 @@ describe("Help modal (sourced from docs/HELP.md)", () => {
   // can never wipe its scroll/accordion/focus; it is code-split, so opening is async (awaited
   // below via vi.waitFor). Closing is synchronous.
   const sheet = () => document.querySelector<HTMLElement>(".help-sheet");
-  const awaitOpen = () => vi.waitFor(() => { if (!sheet()) throw new Error("help sheet not mounted yet"); });
+  const awaitOpen = () => waitFor(() => { if (!sheet()) throw new Error("help sheet not mounted yet"); });
 
   it("the header ? button opens the dialog; ✕, scrim and Escape each close it", async () => {
     const root = await mountApp();
@@ -1378,11 +1381,11 @@ describe("Help when its code can't be loaded", () => {
     try {
       click(btn());
       expect(root.hasAttribute("inert")).toBe(true);
-      await vi.waitFor(() => { if (root.hasAttribute("inert")) throw new Error("still inert"); });
+      await waitFor(() => { if (root.hasAttribute("inert")) throw new Error("still inert"); });
       expect(btn().getAttribute("aria-expanded")).toBe("false");
     } finally { vi.doUnmock("./help"); }
     click(btn());                                                  // a later try fetches it afresh
-    await vi.waitFor(() => { if (!document.querySelector(".help-sheet")) throw new Error("not open yet"); });
+    await waitFor(() => { if (!document.querySelector(".help-sheet")) throw new Error("not open yet"); });
     click(document.querySelector(".help-close")!);
   });
 });
@@ -1395,17 +1398,17 @@ describe("load failure", () => {
     document.body.innerHTML = `<div id="app"></div>`;
     const root = document.getElementById("app")!;
     mounted.push(createApp(root));
-    await vi.waitFor(() => {
+    await waitFor(() => {
       if (!root.querySelector(".load-error")) throw new Error("error state not rendered yet");
-    }, { timeout: 2000 });
+    });
     expect(root.querySelector('.load-error [data-action="retry"]')).toBeTruthy();
 
     // the network comes back → Retry re-runs the bootstrap and renders the bracket
     installFetchStub();
     click(root.querySelector('[data-action="retry"]')!);
-    await vi.waitFor(() => {
+    await waitFor(() => {
       if (!root.querySelector(".sunburst path.arc")) throw new Error("bracket not rendered yet");
-    }, { timeout: 2000 });
+    });
     expect(root.querySelector(".load-error")).toBeNull();
   });
 });
@@ -1432,9 +1435,9 @@ describe("live polling", () => {
     // changed data: the next tick redraws
     served = { ...SNAP, generatedAt: new Date(Date.now() + 60_000).toISOString() };
     await vi.advanceTimersByTimeAsync(90_000);
-    await vi.waitFor(() => {
+    await waitFor(() => {
       if (root.querySelector(".chart") === marker) throw new Error("not redrawn yet");
-    }, { timeout: 2000 });
+    });
   });
 
   it("does not poll while the tab is hidden", async () => {
@@ -1467,9 +1470,9 @@ describe("live polling", () => {
     // return after half a poll interval (but before the 90s tick): the handler refetches
     await vi.advanceTimersByTimeAsync(46_000);
     flip();
-    await vi.waitFor(() => {
+    await waitFor(() => {
       if (snapCalls() <= before) throw new Error("no refetch on tab return yet");
-    }, { timeout: 2000 });
+    });
   });
 });
 
@@ -1566,13 +1569,13 @@ describe("live score overlay (/api/live)", () => {
     const liveCalls = installLiveNet(() => served);
     const root = await mountApp();
     const marker = root.querySelector(".chart")!;
-    // the score advances → the next 30s tick produces a different patch → a redraw
+    // the score advances → the next overlay tick produces a different patch → a redraw
     served = { ...JOIN_RECORD, sets: [[6, 4], [3, 0]] };
     await vi.advanceTimersByTimeAsync(30_000);
     expect(liveCalls()).toBeGreaterThan(0);
-    await vi.waitFor(() => {
+    await waitFor(() => {
       if (root.querySelector(".chart") === marker) throw new Error("overlay did not redraw");
-    }, { timeout: 2000 });
+    });
   });
 
   it("does not poll /api/live while the tab is hidden", async () => {
@@ -1626,7 +1629,7 @@ describe("live score overlay (/api/live)", () => {
       const root = await mountApp();
       await vi.advanceTimersByTimeAsync(50);
       click(liveArc(root));
-      await vi.waitFor(() => { if (ptsText(root)[1] !== "40") throw new Error("points not applied"); });
+      await waitFor(() => { if (ptsText(root)[1] !== "40") throw new Error("points not applied"); });
       const before = pbpCalls.live();
       game = { home: "0", away: "0" };           // game over -> points reset
       await vi.advanceTimersByTimeAsync(8_100);  // one pbp tick, still inside the 15s live tick
@@ -1640,14 +1643,14 @@ describe("live score overlay (/api/live)", () => {
       const root = await mountApp();
       await vi.advanceTimersByTimeAsync(50);
       click(liveArc(root));
-      await vi.waitFor(() => { if (pbpCalls() === 0) throw new Error("no immediate pbp kick"); });
-      await vi.waitFor(() => { if (ptsText(root)[0] !== "30") throw new Error("points not applied"); });
+      await waitFor(() => { if (pbpCalls() === 0) throw new Error("no immediate pbp kick"); });
+      await waitFor(() => { if (ptsText(root)[0] !== "30") throw new Error("points not applied"); });
       expect(ptsText(root)).toEqual(["30", "15"]);            // record home = M.p1 → no flip
       // in-place update: the strip node identity survives the next tick
       const strip = root.querySelector(".match-strip")!;
       game = { home: "40", away: "15" };
       await vi.advanceTimersByTimeAsync(8_000);
-      await vi.waitFor(() => { if (ptsText(root)[0] !== "40") throw new Error("tick not applied"); });
+      await waitFor(() => { if (ptsText(root)[0] !== "40") throw new Error("tick not applied"); });
       expect(root.querySelector(".match-strip")).toBe(strip);
     });
 
@@ -1657,7 +1660,7 @@ describe("live score overlay (/api/live)", () => {
       const root = await mountApp();
       await vi.advanceTimersByTimeAsync(50);
       click(liveArc(root));
-      await vi.waitFor(() => { if (pbpCalls() === 0) throw new Error("no immediate pbp kick"); });
+      await waitFor(() => { if (pbpCalls() === 0) throw new Error("no immediate pbp kick"); });
       const before = pbpCalls();
       // re-tap the same arc: selectedMatchId is unchanged (this taps the tap-again-to-zoom branch),
       // so it must not force another out-of-cadence fetch — the 8s tick still covers it.
@@ -1674,7 +1677,7 @@ describe("live score overlay (/api/live)", () => {
       const root = await mountApp();
       await vi.advanceTimersByTimeAsync(50);
       click(liveArc(root));
-      await vi.waitFor(() => {
+      await waitFor(() => {
         const chip = root.querySelector<HTMLElement>(".ms-chip");
         if (!chip || chip.hidden || chip.textContent !== "SP") throw new Error("no SP chip");
       });
@@ -1697,7 +1700,7 @@ describe("live score overlay (/api/live)", () => {
       const root = await mountApp();
       await vi.advanceTimersByTimeAsync(50);
       click(liveArc(root));
-      await vi.waitFor(() => { if (pbpCalls() === 0) throw new Error("no immediate pbp kick"); });
+      await waitFor(() => { if (pbpCalls() === 0) throw new Error("no immediate pbp kick"); });
       Object.defineProperty(document, "hidden", { value: true, configurable: true });
       const before = pbpCalls();
       await vi.advanceTimersByTimeAsync(24_000);
@@ -1711,7 +1714,7 @@ describe("live score overlay (/api/live)", () => {
       const root = await mountApp();
       await vi.advanceTimersByTimeAsync(50);
       click(liveArc(root));
-      await vi.waitFor(() => { if (ptsText(root)[0] !== "30") throw new Error("points not applied"); });
+      await waitFor(() => { if (ptsText(root)[0] !== "30") throw new Error("points not applied"); });
       ok = false;
       await vi.advanceTimersByTimeAsync(9_000);
       expect(ptsText(root)).toEqual(["30", "15"]);
@@ -1735,11 +1738,11 @@ describe("live score overlay (/api/live)", () => {
       const root = await mountApp();
       await vi.advanceTimersByTimeAsync(50);
       click(liveArc(root));                                     // request #1 (immediate kick) — left hanging
-      await vi.waitFor(() => { if (pending.length === 0) throw new Error("no immediate pbp kick"); });
+      await waitFor(() => { if (pending.length === 0) throw new Error("no immediate pbp kick"); });
       await vi.advanceTimersByTimeAsync(8_000);                 // request #2 (8s tick) — also hanging
-      await vi.waitFor(() => { if (pending.length < 2) throw new Error("no second pbp request"); });
+      await waitFor(() => { if (pending.length < 2) throw new Error("no second pbp request"); });
       pending[1]({ home: "40", away: "0" });                    // newer response lands first
-      await vi.waitFor(() => { if (ptsText(root)[0] !== "40") throw new Error("newer points not applied"); });
+      await waitFor(() => { if (ptsText(root)[0] !== "40") throw new Error("newer points not applied"); });
       pending[0]({ home: "30", away: "15" });                   // then the stale one straggles in
       await vi.advanceTimersByTimeAsync(50);
       expect(ptsText(root)).toEqual(["40", "0"]);               // the stale response must not regress the display
@@ -1753,14 +1756,14 @@ describe("live score overlay (/api/live)", () => {
       const root = await mountApp();
       await vi.advanceTimersByTimeAsync(50);
       click(liveArc(root));
-      await vi.waitFor(() => { if (ptsText(root)[0] !== "30") throw new Error("points not applied"); });
+      await waitFor(() => { if (ptsText(root)[0] !== "30") throw new Error("points not applied"); });
       const before = pbpCalls();
       ok = false;                                               // upstream pbp dies for good
       await vi.advanceTimersByTimeAsync(32_000);                // ticks keep failing → lastPbp ages past 30s
       expect(pbpCalls()).toBeGreaterThan(before);
-      served = { ...JOIN_RECORD, setsWon: [0, 0], sets: [[5, 5]], srv: 1 }; // overlay change → next 30s live tick redraws
+      served = { ...JOIN_RECORD, setsWon: [0, 0], sets: [[5, 5]], srv: 1 }; // overlay change → the next live tick redraws
       await vi.advanceTimersByTimeAsync(30_000);
-      await vi.waitFor(() => { if (ptsText(root)[0] !== "–") throw new Error("stale points still shown"); });
+      await waitFor(() => { if (ptsText(root)[0] !== "–") throw new Error("stale points still shown"); });
       expect(ptsText(root)).toEqual(["–", "–"]);                // placeholders are more honest than minutes-old points
     });
   });
@@ -1772,11 +1775,11 @@ describe("freshness chip", () => {
     const root = await mountApp();
     const before = snapCalls();
     click(root.querySelector('[data-action="refresh"]')!);
-    await vi.waitFor(() => {
+    await waitFor(() => {
       if (snapCalls() <= before) throw new Error("no refetch yet");
-    }, { timeout: 2000 });
-    await vi.waitFor(() => {
+    });
+    await waitFor(() => {
       if (!root.querySelector('[data-action="refresh"]')) throw new Error("chip missing after redraw");
-    }, { timeout: 2000 });
+    });
   });
 });

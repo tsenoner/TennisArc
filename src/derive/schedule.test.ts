@@ -1,12 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { formatScheduled, msToNextSchedChange, msToNextSchedFlip, msToVenueMidnight, scheduledInfo } from "./schedule";
+import { match } from "../fixtures/entities";
 import type { Match, Snapshot } from "../model";
 
-const schedMatch = (o: Partial<Match> = {}): Match => ({
-  id: "1-0", roundIndex: 1, slot: 0, nextMatchId: null, p1: "a", p2: "b",
-  status: "scheduled", winner: null, score: null, live: null,
-  durationSec: null, durationProvisional: false, sofaEventId: 1, sofaCustomId: null, stats: null, ...o,
-});
+const schedMatch = (o: Partial<Match> = {}): Match => match({ id: "1-0", roundIndex: 1, sofaEventId: 1, ...o });
 
 describe("msToNextSchedFlip", () => {
   const NOW_MS = 1_800_000_000_000;

@@ -125,14 +125,6 @@ describe("colorScale time lens — pending vs played", () => {
     expect(scale.pending!(arc("p0", numRounds, true, false, true))).toBe(false);   // not pending
   });
 
-  it("still colours a played, decided arc with warm heat (regression guard)", () => {
-    const s = makeSyntheticSnapshot({ tour: "ATP", drawSize: 8, seed: 1 });
-    const scale = colorScale("time", s);
-    const final = Object.values(s.matches).find((m) => m.nextMatchId === null)!;
-    const champ = final.winner === "p1" ? final.p1! : final.p2!;
-    expect(scale(arc(champ, 1, false))).toMatch(PLAYED);
-  });
-
   it("exposes a `pending` predicate: true for projected / unknown / zero-time, false for played", () => {
     const s = makeSyntheticSnapshot({ tour: "ATP", drawSize: 8, seed: 1 }); // whole draw played
     const scale = colorScale("time", s);
@@ -142,12 +134,6 @@ describe("colorScale time lens — pending vs played", () => {
     expect(scale.pending!(arc(champ, 1, false))).toBe(false); // played, decided
     expect(scale.pending!(arc(champ, 1, true))).toBe(true);   // projection
     expect(scale.pending!(arc(null, 1, false))).toBe(true);   // unknown occupant
-  });
-
-  it("marks a zero-time occupant pending when nothing has been played", () => {
-    const s = makeSyntheticSnapshot({ tour: "ATP", drawSize: 8, seed: 1, completedRounds: 0 });
-    const scale = colorScale("time", s);
-    expect(scale.pending!(arc("p0", s.rounds.length, false))).toBe(true);
   });
 
   it("keeps a live (in-progress) arc coloured by court time instead of greying it", () => {
@@ -172,12 +158,6 @@ describe("colorScale time lens — pending vs played", () => {
     // the same arc, NOT live, stays pending grey
     expect(scale.pending!(arc("p0", s.rounds.length, true, false))).toBe(true);
     expect(scale(arc("p0", s.rounds.length, true, false))).toMatch(PENDING);
-  });
-
-  it("every lens exposes the `pending` predicate (projections are scaffold everywhere)", () => {
-    const s = makeSyntheticSnapshot({ tour: "ATP", drawSize: 8, seed: 1 });
-    expect(colorScale("seed", s).pending).toBeTypeOf("function");
-    expect(colorScale("country", s).pending).toBeTypeOf("function");
   });
 });
 

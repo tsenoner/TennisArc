@@ -1,25 +1,18 @@
 import { describe, it, expect } from "vitest";
 import { slugify, sofascoreMatchUrl } from "./deeplink";
-import type { Match, Player } from "./model";
+import { match, player } from "./fixtures/entities";
 
-const player = (id: string, name: string): Player => ({
-  id, name, country: "ITA", seed: 1, entry: null, ranking: 1, sofaSlug: id, elo: null, birthdate: null,
-});
-const baseMatch = (over: Partial<Match> = {}): Match => ({
-  id: "1-0", roundIndex: 1, slot: 0, nextMatchId: null, p1: "a", p2: "b",
-  status: "finished", winner: "p1", score: null, live: null,
-  durationSec: 6000, durationProvisional: false, sofaEventId: 5, sofaCustomId: "HXfsvGHb",
-  stats: null, ...over,
-});
+const decided = match({ status: "finished", winner: "p1", sofaCustomId: "HXfsvGHb" });
+const sinner = player("a", { name: "Jannik Sinner" }), alcaraz = player("b", { name: "Carlos Alcaraz" });
 
 describe("deeplink", () => {
   it("builds a sofascore URL ending in the customId, with a player-name slug", () => {
-    const url = sofascoreMatchUrl(baseMatch(), player("a", "Jannik Sinner"), player("b", "Carlos Alcaraz"));
+    const url = sofascoreMatchUrl(decided, sinner, alcaraz);
     expect(url).toBe("https://www.sofascore.com/tennis/match/jannik-sinner-carlos-alcaraz/HXfsvGHb");
   });
 
   it("returns null when there is no customId (cannot deep-link)", () => {
-    expect(sofascoreMatchUrl(baseMatch({ sofaCustomId: null }), null, null)).toBeNull();
+    expect(sofascoreMatchUrl({ ...decided, sofaCustomId: null }, null, null)).toBeNull();
   });
 
   it("slugify strips accents, spaces and punctuation", () => {
@@ -28,7 +21,7 @@ describe("deeplink", () => {
   });
 
   it("uses the 'match' slug when a player is missing but a customId exists", () => {
-    const url = sofascoreMatchUrl(baseMatch(), player("a", "Jannik Sinner"), null);
+    const url = sofascoreMatchUrl(decided, sinner, null);
     expect(url).toBe("https://www.sofascore.com/tennis/match/match/HXfsvGHb");
   });
 });

@@ -1,0 +1,942 @@
+// @vitest-environment jsdom
+// Whole-app journeys through createApp(): switching draws, history, refresh, races and timers. Every
+// draw is a distinct, named snapshot and all time is fake. Pinning, zoom and layout are in app.test.ts.
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import { makeSyntheticSnapshot } from "./fixtures/synthetic";
+import type { AvailableSlam, SlamIndex, Snapshot, Tour } from "./model";
+import { createApp } from "./app";
+
+const NOW = new Date("2026-06-15T12:00:00.000Z");
+const nowSec = NOW.getTime() / 1000;
+type Status = AvailableSlam["status"];
+const entry = (tour: Tour, year: number, slam: string, status: Status = "complete"): AvailableSlam =>
+  ({
+    tour,
+    year,
+    slam,
+    name: `${tour} ${slam} ${year}`,
+    surface: "Clay",
+    status,
+    generatedAt: "2026-06-07T00:00:00.000Z",
+    drawSize: 8,
+  }) as AvailableSlam;
+const indexOf = (slams: AvailableSlam[]): SlamIndex => ({
+  schemaVersion: 1,
+  generatedAt: "2026-06-07T00:00:00.000Z",
+  slams,
+});
+const FULL = () =>
+  indexOf([
+    entry("ATP", 2026, "roland-garros"),
+    entry("ATP", 2026, "wimbledon", "upcoming"),
+    entry("ATP", 2025, "australian-open"),
+    entry("ATP", 2025, "roland-garros"),
+    entry("WTA", 2026, "wimbledon", "upcoming"),
+    entry("WTA", 2026, "australian-open"),
+  ]);
+/** One DISTINCT draw per key — the title names it, so a view can never be mistaken for another. */
+const snapFor = (tour: Tour, year: number, slam: string, completedRounds?: number): Snapshot => {
+  const s = makeSyntheticSnapshot({ tour, drawSize: 8, seed: 3, completedRounds });
+  s.tournament = {
+    ...s.tournament,
+    name: `${tour} ${slam} ${year}`,
+    slam: slam as Snapshot["tournament"]["slam"],
+    year,
+  };
+  return s;
+};
+const clone = <T>(x: T): T => structuredClone(x);
+
+interface Net {
+  index: () => unknown;
+  snap: (tour: Tour, year: number, slam: string) => unknown | Promise<unknown>;
+  live: (tour: string, slam: string) => unknown | Promise<unknown>;
+  pbp: () => unknown;
+}
+let calls: string[] = [];
+const hits = (re: RegExp) => calls.filter((u) => re.test(u)).length;
+function net(o: Partial<Net> = {}): void {
+  const n: Net = { index: FULL, snap: snapFor, live: () => ({ matches: [] }), pbp: () => null, ...o };
+  globalThis.fetch = (async (u: unknown) => {
+    const url = String(u);
+    calls.push(url);
+    let body: unknown;
+    const m = /slams\/(\d+)\/(atp|wta)-([a-z-]+)\.json/.exec(url);
+    if (url.includes("/api/pbp")) body = await n.pbp();
+    else if (url.includes("/api/live")) {
+      const q = new URL(url, "http://x").searchParams;
+      body = await n.live(q.get("tour")!, q.get("slam")!);
+    } else if (url.includes("index.json")) body = await n.index();
+    else if (m) body = await n.snap(m[2].toUpperCase() as Tour, Number(m[1]), m[3]);
+    return { ok: body != null, status: body != null ? 200 : 500, json: async () => clone(body) };
+  }) as unknown as typeof fetch;
+}
+const deferred = <T>() => {
+  let resolve!: (v: T) => void;
+  const promise = new Promise<T>((r) => {
+    resolve = r;
+  });
+  return { promise, resolve };
+};
+
+let store: Map<string, string>;
+let disposers: Array<() => void> = [];
+let root: HTMLElement;
+beforeEach(() => {
+  vi.useFakeTimers({ now: NOW });
+  store = new Map();
+  calls = [];
+  const ls = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v) };
+  for (const t of [globalThis, window]) Object.defineProperty(t, "localStorage", { value: ls, configurable: true });
+  // jsdom has neither of these
+  globalThis.CSS ??= {} as typeof CSS;
+  CSS.escape ??= (s) => s.replace(/[^a-zA-Z0-9_-]/g, (c) => `\\${c}`);
+  document.elementFromPoint ??= () => null;
+  net();
+});
+afterEach(() => {
+  disposers.forEach((d) => d());
+  disposers = [];
+  Object.defineProperty(document, "hidden", { value: false, configurable: true });
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+  document.body.innerHTML = "";
+  history.replaceState(null, "", "/");
+});
+const tick = (ms = 0) => vi.advanceTimersByTimeAsync(ms);
+async function mount(path = "/atp/2026/roland-garros", settle = 20): Promise<() => void> {
+  history.replaceState(null, "", path);
+  document.body.innerHTML = `<div id="app"></div>`;
+  root = document.getElementById("app")!;
+  const d = createApp(root);
+  disposers.push(d);
+  await tick(settle);
+  return d;
+}
+const $ = <T extends HTMLElement = HTMLElement>(s: string) => root.querySelector<T>(s);
+const click = (s: string | Element) => {
+  const el = typeof s === "string" ? $(s) : s;
+  if (!el) throw new Error(`no ${s}`);
+  el.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+};
+const lens = (d: string) => click(`[data-action="colordim"][data-dim="${d}"]`);
+const key = (k: string) => window.dispatchEvent(new KeyboardEvent("keydown", { key: k, cancelable: true }));
+const pop = (url: string, state: unknown = null) => {
+  history.replaceState(state, "", url);
+  window.dispatchEvent(new PopStateEvent("popstate", { state }));
+};
+const title = () => document.title;
+const url = () => location.pathname + location.search + location.hash;
+const noBack = () => vi.spyOn(history, "back").mockImplementation(() => {});
+const hide = (h: boolean) => {
+  Object.defineProperty(document, "hidden", { value: h, configurable: true });
+  document.dispatchEvent(new Event("visibilitychange"));
+};
+const rowOf = (notId: string) =>
+  [...root.querySelectorAll<HTMLElement>(".lb-row")].find((r) => r.dataset.occupant !== notId)!;
+const champ = () => $('path.arc[data-id="r"]')!.dataset.occupant!;
+
+describe("switching draws", () => {
+  it("ATP -> WTA keeps the slam when that tour has it, and loads and names the other draw", async () => {
+    await mount("/atp/2026/wimbledon");
+    click('[data-tour="WTA"]');
+    expect(url()).toBe("/wta/2026/wimbledon");
+    await tick(20);
+    expect(title()).toContain("WTA wimbledon 2026");
+  });
+  it("ATP -> WTA falls back to the tour's default slam when the current one is absent", async () => {
+    await mount();
+    click('[data-tour="WTA"]');
+    await tick(20);
+    expect(url()).toBe("/wta/2026/australian-open");
+    expect(title()).toContain("WTA australian-open 2026");
+  });
+  it("loads an uncached WTA draw on switch", async () => {
+    let on = false;
+    net({ snap: (t, y, s) => (t === "WTA" && !on ? null : snapFor(t, y, s)) }); // the warm-up fails
+    await mount("/atp/2026/wimbledon");
+    on = true;
+    click('[data-tour="WTA"]');
+    expect($(".loading")!.textContent).toContain("WTA");
+    expect(title()).toBe("TennisArc");
+    await tick(20);
+    expect(title()).toContain("WTA wimbledon 2026");
+  });
+  it("warms the other tour in the background; its failure never touches the current view", async () => {
+    const wta = deferred<unknown>();
+    net({ snap: (t, y, s) => (t === "WTA" ? wta.promise : snapFor(t, y, s)) });
+    await mount();
+    expect(hits(/wta-australian-open/)).toBe(1);
+    const chart = $(".chart");
+    wta.resolve(null);
+    await tick(5);
+    expect($(".chart")).toBe(chart);
+  });
+  it("a background success for another view never repaints or re-stamps the current one", async () => {
+    const wta = deferred<unknown>();
+    net({ snap: (t, y, s) => (t === "WTA" ? wta.promise : snapFor(t, y, s)) });
+    await mount();
+    const chart = $(".chart");
+    wta.resolve(snapFor("WTA", 2026, "australian-open"));
+    await tick(5);
+    expect($(".chart")).toBe(chart);
+  });
+  it("the year stepper keeps the slam, closes the menu and loads the draw", async () => {
+    await mount();
+    click('[data-menu="slam"]');
+    click('.dd-pop [data-action="year"][data-year="2025"]');
+    expect(url()).toBe("/atp/2025/roland-garros");
+    expect($(".dd-pop")).toBeNull();
+    await tick(20);
+    expect(title()).toContain("ATP roland-garros 2025");
+  });
+  it("the year stepper falls back to the first slam that year has", async () => {
+    await mount("/atp/2026/wimbledon");
+    click('[data-year="2025"]');
+    expect(url()).toBe("/atp/2025/australian-open");
+  });
+  it("a slam click loads the uncached draw, closes the menu and clears pin, nation and match", async () => {
+    await mount();
+    lens("country");
+    click(".ct-row");
+    expect($(".ct-row.on")).not.toBeNull();
+    click('[data-menu="slam"]');
+    click('.dd-pop [data-slam="wimbledon"]');
+    expect($(".dd-pop")).toBeNull();
+    await tick(20);
+    expect(title()).toContain("ATP wimbledon 2026");
+    expect($(".ct-row.on")).toBeNull();
+  });
+  it("switching away from a failed view starts from the spinner, not the Retry state", async () => {
+    net({ snap: (t, y, s) => (s === "roland-garros" ? null : snapFor(t, y, s)) });
+    await mount();
+    expect($(".load-error")).not.toBeNull();
+    click('[data-slam="wimbledon"]');
+    expect($(".load-error")).toBeNull();
+    expect($(".loading")).not.toBeNull();
+  });
+  it("a disabled slam button does nothing", async () => {
+    await mount();
+    click('[data-slam="us-open"]');
+    expect(url()).toBe("/atp/2026/roland-garros");
+  });
+  it("a slam switch while zoomed: the next zoom pushes its own entry", async () => {
+    await mount();
+    const push = vi.spyOn(history, "pushState");
+    click(".q-owner-btn");
+    click('[data-slam="wimbledon"]');
+    await tick(20);
+    push.mockClear();
+    click(".q-owner-btn");
+    expect(push).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("lens and sort", () => {
+  it("the seed/ELO toggle reorders, writes the URL, and Back restores it", async () => {
+    await mount();
+    lens("seed");
+    click('[data-sort="elo"]');
+    expect(url()).toBe("/atp/2026/roland-garros?view=seed&sub=elo");
+    expect($('[data-sort="elo"]')!.getAttribute("aria-pressed")).toBe("true");
+    pop("/atp/2026/roland-garros?view=seed");
+    expect($('[data-sort="elo"]')!.getAttribute("aria-pressed")).toBe("false");
+  });
+  it("leaving the country lens drops the nation", async () => {
+    await mount();
+    lens("country");
+    click(".ct-row");
+    lens("time");
+    lens("country");
+    expect($(".ct-row.on")).toBeNull();
+  });
+  it("a lens change while zoomed replaces, never pushes", async () => {
+    await mount();
+    click(".q-owner-btn");
+    const push = vi.spyOn(history, "pushState");
+    lens("seed");
+    expect(push).not.toHaveBeenCalled();
+    expect(url()).toMatch(/view=seed#r\.0\.0$/);
+  });
+  it("blank-country players toggle the — nation from an arc", async () => {
+    net({
+      snap: (t, y, s) => {
+        const x = snapFor(t, y, s);
+        for (const p of Object.values(x.players)) p.country = "";
+        return x;
+      },
+    });
+    await mount();
+    lens("country");
+    click('path.arc[data-id="r.0"]');
+    expect($(".ct-row.on")).not.toBeNull();
+  });
+});
+
+describe("dropdown keyboard and focus", () => {
+  const items = () => [...root.querySelectorAll<HTMLElement>('.dd-pop [role^="menuitem"]:not([disabled])')];
+  it("opens onto the first item, roves with arrows/Home/End, wraps", async () => {
+    await mount();
+    click('[data-menu="lens"]');
+    const it = items();
+    expect(document.activeElement).toBe(it[0]);
+    key("ArrowDown");
+    expect(document.activeElement).toBe(it[1]);
+    key("End");
+    expect(document.activeElement).toBe(it[it.length - 1]);
+    key("ArrowDown");
+    expect(document.activeElement).toBe(it[0]);
+    key("ArrowUp");
+    expect(document.activeElement).toBe(it[it.length - 1]);
+    key("Home");
+    expect(document.activeElement).toBe(it[0]);
+  });
+  it.each(["Tab", "Escape"])("%s closes it and returns focus to the trigger", async (k) => {
+    await mount();
+    click('[data-menu="lens"]');
+    key(k);
+    expect($(".dd-pop")).toBeNull();
+    expect(document.activeElement).toBe($('[data-menu="lens"]'));
+  });
+  it("choosing an item closes it and returns focus to the trigger", async () => {
+    await mount();
+    click('[data-menu="lens"]');
+    click('.dd-pop [data-dim="seed"]');
+    expect($(".dd-pop")).toBeNull();
+    expect(document.activeElement).toBe($('[data-menu="lens"]'));
+  });
+  it("an outside tap closes it, an inside one does not; Back closes it too", async () => {
+    await mount();
+    click('[data-menu="lens"]');
+    $(".dd-pop")!.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+    expect($(".dd-pop")).not.toBeNull();
+    $(".chart")!.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+    expect($(".dd-pop")).toBeNull();
+    click('[data-menu="lens"]');
+    pop("/atp/2026/roland-garros?view=seed");
+    expect($(".dd-pop")).toBeNull();
+  });
+});
+
+describe("theme, help, dispose", () => {
+  it("the theme toggle repaints and persists", async () => {
+    await mount();
+    const g = $(".ctrl.theme")!.textContent;
+    click('[data-action="theme"]');
+    expect($(".ctrl.theme")!.textContent).not.toBe(g);
+    expect(store.get("tennisarc-theme")).toBe("light");
+    expect(document.documentElement.dataset.theme).toBe("light");
+  });
+  it("dispose removes the help host, inert and every timer", async () => {
+    net({ index: () => indexOf([entry("ATP", 2026, "roland-garros", "live")]) });
+    const d = await mount();
+    const kids = document.body.children.length;
+    click('[data-action="toggle-help"]');
+    expect(root.hasAttribute("inert")).toBe(true);
+    d();
+    expect(root.hasAttribute("inert")).toBe(false);
+    expect(document.body.children.length).toBe(kids - 1);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+  it("a redraw with Help open keeps aria-expanded honest", async () => {
+    await mount();
+    click('[data-action="toggle-help"]');
+    pop("/atp/2026/roland-garros?view=seed");
+    expect($(".ctrl.help")!.getAttribute("aria-expanded")).toBe("true");
+  });
+  it("closing Help before its chunk arrives renders nothing", async () => {
+    await mount();
+    click('[data-action="toggle-help"]');
+    click('[data-action="toggle-help"]');
+    vi.useRealTimers();
+    await new Promise((r) => setTimeout(r, 60));
+    expect(document.querySelector(".help-sheet")).toBeNull();
+  });
+});
+
+describe("pin, readout, nation", () => {
+  it("the readout names the PINNED player, not the champion", async () => {
+    await mount();
+    const row = rowOf(champ());
+    const name = row.querySelector(".lb-who")!.textContent;
+    click(row);
+    expect($(".ro-name")!.textContent).toBe(name);
+  });
+  it("a pin outranks the selected nation on the readout; pinning drops the sheet to peek", async () => {
+    await mount();
+    lens("country");
+    click(".ct-row");
+    expect($(".ro-nation")).not.toBeNull();
+    click('[data-action="panel"]');
+    click('[data-action="panel-expand"]');
+    expect($(".expanded")).not.toBeNull();
+    click("[data-hl-path]");
+    expect($(".ro-nation")).toBeNull();
+    expect($(".expanded")).toBeNull();
+  });
+  it("hovering previews a player over the nation card; leaving restores the card", async () => {
+    await mount();
+    lens("country");
+    click(".ct-row");
+    $('path.arc[data-id="r.0"]')!.dispatchEvent(
+      new PointerEvent("pointermove", { bubbles: true, pointerType: "mouse" }),
+    );
+    expect($(".ro-nation")).toBeNull();
+    root.dispatchEvent(new Event("pointerleave"));
+    expect($(".ro-nation")).not.toBeNull();
+  });
+  it("repeated moves over one arc never rebuild the readout or re-query the arcs", async () => {
+    await mount();
+    const a = $('path.arc[data-id="r.0"]')!;
+    const mv = () => a.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, pointerType: "mouse" }));
+    mv();
+    const ro = $(".readout");
+    const q = vi.spyOn(root, "querySelectorAll");
+    mv();
+    mv();
+    expect($(".readout")).toBe(ro);
+    expect(q).not.toHaveBeenCalled();
+  });
+  it("a pointerleave on an ARC (it does not bubble) already clears the preview", async () => {
+    await mount();
+    const arc = $('path.arc[data-id="r.0"]')!;
+    arc.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, pointerType: "mouse" }));
+    expect(root.querySelectorAll(".arc-hl").length).toBeGreaterThan(0);
+    arc.dispatchEvent(new PointerEvent("pointerleave", { bubbles: false }));
+    expect(root.querySelectorAll(".arc-hl").length).toBe(0);
+  });
+  it("a mouse move never hit-tests by coordinates", async () => {
+    await mount();
+    const p = vi.spyOn(document, "elementFromPoint");
+    $('path.arc[data-id="r.0"]')!.dispatchEvent(
+      new PointerEvent("pointermove", { bubbles: true, pointerType: "mouse" }),
+    );
+    expect(p).not.toHaveBeenCalled();
+  });
+  it("selecting a different match with the detail open starts it collapsed", async () => {
+    await mount();
+    click('path.arc[data-id="r.0.0"]');
+    click('.match-strip [data-action="detail-expand"]');
+    click('path.arc[data-id="r.1.0"]');
+    expect($(".mi-detail")).toBeNull();
+  });
+});
+
+describe("popstate", () => {
+  it("to an uncached draw loads it, clearing pin, match and a stale failure", async () => {
+    await mount();
+    click(rowOf(champ()));
+    click('path.arc[data-id="r.0.0"]');
+    pop("/atp/2025/roland-garros");
+    await tick(20);
+    expect(title()).toContain("ATP roland-garros 2025");
+    expect($(".match-strip")).toBeNull();
+    expect($(".row-pinned")).toBeNull();
+  });
+  it("enters focus from a bare hash, owns that entry, and scrubs a hash that resolves to nothing", async () => {
+    await mount();
+    pop("/atp/2026/roland-garros#r.0.0");
+    expect($(".crumbs")).not.toBeNull();
+    const push = vi.spyOn(history, "pushState");
+    click('.crumb[data-id="r.0"]');
+    expect(push).not.toHaveBeenCalled();
+    pop("/atp/2026/roland-garros#r.9.9");
+    expect($(".crumbs")).toBeNull();
+    expect(location.hash).toBe("");
+  });
+  it("leaving the zoom scrubs the hash at once and keeps a lens chosen while zoomed", async () => {
+    await mount();
+    const back = noBack();
+    click(".q-owner-btn");
+    lens("seed");
+    click('.crumb[data-id=""]');
+    expect(back).toHaveBeenCalledTimes(1);
+    expect(location.hash).toBe("");
+    pop("/atp/2026/roland-garros");
+    expect(url()).toBe("/atp/2026/roland-garros?view=seed");
+    pop("/atp/2026/roland-garros");
+    expect(url()).toBe("/atp/2026/roland-garros");
+    expect($('[data-dim="time"]')!.getAttribute("aria-pressed")).toBe("true");
+  });
+  it("before the manifest arrives is ignored", async () => {
+    const ix = deferred<unknown>();
+    net({ index: () => ix.promise });
+    const err = vi.fn();
+    window.addEventListener("error", err);
+    await mount();
+    pop("/atp/2025/roland-garros");
+    window.removeEventListener("error", err);
+    expect(err).not.toHaveBeenCalled();
+  });
+});
+
+describe("retry and refresh", () => {
+  it("Retry after a switch reloads the view on screen, not the one the page was opened with", async () => {
+    let ok = false;
+    net({ snap: (t, y, sl) => (sl === "wimbledon" && !ok ? null : snapFor(t, y, sl)) });
+    await mount();
+    click('[data-slam="wimbledon"]');
+    await tick(20);
+    expect($(".load-error")).not.toBeNull();
+    ok = true;
+    click(".retry");
+    await tick(20);
+    expect(url()).toBe("/atp/2026/wimbledon");
+    expect(title()).toContain("ATP wimbledon 2026");
+  });
+  it("an older view's refresh finishing does not end the current view's 'updating…'", async () => {
+    const gates: Record<string, Promise<unknown>> = {};
+    net({
+      snap: async (t, y, sl) => {
+        if (t === "ATP") await gates[sl];
+        return snapFor(t, y, sl);
+      },
+    });
+    await mount();
+    click('[data-slam="wimbledon"]');
+    await tick(20);
+    click('[data-slam="roland-garros"]');
+    await tick(20);
+    const rg = deferred<unknown>(),
+      w = deferred<unknown>();
+    gates["roland-garros"] = rg.promise;
+    gates.wimbledon = w.promise;
+    click(".status-refresh");
+    click('[data-slam="wimbledon"]');
+    click(".status-refresh");
+    await tick(5);
+    rg.resolve(0);
+    await tick(5);
+    lens("seed");
+    expect($(".status-label")!.textContent).toBe("updating…");
+    w.resolve(0);
+    await tick(5);
+    expect($(".status-label")!.textContent).toMatch(/^updated/);
+  });
+  it("Retry shows the spinner, re-reads the manifest and refocuses itself on a second failure", async () => {
+    net({ snap: () => null });
+    await mount();
+    const n = hits(/index\.json/);
+    const b = $(".retry")!;
+    b.focus();
+    click(b);
+    expect($(".load-error")).toBeNull();
+    await tick(20);
+    expect(hits(/index\.json/)).toBeGreaterThan(n);
+    expect(document.activeElement).toBe($(".retry"));
+  });
+  it("the chip says updating…, ignores a second press, keeps focus and restores the label", async () => {
+    let gate: Promise<unknown> | null = null;
+    net({
+      snap: async (t, y, s) => {
+        if (gate) await gate;
+        return snapFor(t, y, s);
+      },
+    });
+    await mount();
+    const d = deferred<unknown>();
+    gate = d.promise;
+    const n = hits(/atp-roland/);
+    const ix = hits(/index\.json/);
+    $(".status-refresh")!.focus();
+    click(".status-refresh");
+    click(".status-refresh");
+    expect($(".status-label")!.textContent).toBe("updating…");
+    expect(document.activeElement).toBe($(".status-refresh"));
+    const chart = $(".chart");
+    click(".status-refresh");
+    expect($(".chart")).toBe(chart);
+    d.resolve(0);
+    await tick(20);
+    expect(hits(/atp-roland/)).toBe(n + 1);
+    expect(hits(/index\.json/)).toBe(ix + 1);
+    expect($(".status-label")!.textContent).toMatch(/^updated/);
+    expect(document.activeElement).toBe($(".status-refresh"));
+  });
+  it("a failed refresh keeps the bracket and says so until data arrives", async () => {
+    let ok = true;
+    net({ snap: (t, y, s) => (ok ? snapFor(t, y, s) : null) });
+    await mount();
+    ok = false;
+    click(".status-refresh");
+    await tick(20);
+    expect($(".status-label")!.textContent).toBe("update failed");
+    expect($("path.arc")).not.toBeNull();
+    ok = true;
+    click(".status-refresh");
+    await tick(20);
+    expect($(".status-label")!.textContent).toMatch(/^updated/);
+  });
+  it("a refresh that lands after a view switch never repaints the new view", async () => {
+    let gate: Promise<unknown> | null = null;
+    net({
+      snap: async (t, y, s) => {
+        if (gate && s === "roland-garros" && y === 2026) await gate;
+        return snapFor(t, y, s);
+      },
+    });
+    await mount();
+    const d = deferred<unknown>();
+    gate = d.promise;
+    click(".status-refresh");
+    click('[data-slam="wimbledon"]');
+    await tick(20);
+    const chart = $(".chart");
+    d.resolve(0);
+    await tick(20);
+    expect($(".chart")).toBe(chart);
+  });
+  it("an older payload never replaces newer data", async () => {
+    let gen = "2026-06-10T00:00:00.000Z";
+    let nm = "NEW";
+    net({
+      snap: (t, y, s) => {
+        const x = snapFor(t, y, s);
+        x.generatedAt = gen;
+        x.tournament.name = nm;
+        return x;
+      },
+    });
+    await mount();
+    gen = "2026-06-09T00:00:00.000Z";
+    nm = "OLD";
+    click(".status-refresh");
+    await tick(20);
+    expect(title()).toContain("NEW");
+    lens("seed");
+    expect(title()).toContain("NEW");
+  });
+  it.each([
+    ["an older payload", "old"],
+    ["a failure", "fail"],
+  ])("a background poll that returns %s leaves the DOM untouched", async (_n, how) => {
+    let mode = "";
+    const idx = () => indexOf([entry("ATP", 2026, "roland-garros", "live")]);
+    net({
+      index: idx,
+      snap: (t, y, sl) => {
+        if (mode === "fail") return null;
+        const x = snapFor(t, y, sl);
+        if (mode === "old") x.generatedAt = "2020-01-01T00:00:00.000Z";
+        return x;
+      },
+    });
+    await mount();
+    const chart = $(".chart");
+    mode = how;
+    await tick(90_020);
+    expect($(".chart")).toBe(chart);
+  });
+  it("an error already on screen is not rebuilt by each failed poll", async () => {
+    net({ index: () => indexOf([entry("ATP", 2026, "roland-garros", "live")]), snap: () => null });
+    await mount(undefined, 1300);
+    const e = $(".load-error");
+    expect(e).not.toBeNull();
+    await tick(90_020);
+    expect($(".load-error")).toBe(e);
+  });
+});
+
+const LIVE = () => indexOf([entry("ATP", 2026, "roland-garros", "live"), entry("ATP", 2026, "wimbledon", "live")]);
+const NAMES = ["Novak Djokovic", "Rafael Nadal"];
+const short = (n: string) => `${n.split(" ")[1]} ${n[0]}.`;
+/** Match 0-0 is the joinable one: undecided in the snapshot, live in the overlay. */
+const liveSnap = (t: Tour, y: number, s: string): Snapshot => {
+  const x = snapFor(t, y, s, 0);
+  const m = x.matches["0-0"];
+  x.players[m.p1!].name = NAMES[0];
+  x.players[m.p2!].name = NAMES[1];
+  return x;
+};
+const rec = (o: object = {}) => ({
+  id: "fs1",
+  stage: 2,
+  home: short(NAMES[0]),
+  away: short(NAMES[1]),
+  setsWon: [0, 0],
+  sets: [[3, 2]],
+  srv: 1,
+  ...o,
+});
+const liveArcs = () => root.querySelectorAll("path.arc.live").length;
+
+describe("live overlay gating and races", () => {
+  it("records that land after a view switch are dropped", async () => {
+    let gate: Promise<unknown> | null = null;
+    net({
+      index: LIVE,
+      snap: liveSnap,
+      live: async (_t, s) => {
+        if (s === "roland-garros") {
+          if (gate) await gate;
+          return { matches: [rec()] };
+        }
+        return { matches: [] };
+      },
+    });
+    await mount();
+    expect(liveArcs()).toBeGreaterThan(0);
+    const d = deferred<unknown>();
+    gate = d.promise;
+    await tick(15_000);
+    click('[data-slam="wimbledon"]');
+    await tick(20);
+    d.resolve(0);
+    await tick(20);
+    expect(liveArcs()).toBe(0);
+  });
+  it("a finished slam stops applying its last live patch", async () => {
+    let live = true;
+    net({
+      index: () => indexOf([entry("ATP", 2026, "roland-garros", live ? "live" : "complete")]),
+      snap: liveSnap,
+      live: () => ({ matches: [rec()] }),
+    });
+    await mount();
+    expect(liveArcs()).toBeGreaterThan(0);
+    live = false;
+    click(".status-refresh");
+    await tick(20);
+    expect(liveArcs()).toBe(0);
+  });
+  it("a hung /api/live delays the first paint by at most 1.2s, and its late answer still joins", async () => {
+    const d = deferred<unknown>();
+    net({ index: LIVE, snap: liveSnap, live: () => d.promise });
+    await mount(undefined, 1100);
+    expect($("path.arc")).toBeNull();
+    await tick(200);
+    expect($("path.arc")).not.toBeNull();
+    expect(liveArcs()).toBe(0);
+    d.resolve({ matches: [rec()] });
+    await tick(10);
+    expect(liveArcs()).toBeGreaterThan(0);
+  });
+  it("that late answer is dropped after a view switch", async () => {
+    const d = deferred<unknown>();
+    net({ index: LIVE, snap: liveSnap, live: (_t, s) => (s === "roland-garros" ? d.promise : { matches: [] }) });
+    await mount(undefined, 1300);
+    click('[data-slam="wimbledon"]');
+    await tick(20);
+    d.resolve({ matches: [rec()] });
+    await tick(10);
+    expect(liveArcs()).toBe(0);
+  });
+  it("single flight: a poll tick during a pending refresh adds no request", async () => {
+    let gate: Promise<unknown> | null = null;
+    net({
+      index: LIVE,
+      snap: async (t, y, s) => {
+        if (gate) await gate;
+        return liveSnap(t, y, s);
+      },
+    });
+    await mount();
+    const d = deferred<unknown>();
+    gate = d.promise;
+    const n = hits(/atp-roland/);
+    click(".status-refresh");
+    await tick(90_000);
+    expect(hits(/atp-roland/)).toBe(n + 1);
+    d.resolve(0);
+    await tick(5);
+  });
+});
+
+describe("polling and wall-clock timers", () => {
+  it("an upcoming view re-reads only the manifest; an archival one nothing", async () => {
+    await mount("/atp/2026/wimbledon");
+    let ix = hits(/index\.json/),
+      sn = hits(/slams\//);
+    await tick(90_000);
+    expect(hits(/index\.json/)).toBe(ix + 1);
+    expect(hits(/slams\//)).toBe(sn);
+    click('[data-slam="roland-garros"]');
+    await tick(20);
+    ix = hits(/index\.json/);
+    await tick(90_000);
+    expect(hits(/index\.json/)).toBe(ix);
+  });
+  it("a live view re-reads the manifest on each poll", async () => {
+    net({ index: LIVE, snap: liveSnap });
+    await mount();
+    const ix = hits(/index\.json/);
+    await tick(90_000);
+    expect(hits(/index\.json/)).toBe(ix + 1);
+  });
+  it("a manifest failure keeps the old manifest", async () => {
+    let ok = true;
+    net({ index: () => (ok ? LIVE() : null), snap: liveSnap });
+    await mount();
+    ok = false;
+    await tick(90_000);
+    const n = hits(/atp-roland/);
+    await tick(90_000);
+    expect(hits(/atp-roland/)).toBe(n + 1);
+  });
+  it("a tab return re-reads the manifest, live overlay and points; it redraws only after a minute", async () => {
+    net({ index: LIVE, snap: liveSnap });
+    await mount();
+    const chart = $(".chart");
+    hide(true);
+    hide(false);
+    await tick(5);
+    expect($(".chart")).toBe(chart);
+    hide(true);
+    await tick(61_000);
+    const ix = hits(/index\.json/),
+      lv = hits(/api\/live/);
+    hide(false);
+    expect($(".chart")).not.toBe(chart);
+    await tick(5);
+    expect(hits(/index\.json/)).toBe(ix + 1);
+    expect(hits(/api\/live/)).toBeGreaterThan(lv);
+  });
+  it("the age label ticks in place", async () => {
+    net({
+      snap: (t, y, s) => {
+        const x = snapFor(t, y, s);
+        x.generatedAt = new Date(NOW.getTime() - 60_000).toISOString();
+        return x;
+      },
+    });
+    await mount();
+    expect($(".status-label")!.textContent).toBe("updated 1 min ago");
+    const chart = $(".chart");
+    await tick(120_000);
+    expect($(".status-label")!.textContent).toBe("updated 3 min ago");
+    expect($(".chart")).toBe(chart);
+  });
+  const sched = (start: number, precise: boolean) =>
+    net({
+      snap: (t, y, s) => {
+        const x = snapFor(t, y, s, 0);
+        Object.assign(x.matches["0-0"], { scheduledStart: start, scheduledPrecise: precise });
+        return x;
+      },
+    });
+  const tags = () => root.querySelectorAll(".arc-sched").length;
+  it("a published slot leaves the wheel 6h after its start with no interaction", async () => {
+    sched(nowSec - 6 * 3600 + 60, true);
+    await mount("/atp/2026/wimbledon");
+    expect(tags()).toBeGreaterThan(0);
+    await tick(70_000);
+    expect(tags()).toBe(0);
+  });
+  it("a nominal slot leaves at the VENUE midnight (London = 23:00 UTC)", async () => {
+    vi.setSystemTime(new Date("2026-06-15T22:59:00.000Z"));
+    sched(nowSec, false);
+    await mount("/atp/2026/wimbledon");
+    expect(tags()).toBeGreaterThan(0);
+    await tick(65_000);
+    expect(tags()).toBe(0);
+  });
+});
+
+describe("points in the strip", () => {
+  const arc = () => $('path.arc[data-match="0-0"]')!;
+  const pts = () => [...root.querySelectorAll(".ms-pts")].map((e) => e.textContent);
+  const setup = async (o: object, game: () => unknown) => {
+    net({ index: LIVE, snap: liveSnap, live: () => ({ matches: [rec(o)] }), pbp: game });
+    await mount();
+    click(arc());
+    await tick(10);
+  };
+  it("orients home/away when home is p2, and survives a redraw", async () => {
+    await setup({ home: short(NAMES[1]), away: short(NAMES[0]) }, () => ({ home: "40", away: "15" }));
+    expect(pts()).toEqual(["15", "40"]);
+    lens("seed");
+    click(arc());
+    lens("seed");
+    click(arc());
+    click('.match-strip [data-action="detail-expand"]');
+    expect(pts()).toEqual(["15", "40"]);
+  });
+  it("shows the serve dot in a normal game and none in a tiebreak", async () => {
+    let sets = [[5, 5]];
+    net({
+      index: LIVE,
+      snap: liveSnap,
+      live: () => ({ matches: [rec({ sets })] }),
+      pbp: () => ({ home: "3", away: "2" }),
+    });
+    await mount();
+    click(arc());
+    await tick(10);
+    const visible = () => [...root.querySelectorAll<HTMLElement>(".ms-serve")].filter((d) => !d.hidden).length;
+    expect(visible()).toBe(1);
+    sets = [[6, 6]];
+    await tick(15_000);
+    expect(visible()).toBe(0);
+  });
+  it("shows then clears the break-point chip with its label", async () => {
+    let g = { home: "15", away: "40" };
+    await setup({}, () => g);
+    const chip = () => $(".ms-chip")!;
+    expect(chip().hidden).toBe(false);
+    expect(chip().getAttribute("aria-label")).toBeTruthy();
+    g = { home: "15", away: "15" };
+    await tick(8000);
+    expect(chip().hidden).toBe(true);
+    expect(chip().getAttribute("aria-label")).toBeNull();
+    expect(chip().dataset.for).toBeUndefined();
+  });
+  it("points that land after the match was closed are not shown on the next one", async () => {
+    const d = deferred<unknown>();
+    await setup({}, () => d.promise);
+    click(".ms-close");
+    d.resolve({ home: "30", away: "0" });
+    await tick(10);
+    expect($(".ms-pts")).toBeNull();
+    click('path.arc[data-match="0-1"]');
+    expect(pts().every((p) => p === "–" || p == null)).toBe(true);
+  });
+  it("a finished slam stops polling points", async () => {
+    let live = true;
+    net({
+      index: () => indexOf([entry("ATP", 2026, "roland-garros", live ? "live" : "complete")]),
+      snap: liveSnap,
+      live: () => ({ matches: [rec()] }),
+      pbp: () => ({ home: "0", away: "0" }),
+    });
+    await mount();
+    click(arc());
+    await tick(10);
+    live = false;
+    click(".status-refresh");
+    await tick(20);
+    const n = hits(/api\/pbp/);
+    await tick(16_000);
+    expect(hits(/api\/pbp/)).toBe(n);
+  });
+});
+
+describe("untrusted text", () => {
+  it("never reaches the page as markup, on any lens or in the match card", async () => {
+    const evil = `<img src=x onerror="alert(1)">`;
+    net({
+      snap: (t, y, slam) => {
+        const s = snapFor(t, y, slam, 1);
+        s.tournament.name = evil;
+        s.rounds.forEach((r) => (r.name = evil));
+        for (const p of Object.values(s.players)) Object.assign(p, { name: `A ${evil}`, country: evil });
+        Object.assign(s.matches["1-0"], { scheduledStart: nowSec + 3600, scheduledPrecise: true, scheduledCourt: evil });
+        return s;
+      },
+    });
+    await mount();
+    const injected = () => root.querySelectorAll("[onerror]").length;
+    for (const dim of ["time", "seed", "country"]) {
+      lens(dim);
+      if (dim === "country") click(".ct-row");
+      expect(injected(), dim).toBe(0);
+    }
+    lens("time"); // on the country lens an arc selects its nation instead
+    click('path.arc[data-match="1-0"]');
+    expect($(".match-strip")!.textContent).toContain(evil);
+    expect(injected(), "scheduled match").toBe(0);
+    click('path.arc[data-match="0-0"]');
+    click('.match-strip [data-action="detail-expand"]');
+    expect($(".mi-detail")).not.toBeNull();
+    expect(injected(), "match detail").toBe(0);
+  });
+});

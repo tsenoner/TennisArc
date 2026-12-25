@@ -1,15 +1,12 @@
 import { describe, it, expect } from "vitest";
 import { slamStatus, availableSlamOf } from "./manifest";
+import { match } from "../src/fixtures/entities";
 import type { Match, Snapshot } from "../src/model";
 
 function snap(matches: Partial<Match>[], tournament: Partial<Snapshot["tournament"]> = {}): Snapshot {
   const m: Record<string, Match> = {};
   matches.forEach((p, i) => {
-    m[String(i)] = {
-      id: String(i), roundIndex: 0, slot: i, nextMatchId: null, p1: "a", p2: "b",
-      status: "scheduled", winner: null, score: null, live: null, durationSec: null,
-      durationProvisional: false, sofaEventId: null, sofaCustomId: null, stats: null, ...p,
-    };
+    m[String(i)] = match({ id: String(i), slot: i, ...p });
   });
   return {
     schemaVersion: 2, generatedAt: "2026-06-09T00:00:00.000Z", tour: "ATP",

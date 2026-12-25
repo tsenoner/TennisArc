@@ -1,4 +1,5 @@
 import { describe, it, expect } from "vitest";
+import { match } from "../src/fixtures/entities";
 import type { Match, Snapshot } from "../src/model";
 import { drawGap, entrantIds, isOverdue } from "./draw-ready";
 
@@ -31,15 +32,13 @@ function snap(
     const first = i < r0;
     const id = first ? `0-${i}` : `1-${i - r0}`;
     if (first) matchIds.push(id);
-    matches[id] = {
+    matches[id] = match({
       id, roundIndex: first ? 0 : 1, slot: first ? i : i - r0, nextMatchId: "x",
       p1: first ? (i * 2 < entrants ? `p${i * 2}` : null) : `q${i * 2}`,
       p2: first ? (i * 2 + 1 < entrants ? `p${i * 2 + 1}` : null) : `q${i * 2 + 1}`,
       status: first && i < played ? "finished" : "scheduled",
       ...(first && startsAt !== undefined ? { scheduledStart: startsAt } : {}),
-      winner: null, score: null, live: null, durationSec: null, durationProvisional: false,
-      sofaEventId: null, sofaCustomId: null, stats: null,
-    };
+    });
   }
   return {
     schemaVersion: 2, generatedAt: "", tour: "ATP",

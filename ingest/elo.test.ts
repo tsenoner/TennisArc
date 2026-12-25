@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { applyElo, parseEloTable } from "./elo";
+import { player } from "../src/fixtures/entities";
 import type { Player } from "../src/model";
 
 describe("parseEloTable", () => {
@@ -21,10 +22,6 @@ describe("parseEloTable", () => {
     expect(f?.elo).toEqual({ overall: 1854.0, hard: 1800.0, clay: null, grass: null });
   });
 });
-
-function player(name: string): Player {
-  return { id: name, name, country: "", seed: null, entry: null, ranking: null, sofaSlug: null, elo: null, birthdate: null };
-}
 
 describe("applyElo", () => {
   const elo = new Map([

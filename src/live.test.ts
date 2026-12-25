@@ -1,14 +1,10 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { overlayLive, applyLivePatch, fetchLive, fetchPbp, samePatch } from "./live";
+import { match as entityMatch, player as entity } from "./fixtures/entities";
 import type { LiveRecord, Match, Player, Snapshot } from "./model";
 
-const player = (id: string, name: string): Player => ({
-  id, name, country: "", seed: null, entry: null, ranking: null, sofaSlug: null, elo: null, birthdate: null,
-});
-const match = (id: string, p1: string, p2: string, extra: Partial<Match> = {}): Match => ({
-  id, roundIndex: 0, slot: 0, nextMatchId: null, p1, p2, status: "scheduled", winner: null, score: null,
-  live: null, durationSec: null, durationProvisional: false, sofaEventId: null, sofaCustomId: null, stats: null, ...extra,
-});
+const player = (id: string, name: string): Player => entity(id, { name });
+const match = (id: string, p1: string, p2: string, extra: Partial<Match> = {}): Match => entityMatch({ id, p1, p2, ...extra });
 const snap = (tour: "ATP" | "WTA", players: Player[], matches: Match[]): Snapshot => ({
   schemaVersion: 1, generatedAt: "2026-07-08T00:00:00Z", tour,
   tournament: { slam: "wimbledon", name: "Wimbledon", year: 2026, surface: "grass", sofaUniqueTournamentId: 0, sofaSeasonId: 0, drawSize: 128 },

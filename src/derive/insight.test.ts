@@ -44,3 +44,18 @@ describe("matchInsight — scheduled", () => {
       .toEqual({ start: NOW + 5 * 86400, court: null });
   });
 });
+
+describe("matchInsight — venue day and live", () => {
+  it("hides a nominal slot once the venue's day is over, and reports live only for a live match", () => {
+    const noon = Date.UTC(2026, 5, 15, 12) / 1000;
+    const s = makeSyntheticSnapshot({ tour: "ATP", drawSize: 8, seed: 1, completedRounds: 0 });
+    s.tournament.slam = "australian-open"; // midnight in Melbourne is 14:00 UTC
+    Object.assign(s.matches["0-0"], { scheduledStart: noon, flash: { id: "f", homeIsP1: false } });
+    const at = (sec: number) => matchInsight(s, "0-0", timeOnCourt(s), sec)!;
+    expect(at(noon).scheduled).not.toBeNull();
+    expect(at(noon + 3 * 3600).scheduled).toBeNull();
+    expect(at(noon).live).toBeNull();
+    s.matches["0-0"].status = "live";
+    expect(at(noon).live).not.toBeNull();
+  });
+});

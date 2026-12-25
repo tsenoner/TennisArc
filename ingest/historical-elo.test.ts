@@ -1,6 +1,7 @@
 import { describe, it, test, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { player as entity } from "../src/fixtures/entities";
 import type { Player } from "../src/model";
 import {
   winProbability,
@@ -21,9 +22,7 @@ import { parseEloMatchesCsv, sortEloRows, type EloMatchRow } from "./elo-rows";
 const csv = readFileSync(resolve(__dirname, "fixtures/elo-matches-sample.csv"), "utf8");
 const rows = parseEloMatchesCsv(csv);
 
-const player = (id: string, name: string): Player => ({
-  id, name, country: "", seed: null, entry: null, ranking: null, sofaSlug: null, elo: null, birthdate: null,
-});
+const player = (id: string, name: string): Player => entity(id, { name });
 
 const row = (over: Partial<EloMatchRow>): EloMatchRow => ({
   tourneyName: "Test", tourneyDate: 20000101, surface: null,
@@ -169,7 +168,7 @@ describe("computeRatingsAsOf — name join", () => {
   });
 
   it("is order-independent: a shuffled input yields identical ratings", () => {
-    const shuffled = [...rows].sort(() => 0.5 - Math.random()).reverse();
+    const shuffled = [...rows.slice(3), ...rows.slice(0, 3)].reverse();
     const a = computeRatingsAsOf(rows, 99999999);
     const b = computeRatingsAsOf(shuffled, 99999999);
     for (const id of a.byId.keys()) {

@@ -41,7 +41,7 @@ export function createPointTicker(
     if (!slot) return;
     const { home, away } = last.game;
     const pts = m.flash.homeIsP1 ? { p1: home, p2: away } : { p1: away, p2: home };
-    const { tb, chip, chipFor } =
+    const { chip, chipFor } =
       pointState({ pts, serving: m.serving, ...deriveContext(m.score), bestOf: bestOfForTour(state.tour) });
     for (const side of ["p1", "p2"] as const) {
       const el = slot.querySelector(`.ms-pts[data-side="${side}"]`);
@@ -59,10 +59,6 @@ export function createPointTicker(
         chipEl.removeAttribute("aria-label");
       }
     }
-    // The server rotates every two points in a tiebreak — faster than the overlay reports it — so
-    // hide the dot. Scoped to the strip: the serve dots live in .ms-mu beside .ms-game.
-    for (const dot of slot.closest(".match-strip")?.querySelectorAll<HTMLElement>(".ms-serve") ?? [])
-      dot.hidden = tb;
   };
 
   const tick = async (): Promise<void> => {

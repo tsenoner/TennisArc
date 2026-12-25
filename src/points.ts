@@ -14,7 +14,7 @@ interface PointStateInput {
   sets: { p1: number; p2: number };    // completed sets won
   bestOf: 3 | 5;
 }
-interface PointState { tb: boolean; chip: "BP" | "SP" | "MP" | null; chipFor: "p1" | "p2" | null; }
+interface PointState { chip: "BP" | "SP" | "MP" | null; chipFor: "p1" | "p2" | null; }
 
 /** Spelled-out meaning for the .ms-chip abbreviation, for its aria-label (the visible text is the
  *  terse "BP"/"SP"/"MP" — screen-reader users get the full phrase instead). */
@@ -43,7 +43,7 @@ export function pointState(i: PointStateInput): PointState {
   // Stale-context guard: the games context rides the slower overlay poll while the points ride
   // their own — a DECIDED last set means the new set hasn't been appended yet, so any chip
   // computed from it is stale-loud. Suppress them all until the context catches up.
-  if (decided(i.games)) return { tb, chip: null, chipFor: null };
+  if (decided(i.games)) return { chip: null, chipFor: null };
   // Winning the current SET: MP if it completes the match for that side, else SP.
   const setChip = (side: "p1" | "p2"): "SP" | "MP" => (i.sets[side] + 1 >= toWin ? "MP" : "SP");
 
@@ -54,34 +54,34 @@ export function pointState(i: PointStateInput): PointState {
     // context is stale and a NORMAL game is in progress (the set moved on to 7-6 or a new set) —
     // no reachable legit TB chip state has both sides in that set (a lead ≥1 with both in-set
     // would have ended the TB points earlier; 15-14 passes since "14" is out-of-set).
-    if (isGamePts(i.pts.p1) && isGamePts(i.pts.p2)) return { tb: true, chip: null, chipFor: null };
+    if (isGamePts(i.pts.p1) && isGamePts(i.pts.p2)) return { chip: null, chipFor: null };
     const target = finalSet ? 10 : 7; // 10-point final-set TB at every slam since 2022
     const a = Number(i.pts.p1), b = Number(i.pts.p2);
     if (!Number.isFinite(a) || !Number.isFinite(b) || i.pts.p1.trim() === "" || i.pts.p2.trim() === "")
-      return { tb: true, chip: null, chipFor: null };
+      return { chip: null, chipFor: null };
     for (const side of ["p1", "p2"] as const) {
       const mine = side === "p1" ? a : b, theirs = side === "p1" ? b : a;
-      if (mine >= target - 1 && mine - theirs >= 1) return { tb: true, chip: setChip(side), chipFor: side };
+      if (mine >= target - 1 && mine - theirs >= 1) return { chip: setChip(side), chipFor: side };
     }
-    return { tb: true, chip: null, chipFor: null };
+    return { chip: null, chipFor: null };
   }
 
   const r1 = isGamePts(i.pts.p1) ? RANK[i.pts.p1] : undefined;
   const r2 = isGamePts(i.pts.p2) ? RANK[i.pts.p2] : undefined;
-  if (r1 == null || r2 == null) return { tb: false, chip: null, chipFor: null };
-  if (r1 === 4 && r2 === 4) return { tb: false, chip: null, chipFor: null };
+  if (r1 == null || r2 == null) return { chip: null, chipFor: null };
+  if (r1 === 4 && r2 === 4) return { chip: null, chipFor: null };
   for (const side of ["p1", "p2"] as const) {
     const mine = side === "p1" ? r1 : r2, theirs = side === "p1" ? r2 : r1;
     const gamePoint = (mine === 3 && theirs < 3) || mine === 4;
     if (!gamePoint) continue;                       // at most one side can hold game point
     const gWin = i.games[side] + 1;
-    if (gWin >= 6 && gWin - i.games[other(side)] >= 2) return { tb: false, chip: setChip(side), chipFor: side };
+    if (gWin >= 6 && gWin - i.games[other(side)] >= 2) return { chip: setChip(side), chipFor: side };
     // `serving` rides the overlay poll: a game-boundary flip can mislabel a BP for up to one tick —
     // accepted transient (no reliable client-side signal exists), self-corrects on the next live poll.
-    if (i.serving && i.serving !== side) return { tb: false, chip: "BP", chipFor: side };
-    return { tb: false, chip: null, chipFor: null }; // the server's plain game point
+    if (i.serving && i.serving !== side) return { chip: "BP", chipFor: side };
+    return { chip: null, chipFor: null }; // the server's plain game point
   }
-  return { tb: false, chip: null, chipFor: null };
+  return { chip: null, chipFor: null };
 }
 
 /** Current-set games and completed-set counts from a live overlay score. The LAST entry is the

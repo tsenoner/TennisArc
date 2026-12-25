@@ -2,16 +2,14 @@ import { describe, it, expect } from "vitest";
 import { enrichMatch, carryForwardCountries, carryForwardSuspended, fillMissingCountries } from "./enrich";
 import { eventSample, statsSample, liveEventSample, scheduledEventSample } from "./fixtures/event-sample";
 import { flagAssetUrl } from "../src/flags";
+import { match, player } from "../src/fixtures/entities";
 import type { Match, Player } from "../src/model";
 
-const baseMatch = (over: Partial<Match> = {}): Match => ({
-  id: "0-0", roundIndex: 0, slot: 0, nextMatchId: "1-0", p1: "100", p2: "101",
-  status: "finished", winner: "p1", score: null, live: null,
-  durationSec: null, durationProvisional: false, sofaEventId: 16214963, sofaCustomId: null, stats: null, ...over,
-});
+const baseMatch = (over: Partial<Match> = {}): Match =>
+  match({ nextMatchId: "1-0", p1: "100", p2: "101", status: "finished", winner: "p1", sofaEventId: 16214963, ...over });
 const players = (): Record<string, Player> => ({
-  100: { id: "100", name: "A", country: "", seed: 1, entry: null, ranking: 1, sofaSlug: "a", elo: null, birthdate: null },
-  101: { id: "101", name: "B", country: "", seed: null, entry: "WC", ranking: 80, sofaSlug: "b", elo: null, birthdate: null },
+  100: player("100", { name: "A", seed: 1, ranking: 1 }),
+  101: player("101", { name: "B", entry: "WC", ranking: 80 }),
 });
 
 describe("enrichMatch", () => {
@@ -223,16 +221,11 @@ describe("enrichMatch", () => {
 });
 
 describe("fillMissingCountries", () => {
-  const player = (id: string, country: string): Player => ({
-    id, name: id, country, seed: null, entry: null, ranking: null,
-    sofaSlug: null, elo: null, birthdate: null,
-  });
-
   it("looks up only blank-country players (not-yet-played entrants) and fills them", async () => {
     const players: Record<string, Player> = {
-      100: player("100", "ITA"),   // already enriched from a played match — must be skipped
-      235576: player("235576", ""), // not-yet-played — needs a country
-      999: player("999", ""),
+      100: player("100", { country: "ITA" }),   // already enriched from a played match — must be skipped
+      235576: player("235576"), // not-yet-played — needs a country
+      999: player("999"),
     };
     const seen: number[] = [];
     const lookup = async (teamId: number): Promise<string | null> => {
@@ -251,8 +244,8 @@ describe("fillMissingCountries", () => {
 
   it("skips non-entrant placeholders (SofaScore future-slot 'teams') when entrantIds is given", async () => {
     const players: Record<string, Player> = {
-      235576: player("235576", ""), // real round-0 entrant
-      900001: player("900001", ""), // placeholder like "Qf1" — never an arc occupant
+      235576: player("235576"), // real round-0 entrant
+      900001: player("900001"), // placeholder like "Qf1" — never an arc occupant
     };
     const seen: number[] = [];
     const lookup = async (id: number) => { seen.push(id); return "USA"; };
@@ -266,14 +259,14 @@ describe("fillMissingCountries", () => {
   });
 
   it("leaves a player blank when the lookup yields nothing (no spurious country)", async () => {
-    const players: Record<string, Player> = { 42: player("42", "") };
+    const players: Record<string, Player> = { 42: player("42") };
     const res = await fillMissingCountries(players, async () => null);
     expect(players["42"].country).toBe("");
     expect(res).toEqual({ filled: 0, missing: 1 });
   });
 
   it("turns a flagless entrant into one that renders a flag (the reported symptom)", async () => {
-    const players: Record<string, Player> = { 235576: player("235576", "") };
+    const players: Record<string, Player> = { 235576: player("235576") };
     expect(flagAssetUrl(players["235576"].country)).toBeNull(); // before: "" → no flag
     await fillMissingCountries(players, async () => "USA");
     expect(flagAssetUrl(players["235576"].country)).not.toBeNull(); // after: USA → flag
@@ -281,8 +274,8 @@ describe("fillMissingCountries", () => {
 
   it("counts only the successful fills when some lookups come back empty", async () => {
     const players: Record<string, Player> = {
-      111: player("111", ""),
-      222: player("222", ""),
+      111: player("111"),
+      222: player("222"),
     };
     const lookup = async (id: number) => (id === 111 ? "FRA" : null); // 222 has no country on file
 
@@ -294,7 +287,7 @@ describe("fillMissingCountries", () => {
   });
 
   it("ignores an entrant id that isn't in the players map (no stray lookup, no throw)", async () => {
-    const players: Record<string, Player> = { 235576: player("235576", "") };
+    const players: Record<string, Player> = { 235576: player("235576") };
     const seen: number[] = [];
     const lookup = async (id: number) => { seen.push(id); return "USA"; };
 
@@ -330,19 +323,14 @@ describe("carryForwardSuspended", () => {
 });
 
 describe("carryForwardCountries", () => {
-  const player = (id: string, country: string): Player => ({
-    id, name: id, country, seed: null, entry: null, ranking: null,
-    sofaSlug: null, elo: null, birthdate: null,
-  });
-
   it("reuses a prior country for a still-blank entrant, leaving enriched ones untouched", () => {
     const players: Record<string, Player> = {
-      235576: player("235576", ""),    // not-yet-played — prior run knew the country
-      100: player("100", "ITA"),       // enriched from a played match this run — must win
+      235576: player("235576"),    // not-yet-played — prior run knew the country
+      100: player("100", { country: "ITA" }),       // enriched from a played match this run — must win
     };
     const prior: Record<string, Player> = {
-      235576: player("235576", "USA"),
-      100: player("100", "GBR"),        // stale/different — must NOT overwrite the fresh ITA
+      235576: player("235576", { country: "USA" }),
+      100: player("100", { country: "GBR" }),        // stale/different — must NOT overwrite the fresh ITA
     };
 
     const carried = carryForwardCountries(players, prior);
@@ -353,20 +341,20 @@ describe("carryForwardCountries", () => {
   });
 
   it("carries nothing the prior snapshot also lacked (no spurious country)", () => {
-    const players: Record<string, Player> = { 42: player("42", "") };
-    const prior: Record<string, Player> = { 42: player("42", "") };
+    const players: Record<string, Player> = { 42: player("42") };
+    const prior: Record<string, Player> = { 42: player("42") };
     expect(carryForwardCountries(players, prior)).toBe(0);
     expect(players["42"].country).toBe("");
   });
 
   it("respects entrantIds scope — a placeholder is not carried even if prior had one", () => {
     const players: Record<string, Player> = {
-      235576: player("235576", ""), // real round-0 entrant
-      900001: player("900001", ""), // placeholder future-slot
+      235576: player("235576"), // real round-0 entrant
+      900001: player("900001"), // placeholder future-slot
     };
     const prior: Record<string, Player> = {
-      235576: player("235576", "USA"),
-      900001: player("900001", "ZZZ"), // stray — must be ignored (out of entrant scope)
+      235576: player("235576", { country: "USA" }),
+      900001: player("900001", { country: "ZZZ" }), // stray — must be ignored (out of entrant scope)
     };
 
     const carried = carryForwardCountries(players, prior, new Set(["235576"]));
@@ -377,7 +365,7 @@ describe("carryForwardCountries", () => {
   });
 
   it("carries nothing on the first run (no prior snapshot) or when prior lacks the player", () => {
-    const players: Record<string, Player> = { 42: player("42", "") };
+    const players: Record<string, Player> = { 42: player("42") };
     expect(carryForwardCountries(players, null)).toBe(0);
     expect(carryForwardCountries(players, {}, new Set(["42"]))).toBe(0);
     expect(players["42"].country).toBe("");

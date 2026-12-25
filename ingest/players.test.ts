@@ -2,13 +2,11 @@ import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { parsePlayersCsv, applyBirthdates } from "./players";
+import { player } from "../src/fixtures/entities";
 import type { Player } from "../src/model";
 
 const csv = readFileSync(resolve(__dirname, "fixtures/players-sample.csv"), "utf8");
 const tmlCsv = readFileSync(resolve(__dirname, "fixtures/players-tml-sample.csv"), "utf8");
-const player = (name: string): Player => ({
-  id: name, name, country: "", seed: null, entry: null, ranking: null, sofaSlug: null, elo: null, birthdate: null,
-});
 
 describe("parsePlayersCsv (Sackmann schema)", () => {
   const map = parsePlayersCsv(csv);
