@@ -17,12 +17,15 @@ page itself, status 200. The browser then refused to run HTML as a module script
 
 **Root cause.** The SPA fallback matched every path, `/assets/` included.
 
-**Fix.** The fallback skips `/assets/`, so a missing file is a plain 404. That is also what makes the
-`immutable` header on `/assets/` safe: with the old fallback, a browser could have kept an HTML page under
-a script's URL. Vercel puts the header on 404s too, so it lasts a week rather than the usual year: a tab
-that asked for a file while it was missing must recover if a rollback brings the file back.
+**Fix.** The fallback skips `/assets/`, so a missing file is a plain 404. That is also what makes it safe to
+cache `/assets/` at all: with the old fallback, a browser could have kept an HTML page under a script's URL.
 
-> **Gotcha.** Keep the two together. Don't widen the fallback to `/(.*)` while `/assets/` is immutable.
+Vercel puts the header on 404s too, so it lasts one day and leaves out `immutable`, although hashed files never
+change. A tab that asked for a file while it was missing would otherwise go on believing that after a rollback
+brought the file back. With one day it recovers by itself by the next.
+
+> **Gotcha.** Keep the two together. Don't widen the fallback to `/(.*)` while `/assets/` is cached, and don't
+> raise the lifetime to the usual year.
 
 ## 2026-07-01 — Deep-link hard reload 404s: `cleanUrls` vs the SPA fallback
 
