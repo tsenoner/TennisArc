@@ -17,17 +17,20 @@ export function nextTheme(t: Theme): Theme {
 const systemPrefersLight = (): boolean =>
   typeof matchMedia === "function" && matchMedia("(prefers-color-scheme: light)").matches;
 
+// A browser that blocks storage throws on touching `localStorage` at all, not just on using it, so the
+// global is only ever reached for inside the try.
 export function loadTheme(
-  storage: Getter = localStorage,
+  storage?: Getter,
   prefersLight: () => boolean = systemPrefersLight,
 ): Theme {
-  const stored = storage.getItem(KEY);
+  let stored: string | null = null;
+  try { stored = (storage ?? localStorage).getItem(KEY); } catch { /* storage blocked: same as no stored choice */ }
   if (stored === "light" || stored === "dark") return stored; // an explicit choice always wins
   return prefersLight() ? "light" : "dark"; // first visit: follow the system, default dark
 }
 
-export function saveTheme(t: Theme, storage: Setter = localStorage): void {
-  storage.setItem(KEY, t);
+export function saveTheme(t: Theme, storage?: Setter): void {
+  try { (storage ?? localStorage).setItem(KEY, t); } catch { /* blocked or full: the choice lasts until reload */ }
 }
 
 export function applyTheme(t: Theme, el: HTMLElement = document.documentElement): void {
