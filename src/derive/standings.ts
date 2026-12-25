@@ -1,12 +1,11 @@
 // Tournament-wide tallies folded from the match list: court time, seeds, nations, who is out.
 import type { Match, Player, Snapshot } from "../model";
 import { isInProgress, isPlaceholderPlayer, isPlayed, loserId, winnerId } from "../model";
-import { nationOf, surfaceElo } from "./player";
+import { eloFavourite, nationOf, surfaceElo } from "./player";
 
 export interface PlayerTime {
   sec: number;
   provisional: boolean;
-  roundReached: number;       // deepest roundIndex reached (winner → roundIndex+1)
   complete: boolean;          // every counted match had a duration — totals are comparable
 }
 
@@ -36,14 +35,13 @@ function roundsReached(s: Snapshot): Map<string, number> {
 /** Cumulative time-on-court per player across the tournament. */
 export function timeOnCourt(s: Snapshot): Map<string, PlayerTime> {
   const out = new Map<string, PlayerTime>();
-  for (const [id, roundReached] of roundsReached(s)) {
-    out.set(id, { sec: 0, provisional: false, roundReached, complete: true });
-  }
   for (const m of Object.values(s.matches)) {
     const { count, provisional } = countsTime(m);
     for (const side of ["p1", "p2"] as const) {
-      const v = m[side] ? out.get(m[side]) : undefined;
-      if (!v) continue;
+      const pid = m[side];
+      if (!pid) continue;
+      let v = out.get(pid);
+      if (!v) out.set(pid, v = { sec: 0, provisional: false, complete: true });
       if (count && m.durationSec != null) {
         v.sec += m.durationSec;
         if (provisional) v.provisional = true;
@@ -160,8 +158,7 @@ export function seedProgress(s: Snapshot, sort: SeedSort = "seed"): SeedProgress
   for (const m of Object.values(s.matches)) {
     const winner = s.players[winnerId(m) ?? ""], loser = s.players[loserId(m) ?? ""];
     if (!winner || !loser) continue;
-    const ew = surfaceElo(winner, surface), el = surfaceElo(loser, surface);
-    if (ew != null && el != null && el > ew) upsetLosers.add(loser.id); // loser was the favourite
+    if (eloFavourite(winner, loser, surface)?.side === "p2") upsetLosers.add(loser.id); // the loser was
   }
 
   let pool: Player[];

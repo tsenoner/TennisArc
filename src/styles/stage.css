@@ -11,20 +11,17 @@
 .side > [data-region="card"]:not(:empty) { margin-bottom: 16px; }
 /* the lens switch stays put while the list under it scrolls */
 .lens { position: sticky; top: 0; z-index: 2; padding-bottom: 10px; background: var(--bg); }
-.lens-seg { display: flex; }
-.lens-seg .ctrl { flex: 1; }
 
 @media (orientation: portrait) {
   .stage { display: block; overflow-y: auto; overscroll-behavior: contain; padding-inline: 8px; }
   /* leave room under the wheel for the start of what follows, so it is plain that there is more */
   .sunburst { height: min(100vw - 16px, 60dvh); margin-bottom: 8px; }
   .side { overflow: visible; max-width: 640px; margin-inline: auto; padding-inline: 8px; }
-  .side > * { padding-inline: 0; }
 }
 
 .loading { height: 100%; display: flex; align-items: center; justify-content: center; color: var(--dim); }
 .load-error { flex-direction: column; gap: 14px; text-align: center; padding: 0 24px; }
 
 .status { padding: 16px 2px 4px; color: var(--dim); font-size: var(--fs-xs); }
-.status-refresh { display: inline-flex; align-items: center; gap: 6px; min-height: var(--tap); padding: 0; border: 0; background: none; }
+.status-refresh { display: inline-flex; align-items: center; gap: 6px; min-height: var(--tap); }
 .status-refresh::first-letter { text-transform: uppercase; }

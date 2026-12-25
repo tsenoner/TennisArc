@@ -146,7 +146,7 @@ describe("picking a player from a list", () => {
     const road = [...root.querySelectorAll<HTMLElement>(".road")];
     expect(road).toHaveLength(SNAP.rounds.length);                         // the champion played every round…
     expect(road[0].textContent).toMatch(/^F/);                             // …latest first
-    expect(root.querySelector(".arc-sel")).toBeNull();
+    expect(root.querySelector(".arc-sel")!.getAttribute("d")).toBeFalsy();   // nothing outlined yet
     click(road[0]);
     expect(root.querySelector(".match-card h2")!.textContent).toBe("Final");
     expect(root.querySelector(".arc-sel")!.getAttribute("d"))
@@ -160,7 +160,7 @@ describe("picking a player from a list", () => {
     const name = root.querySelector<HTMLElement>(".mc-lost .mc-name")!;
     click(name);
     expect(root.querySelector(".match-card")).toBeNull();
-    expect(root.querySelector(".player-card")!.getAttribute("aria-label")).toBe(name.querySelector(".nm-full")!.textContent);
+    expect(root.querySelector(".player-card")!.getAttribute("aria-label")).toBe(name.textContent);
   });
 });
 
@@ -307,8 +307,9 @@ describe("the match card", () => {
 
   it("never moves or rebuilds the wheel's own box: it lives beside it, above the list", async () => {
     const root = await mountApp();
-    const box = root.querySelector(".sunburst")!;
+    const box = root.querySelector(".sunburst")!, svg = root.querySelector(".chart svg");
     click(pickArc(root));
+    expect(root.querySelector(".chart svg")).toBe(svg);                    // not even redrawn: only outlined
     expect(root.querySelector(".side .match-card")).not.toBeNull();
     expect(box.querySelector(".match-card")).toBeNull();
     expect(root.querySelector(".sunburst")).toBe(box);
@@ -317,6 +318,38 @@ describe("the match card", () => {
   });
 });
 
+
+describe("keyboard focus survives what a press does to the page", () => {
+  const press = (el: HTMLElement) => { el.focus(); click(el); };
+  it("a name on the match card leads to the player card, not to the top of the page", async () => {
+    const root = await mountApp();
+    click(pickArc(root));
+    press(root.querySelector<HTMLElement>(".mc-lost .mc-name")!);
+    expect(document.activeElement).toBe(root.querySelector(".player-card .card-close"));
+  });
+  it("Escape inside a card leaves focus on the wheel", async () => {
+    const root = await mountApp();
+    click(pickArc(root));
+    root.querySelector<HTMLElement>(".match-card .mc-name")!.focus();
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    expect(root.querySelector(".match-card")).toBeNull();
+    expect(document.activeElement).toBe(root.querySelector(".chart"));
+  });
+});
+
+describe("an arc nobody has reached", () => {
+  it("opens its match and lets go of the path that was lit for someone else", async () => {
+    const s = makeSyntheticSnapshot({ tour: "ATP", drawSize: 8, seed: 3, completedRounds: 0 });
+    for (const id of ["0-0", "0-1"]) Object.assign(s.matches[id], { p1: null, p2: null });
+    installFetchStub({ snap: () => s });
+    const root = await mountApp();
+    click(root.querySelector('.sunburst path.arc[data-match="0-3"]')!);
+    expect(litArcs(root).length).toBeGreaterThan(0);
+    click(root.querySelector('.sunburst path.arc[data-match="0-0"]')!);
+    expect(root.querySelector(".match-card")!.textContent).toContain("To be decided");
+    expect(litArcs(root).length).toBe(0);
+  });
+});
 
 describe("pin lifecycle", () => {
   it("a tour/slam switch clears the pin", async () => {
@@ -989,7 +1022,7 @@ describe("centre pill while focused", () => {
     click(root.querySelector<HTMLElement>('.corner[data-id="r.0.0"]')!); // caption-only, still tappable
     const pill = root.querySelector(".center-id.center-sec")!;
     expect(pill).not.toBeNull();
-    expect(pill.textContent).toBe("QF section");                      // sectionTitle's round fallback
+    expect(pill.textContent).toBe("Quarter 1");                        // what its corner said too
     // …but the section-title fallback (no occupant) is Seed-only — Time/Country keep a clean centre
     for (const dim of ["time", "country"]) {
       setLens(root, dim);
@@ -1264,6 +1297,7 @@ describe("live score overlay (/api/live)", () => {
   const M = Object.values(SNAP.matches).find((x) => x.p1 && x.p2)!;
   const LIVE_SNAP: Snapshot = {
     ...SNAP,
+    matches: { ...SNAP.matches, [M.id]: { ...M, winner: null, status: "scheduled", score: null } }, // still to be won
     players: {
       ...SNAP.players,
       [M.p1!]: { ...SNAP.players[M.p1!], name: JOIN_NAMES[0] },
@@ -1526,22 +1560,20 @@ describe("live score overlay (/api/live)", () => {
       expect(ptsText(root)).toEqual(["40", "0"]);               // the stale response must not regress the display
     });
 
-    it("re-renders placeholders (not minutes-old points) when the last pbp value outlives the live-poll cycle", async () => {
+    it("re-renders placeholders (not minutes-old points) once the last pbp value is too old, with nothing else redrawing", async () => {
       vi.useFakeTimers({ shouldAdvanceTime: true, now: NOON2 });
       let ok = true;
-      let served: unknown = { ...JOIN_RECORD, setsWon: [0, 0], sets: [[5, 4]], srv: 1 };
+      const served = { ...JOIN_RECORD, setsWon: [0, 0], sets: [[5, 4]], srv: 1 };
       const pbpCalls = installPbpNet(() => served, () => ({ home: "30", away: "15" }), () => ok);
       const root = await mountApp();
       await vi.advanceTimersByTimeAsync(50);
       click(liveArc(root));
       await waitFor(() => { if (ptsText(root)[0] !== "30") throw new Error("points not applied"); });
-      const before = pbpCalls();
+      const before = pbpCalls(), card = root.querySelector(".match-card");
       ok = false;                                               // upstream pbp dies for good
-      await vi.advanceTimersByTimeAsync(32_000);                // ticks keep failing → the last game ages past 30s
+      await vi.advanceTimersByTimeAsync(40_000);                // ticks keep failing → the last game ages past 30s
       expect(pbpCalls()).toBeGreaterThan(before);
-      served = { ...JOIN_RECORD, setsWon: [0, 0], sets: [[5, 5]], srv: 1 }; // overlay change → the next live tick redraws
-      await vi.advanceTimersByTimeAsync(30_000);
-      await waitFor(() => { if (ptsText(root)[0] !== "–") throw new Error("stale points still shown"); });
+      expect(root.querySelector(".match-card")).toBe(card);     // no score changed, so nothing redrew the card
       expect(ptsText(root)).toEqual(["–", "–"]);                // placeholders are more honest than minutes-old points
     });
   });

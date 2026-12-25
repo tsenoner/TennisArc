@@ -2,7 +2,7 @@
 import { roundAbbrev } from "../derive/bracket";
 import type { LeaderRow, NationRow, SeedProgress } from "../derive/standings";
 import type { Round } from "../model";
-import { escapeHtml, flagImg, formatDuration } from "./html";
+import { escapeHtml, flagImg, formatDuration, segBtn } from "./html";
 
 /** The attributes that make a button a player row: a press pins them, hovering lights their path. */
 const playerRow = (id: string, cls: string, pinned: string | null): string =>
@@ -21,10 +21,10 @@ export function renderLeaderboard(rows: LeaderRow[], pinned: string | null): str
           const w = Math.round((r.sec / max) * 100);
           return (
             `<li><button ${playerRow(r.playerId, "row lb-row", pinned)}>` +
-            `<span class="lb-rank">${i + 1}</span>` +
+            `<span class="rank">${i + 1}</span>` +
             `<span class="row-who">${flagImg(r.country, 11, r.country)}<span class="nm">${escapeHtml(r.name)}</span>` +
             `</span>` +
-            `<span class="lb-bar"><span aria-hidden="true" style="width:${w}%"></span></span>` +
+            `<span class="bar" aria-hidden="true"><i style="width:${w}%"></i></span>` +
             `<span class="lb-time">${formatDuration(r.sec)}${r.provisional ? "*" : ""}</span>` +
             `</button></li>`
           );
@@ -34,7 +34,7 @@ export function renderLeaderboard(rows: LeaderRow[], pinned: string | null): str
     `<section class="panel leaderboard"><h2>Most time on court</h2>` +
     (sparse
       ? `<div class="panel-empty">No match times for this draw yet</div>`
-      : `<ol class="lb-list">${items}</ol>`) +
+      : `<ol>${items}</ol>`) +
     `</section>`
   );
 }
@@ -48,28 +48,24 @@ export function renderSeedPanel(prog: SeedProgress, rounds: Round[], pinned: str
   const pct = prog.total ? Math.round((prog.remaining / prog.total) * 100) : 0;
   const elo = prog.mode === "elo";
   const toggle =
-    `<div class="seg sp-sort" role="group" aria-label="Rank by">` +
-    `<button class="ctrl${!elo ? " active" : ""}" data-action="seed-sort" data-sort="seed" aria-pressed="${!elo}">Seed</button>` +
-    `<button class="ctrl${elo ? " active" : ""}" data-action="seed-sort" data-sort="elo" aria-pressed="${elo}">Elo</button>` +
+    `<div class="seg wide" role="group" aria-label="Rank by">` +
+    segBtn("seed-sort", "sort", "seed", "Seed", !elo) + segBtn("seed-sort", "sort", "elo", "Elo", elo) +
     `</div>`;
   const title = elo ? "Top 32 by Elo still in" : "Seeds still in";
   const rows = prog.rows
     .map((r) => {
       const champ = r.roundReached >= rounds.length;
-      const label = roundAbbrev(r.roundReached, rounds);
-      // Rows still in carry the .on tint and full ink; screen readers get the same distinction in words.
-      const where = champ
-        ? `<span class="sp-rd champ">Champion</span>`
-        : r.alive
-        ? `<span class="sp-rd alive"><span class="sr-only">in the </span>${escapeHtml(label)}</span>`
-        : `<span class="sp-rd out"><span class="sr-only">out in the </span>${escapeHtml(label)}</span>`;
+      // Rows still in carry full ink; screen readers get the same distinction in words.
+      const where = `<span class="sp-rd${champ ? " champ" : r.alive ? " alive" : ""}">` +
+        (champ ? "" : `<span class="sr-only">${r.alive ? "in" : "out in"} the </span>`) +
+        `${escapeHtml(roundAbbrev(r.roundReached, rounds))}</span>`;
       const bolt = r.upset ? `<span class="sp-tag upset" title="Lost to a player with a lower Elo rating">upset</span>` : "";
       const elov = r.elo != null ? `<span class="sp-elo" title="Surface Elo">${Math.round(r.elo)}</span>` : "";
       // In ELO mode, flag the contenders the seeding leaves out (the whole point of the view).
       const tag = elo && r.seed == null ? `<span class="sp-tag">unseeded</span>` : "";
       return (
         `<li><button ${playerRow(r.playerId, `row sp-row${r.alive ? " on" : ""}`, pinned)}>` +
-        `<span class="sp-seed">${r.rank}</span>` +
+        `<span class="rank">${r.rank}</span>` +
         `<span class="row-who"><span class="nm">${escapeHtml(r.name)}</span>${tag}</span>` +
         `<span class="sp-meta">${bolt}${elov}${where}</span>` +
         `</button></li>`
@@ -80,8 +76,8 @@ export function renderSeedPanel(prog: SeedProgress, rounds: Round[], pinned: str
     `<section class="panel seed-panel">` +
     toggle +
     `<div class="seeds-in"><div class="seeds-top"><span>${title}</span><b>${prog.remaining} / ${prog.total}</b></div>` +
-    `<div class="seeds-track"><span style="width:${pct}%"></span></div></div>` +
-    (rows ? `<ol class="sp-list">${rows}</ol>` : `<div class="panel-empty">No seeds in this draw</div>`) +
+    `<div class="bar" aria-hidden="true"><i style="width:${pct}%"></i></div></div>` +
+    (rows ? `<ol>${rows}</ol>` : `<div class="panel-empty">No seeds in this draw</div>`) +
     `</section>`
   );
 }
@@ -92,8 +88,7 @@ export function renderCountryPanel(rows: NationRow[], selected: string | undefin
       const on = selected === r.country;
       const head =
         `<li><button class="row ct-row${on ? " on" : ""}" data-action="country" data-country="${escapeHtml(r.country)}" aria-expanded="${on}">` +
-        `<span class="ct-flag">${flagImg(r.country, 13)}</span>` +
-        `<span class="ct-name">${escapeHtml(r.country)}</span>` +
+        `<span>${flagImg(r.country, 13)}</span><span>${escapeHtml(r.country)}</span>` +
         `<span class="ct-cnt"><b>${r.stillIn}</b> of ${r.entrants} still in</span></button>`;
       if (!on) return head + "</li>";
       const expand = r.players
@@ -104,5 +99,5 @@ export function renderCountryPanel(rows: NationRow[], selected: string | undefin
       return head + `<ul class="ct-expand">${expand}</ul></li>`;
     })
     .join("");
-  return `<section class="panel country-panel"><h2>Players by nation</h2><ol class="ct-list">${items}</ol></section>`;
+  return `<section class="panel country-panel"><h2>Players by nation</h2><ol>${items}</ol></section>`;
 }

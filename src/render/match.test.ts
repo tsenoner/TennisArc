@@ -8,8 +8,8 @@ const base: MatchInsight = {
   roundName: "Final", surface: "Clay", status: "finished", winner: "p1",
   score: [{ p1: 4, p2: 6 }, { p1: 7, p2: 6, tb: 7, tb2: 5 }, { p1: 6, p2: 3 }],
   durationSec: 11760, durationProvisional: false,
-  p1: { id: "a", name: "Carlos Alcaraz", country: "ESP", seed: 2, elo: 2106 },
-  p2: { id: "b", name: "Jannik Sinner", country: "ITA", seed: 1, elo: 2215 },
+  p1: { id: "a", name: "Carlos Alcaraz", country: "ESP", seed: 2 },
+  p2: { id: "b", name: "Jannik Sinner", country: "ITA", seed: 1 },
   badges: ["From a set down", "1 tiebreak"], favourite: { side: "p2", pct: 65 }, upset: true,
   aces: [9, 12], doubleFaults: [3, 2], scheduled: null, live: null,
 };
@@ -37,7 +37,7 @@ describe("renderMatchCard — the scoreboard", () => {
     expect(b.querySelector('[aria-label="winner"]')).toBeNull();
   });
   it("makes each name a way to that player; an open slot is only text", () => {
-    const el = card({ p2: { id: null, name: "To be decided", country: "", seed: null, elo: null }, winner: null, status: "scheduled", score: null });
+    const el = card({ p2: { id: null, name: "To be decided", country: "", seed: null }, winner: null, status: "scheduled", score: null });
     expect(rows(el)[0].querySelector("button")!.dataset.player).toBe("a");
     expect(rows(el)[1].querySelector("button")).toBeNull();
     expect(rows(el)[1].textContent).toContain("To be decided");
@@ -84,7 +84,7 @@ describe("renderMatchCard — around the score", () => {
   });
   it("shows the counts there are, and no empty section when there are none", () => {
     expect([...card({ doubleFaults: null }).querySelectorAll(".mc-stat dt")].map((d) => d.textContent)).toEqual(["Aces"]);
-    expect(card({ aces: [0, 0] }).querySelector<HTMLElement>(".mc-bar i")!.style.width).toBe("50%");
+    expect(card({ aces: [0, 0] }).querySelector<HTMLElement>(".bar i")!.style.width).toBe("50%");
     expect(card({ aces: null, doubleFaults: null }).querySelector(".mc-stats")).toBeNull();
   });
   it("offers to zoom in, or out, or neither", () => {

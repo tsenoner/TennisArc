@@ -1,5 +1,0 @@
-/* Honour prefers-reduced-motion for everything that moves outside the wheel (the live arc's breathing is
-   switched off beside its own rule in wheel.css). Imported last, so it wins by source order. */
-@media (prefers-reduced-motion: reduce) {
-  .help-sheet { animation: none; }
-}

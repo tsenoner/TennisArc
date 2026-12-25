@@ -17,8 +17,8 @@ export function formatDuration(sec: number): string {
 
 /** Inline flag <img> from the bundled flag-icons set (identical on every platform);
  *  falls back to the emoji pair for codes outside the asset set. flag-icons are 4:3.
- *  Pass `alt` where no country text sits beside the flag (e.g. the match card) —
- *  everywhere else the adjacent ISO code carries the meaning and alt stays empty. */
+ *  Pass `alt` where the flag is the only thing that says the country (the cards, the rankings); leave it
+ *  empty where a code sits beside it, or where it only decorates a name. */
 export function flagImg(iso3: string, h: number, alt = ""): string {
   if (!iso3) return "";
   const url = flagAssetUrl(iso3);
@@ -45,3 +45,18 @@ export type IconName = keyof typeof ICONS;
 /** A decorative icon: its control carries the name, in text or aria-label. */
 export const icon = (name: IconName): string =>
   `<svg class="icon" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="${ICONS[name]}"></path></svg>`;
+
+/** The attributes of every link out of the app. */
+export const NEW_TAB = 'target="_blank" rel="noopener noreferrer"';
+
+/** One choice in a `.seg`: `key` names its data attribute, `value` what it picks. */
+export const segBtn = (action: string, key: string, value: string, label: string, on: boolean): string =>
+  `<button class="ctrl${on ? " active" : ""}" data-action="${action}" data-${key}="${value}" aria-pressed="${on}">${label}</button>`;
+
+/** The seed that follows a name; "" for the unseeded. */
+export const seedTag = (seed: number | null | undefined): string => (seed != null ? ` <span class="seed">${seed}</span>` : "");
+
+/** A card's top line: what it is about (`title` and `extra` are HTML) and the ✕ that puts it away. */
+export const cardHead = (title: string, about: "match" | "player", extra = ""): string =>
+  `<div class="card-hd"><h2>${title}</h2>${extra}` +
+  `<button class="icon-btn card-close" data-action="close-card" aria-label="Close ${about}">${icon("close")}</button></div>`;

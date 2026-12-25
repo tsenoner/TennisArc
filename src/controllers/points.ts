@@ -3,6 +3,7 @@
 import { fetchPbp } from "../live";
 import type { CurrentGame, Match } from "../model";
 import { bestOfForTour, CHIP_LABEL, deriveContext, pointState } from "../points";
+import { NO_POINTS } from "../render/match";
 import { isLiveView, shownMatch, type AppState } from "./state";
 import { whileVisible } from "./timers";
 
@@ -16,7 +17,7 @@ type JoinedMatch = Match & Required<Pick<Match, "flash">>;
 
 export interface PointTicker {
   tick(): Promise<void>;
-  /** Re-write the last known values into a freshly rendered card, so a redraw doesn't blank them. */
+  /** Bring the card's points up to date: after a redraw, or once they have grown too old to show. */
   apply(): void;
 }
 
@@ -26,19 +27,20 @@ export function createPointTicker(
   let last: { flashId: string; game: CurrentGame; at: number } | null = null;
   let requests = 0; // stamps each tick — only the most recently started one may write
 
-  /** The selected match with its live patch merged — undefined unless it is live and joined. */
+  /** The selected match with its live patch merged — undefined unless it is live, undecided and joined. */
   const target = (): JoinedMatch | undefined => {
     const m = state.selected && isLiveView(state) ? shownMatch(state, state.selected.matchId) : undefined;
-    return m?.status === "live" && m.flash ? (m as JoinedMatch) : undefined;
+    return m?.status === "live" && !m.winner && m.flash ? (m as JoinedMatch) : undefined;
   };
 
+  /** Write the current game into the card: the last known one while it is fresh, else the placeholders. */
   const apply = (m = target()): void => {
-    if (!last || m?.flash.id !== last.flashId || Date.now() - last.at > MAX_AGE_MS) return;
     const card = root.querySelector<HTMLElement>(".match-card");
-    if (!card) return;
-    const { home, away } = last.game;
-    const pts = m.flash.homeIsP1 ? { p1: home, p2: away } : { p1: away, p2: home };
-    const point =
+    if (!card || !m) return;
+    const known = last?.flashId === m.flash.id && Date.now() - last.at <= MAX_AGE_MS ? last.game : null;
+    const pts = !known ? { p1: NO_POINTS, p2: NO_POINTS }
+      : m.flash.homeIsP1 ? { p1: known.home, p2: known.away } : { p1: known.away, p2: known.home };
+    const point = known &&
       pointState({ pts, serving: m.serving, ...deriveContext(m.score), bestOf: bestOfForTour(state.tour) });
     for (const side of ["p1", "p2"] as const) {
       const el = card.querySelector(`.mc-pts[data-side="${side}"]`);
@@ -56,7 +58,8 @@ export function createPointTicker(
     if (!flashId) return;
     const request = ++requests;
     const game = await fetchPbp(flashId);
-    if (!game || request !== requests) return; // failed: keep the last shown values — or superseded
+    if (request !== requests) return;          // superseded
+    if (!game) { apply(); return; }            // failed: the last values stay until they are too old
     const m = target();
     if (m?.flash.id !== flashId) return;       // selection changed mid-fetch
     // A points RESET (non-zero pair → 0-0 on the same match) marks a game boundary. The games

@@ -333,6 +333,7 @@ describe("theme, help, dispose", () => {
     d();
     expect(root.hasAttribute("inert")).toBe(false);
     expect(document.body.children.length).toBe(kids - 2);
+    await tick(0); // jsdom reports a focus change on a 0 ms timer of its own
     expect(vi.getTimerCount()).toBe(0);
   });
   it.each(["index", "snap"] as const)("an app disposed while its %s loads touches nothing when it arrives", async (part) => {

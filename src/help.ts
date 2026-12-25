@@ -4,7 +4,7 @@
 // committed to the repo — app and doc can never drift.
 // Each top-level "## " heading in the doc becomes one collapsible accordion section.
 import { marked } from "marked";
-import { icon } from "./render/html";
+import { icon, NEW_TAB } from "./render/html";
 import helpMd from "../docs/HELP.md?raw";
 
 marked.setOptions({ gfm: true });
@@ -17,7 +17,7 @@ const mdInline = (src: string): string => marked.parseInline(src) as string;
 
 // Every link in the doc is external → open in a new tab, severing the opener for safety.
 const externalize = (html: string): string =>
-  html.replace(/<a href="(https?:\/\/[^"]+)"/g, '<a href="$1" target="_blank" rel="noopener noreferrer"');
+  html.replace(/<a href="(https?:\/\/[^"]+)"/g, `<a href="$1" ${NEW_TAB}`);
 
 /** Split the body on top-level "## " headings WITHOUT splitting inside fenced code blocks:
  *  a "## " line inside a ``` / ~~~ fence is code, not a new section. The accordion is

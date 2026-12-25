@@ -1,7 +1,7 @@
 // The draw as a tree: who occupies each arc, how its sections are named, who owns each quarter.
 import type { Match, Player, Round, Snapshot } from "../model";
 import { winnerId } from "../model";
-import { projectFavorite, surname } from "./player";
+import { projectFavorite, surname, surnameOf } from "./player";
 import { eliminatedSet } from "./standings";
 
 export interface SunNode {
@@ -39,7 +39,7 @@ export function siblingId(id: string, step: 1 | -1): string {
 export function matchNodeId(root: SunNode, matchId: string): string {
   if (root.matchId === matchId) return root.id;
   for (const c of root.children) {
-    const found = c.children.length ? matchNodeId(c, matchId) : "";
+    const found = matchNodeId(c, matchId);
     if (found) return found;
   }
   return "";
@@ -117,9 +117,13 @@ export function roundAbbrev(reached: number, rounds: Round[]): string {
     .replace(/^Final$/i, "F");
 }
 
-export interface QuarterOwner {
+/** What to call a section: `title` in full ("Sinner's quarter"), `short` where room is tight ("Sinner"). */
+export interface SectionName { title: string; short: string; }
+
+export interface QuarterOwner extends SectionName {
   nodeId: string;            // the quarter's node id: r.0.0 (TR), r.0.1 (BR), r.1.0 (BL), r.1.1 (TL)
   playerId: string | null;   // drawn top seed; null = every slot in the quarter is still TBD
+  country: string;           // the owner's, "" when unknown
   seed: number | null;       // the owner's seed (null when the quarter holds no seeds at all)
   out: boolean;              // owner already eliminated — they KEEP the quarter, the label just dims
 }
@@ -129,15 +133,15 @@ export interface QuarterOwner {
  * seed across the quarter's leaf entrants, ties broken by better ranking — falling back
  * to the best-ranked entrant when the quarter has no seeds, and to nobody when every
  * slot is TBD. The owner survives elimination ("Sinner's quarter" outlives Sinner's
- * exit; `out` flags it so the label can dim). Null when the draw has no quarter
+ * exit; `out` flags it so the label can dim). Empty when the draw has no quarter
  * structure: fewer than 3 rounds, or the depth-2 layer isn't exactly 4 nodes.
  */
-export function quarterOwners(s: Snapshot, root: SunNode): QuarterOwner[] | null {
-  if (s.rounds.length < 3) return null;
+export function quarterOwners(s: Snapshot, root: SunNode): QuarterOwner[] {
+  if (s.rounds.length < 3) return [];
   const quarters = root.children.flatMap((c) => c.children);
-  if (quarters.length !== 4) return null;
+  if (quarters.length !== 4) return [];
   const out = eliminatedSet(s);
-  return quarters.map((q) => {
+  return quarters.map((q, i) => {
     // Leaves carry the round-0 entrants directly (buildSunburst), so eliminated players
     // are still enumerated and a null occupant is a TBD slot, never a lost one.
     const entrants: Player[] = [];
@@ -153,9 +157,12 @@ export function quarterOwners(s: Snapshot, root: SunNode): QuarterOwner[] | null
       const sp = p.seed ?? Infinity, so = owner.seed ?? Infinity;
       if (sp < so || (sp === so && (p.ranking ?? Infinity) < (owner.ranking ?? Infinity))) owner = p;
     }
+    const short = owner ? surname(owner.name) : `Quarter ${i + 1}`;
     return {
       nodeId: q.id,
+      title: owner ? `${short}'s quarter` : short, short,
       playerId: owner?.id ?? null,
+      country: owner?.country ?? "",
       seed: owner?.seed ?? null,
       out: owner != null && out.has(owner.id),
     };
@@ -165,23 +172,19 @@ export function quarterOwners(s: Snapshot, root: SunNode): QuarterOwner[] | null
 /**
  * Human name for a focusable section of the draw, in draw-sheet language: depth 1 is the
  * sheet's "Top half"/"Bottom half" (r.0 / r.1), a quarter is named for its drawn-top-seed
- * owner ("Sinner's quarter" — see quarterOwners; the name survives the owner's exit), and
- * anything else falls back to its own round ("QF section"). Unknown ids → "".
+ * owner (see quarterOwners; the name survives the owner's exit), and anything else falls
+ * back to its own round ("R16 section"). Unknown ids → "".
  */
-export function sectionTitle(s: Snapshot, root: SunNode, id: string): string {
-  if (id === root.id) return "Full draw";
+export function sectionName(s: Snapshot, root: SunNode, id: string): SectionName {
+  const same = (name: string): SectionName => ({ title: name, short: name });
+  if (id === root.id) return same("Full draw");
   const node = nodeAt(root, id);
-  if (!node) return "";
-  if (node.depth === 1) return node.id === `${root.id}.0` ? "Top half" : "Bottom half";
-  const last = surname(s.players[node.occupant ?? ""]?.name ?? "");
-  if (!node.children.length) return last;             // a single slot (hand-crafted id): just the player
-  if (node.depth === 2) {
-    // a quarter belongs to its drawn top seed, NOT whoever currently leads it; an
-    // owner-less (all-TBD) quarter falls through to the round fallback below
-    const owner = quarterOwners(s, root)?.find((q) => q.nodeId === node.id)?.playerId;
-    const p = owner ? s.players[owner] : undefined;
-    if (p) return `${surname(p.name)}'s quarter`;
-  }
+  if (!node) return same("");
+  if (node.depth === 1) return same(node.id === `${root.id}.0` ? "Top half" : "Bottom half");
+  const last = surnameOf(s, node.occupant);
+  if (!node.children.length) return same(last);       // a single slot (hand-crafted id): just the player
+  const quarter = node.depth === 2 ? quarterOwners(s, root).find((q) => q.nodeId === node.id) : undefined;
+  if (quarter) return quarter;
   const ri = s.rounds.length - 1 - node.depth;        // the node's own match round
-  return ri >= 0 ? `${roundAbbrev(ri, s.rounds)} section` : last;
+  return same(ri >= 0 ? `${roundAbbrev(ri, s.rounds)} section` : last);
 }

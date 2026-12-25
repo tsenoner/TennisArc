@@ -2,30 +2,21 @@
 .panel h2 { margin: 0 2px 4px; font-size: var(--fs-s); font-weight: 600; color: var(--dim); }
 .panel-empty { padding: 8px 2px; color: var(--dim); font-size: var(--fs-s); }
 .row { display: grid; gap: 10px; align-items: center; width: 100%; min-height: max(36px, var(--tap)); padding: 0 8px;
-  border: 0; border-radius: var(--r-s); background: none; text-align: left; font-size: 14px; }
+  border-radius: var(--r-s); text-align: left; font-size: 14px; }
 .row-who { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.nm { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-@media (hover: hover) { .row:hover { background: var(--hover); } }
-/* the picked player: their path is lit on the wheel until they are pressed again */
-.row.row-pinned { background: var(--on); color: var(--on-ink); }
-.row.row-pinned * { color: inherit; }
+@media (hover: hover) { .row:not(.row-pinned):hover { background: var(--hover); } }
 
 .lb-row { grid-template-columns: 18px minmax(0, 1fr) 56px 44px; }
-.lb-rank { color: var(--dim); text-align: right; font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
-.lb-bar { height: 6px; border-radius: 3px; background: var(--inset-2); overflow: hidden; }
-.lb-bar > span { display: block; height: 100%; background: var(--accent); }
+.lb-row .bar i { background: var(--accent); }
 .lb-time { text-align: right; font-variant-numeric: tabular-nums; }
 
-.sp-sort { display: flex; margin-bottom: 12px; }
-.sp-sort .ctrl { flex: 1; }
+.seed-panel .seg { margin-bottom: 12px; }
 .seeds-in { margin: 0 2px 10px; }
 .seeds-top { display: flex; justify-content: space-between; margin-bottom: 6px; font-size: var(--fs-s); }
-.seeds-track { height: 6px; border-radius: 3px; background: var(--inset-2); overflow: hidden; }
-.seeds-track span { display: block; height: 100%; background: var(--seed); }
+.seeds-in .bar i { background: var(--seed); }
 .sp-row { grid-template-columns: 24px minmax(0, 1fr) auto; }
-.sp-row:not(.on, .row-pinned) { color: var(--dim); }
+.sp-row:not(.on) { color: var(--dim); }
 .sp-row.on .nm { font-weight: 700; }
-.sp-seed { color: var(--dim); text-align: right; font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
 .sp-tag { flex: none; color: var(--dim); font-size: var(--fs-xs); }
 .sp-tag.upset { color: var(--upset); }
 .sp-meta { display: inline-flex; align-items: center; gap: 10px; white-space: nowrap; font-size: var(--fs-s); font-variant-numeric: tabular-nums; }

@@ -1,4 +1,4 @@
-import { setWinner, type SetScore, type Tour } from "./model";
+import { otherSide, setWinner, type SetScore, type Side, type Tour } from "./model";
 
 /** ATP slams are best-of-5, WTA best-of-3 — the single home of the tour→format rule. */
 export const bestOfForTour = (tour: Tour): 3 | 5 => (tour === "ATP" ? 5 : 3);
@@ -9,16 +9,15 @@ export const setsToWin = (bestOf: 3 | 5): 2 | 3 => (bestOf === 5 ? 3 : 2);
  *  anything unrecognized suppresses the chip rather than guessing (fail quiet, never wrong-loud). */
 interface PointStateInput {
   pts: { p1: string; p2: string };
-  serving?: "p1" | "p2";
+  serving?: Side;
   games: { p1: number; p2: number };   // games in the current set
   sets: { p1: number; p2: number };    // completed sets won
   bestOf: 3 | 5;
 }
 type Chip = "BP" | "SP" | "MP";
-interface PointState { chip: Chip; side: "p1" | "p2" }
+interface PointState { chip: Chip; side: Side }
 
-/** Spelled-out meaning for the .ms-chip abbreviation, for its aria-label (the visible text is the
- *  terse "BP"/"SP"/"MP" — screen-reader users get the full phrase instead). */
+/** What the card calls each one. */
 export const CHIP_LABEL: Record<Chip, string> =
   { BP: "break point", SP: "set point", MP: "match point" };
 
@@ -29,7 +28,6 @@ const RANK: Record<string, number> = { "0": 0, "15": 1, "30": 2, "40": 3, "A": 4
 // Prototype-safe key check, es2020-safe at runtime (Object.hasOwn is ES2022 — the build
 // targets es2020, so it would throw on Safari ≤15.3 / Chrome ≤92 despite the tsconfig lib).
 const isGamePts = (s: string): boolean => Object.prototype.hasOwnProperty.call(RANK, s);
-const other = (s: "p1" | "p2"): "p1" | "p2" => (s === "p1" ? "p2" : "p1");
 
 export function pointState(i: PointStateInput): PointState | null {
   const toWin = setsToWin(i.bestOf);
@@ -70,7 +68,7 @@ export function pointState(i: PointStateInput): PointState | null {
     const gamePoint = (mine === 3 && theirs < 3) || mine === 4;
     if (!gamePoint) continue;                       // at most one side can hold game point
     const gWin = i.games[side] + 1;
-    if (gWin >= 6 && gWin - i.games[other(side)] >= 2) return { chip: setChip(side), side };
+    if (gWin >= 6 && gWin - i.games[otherSide(side)] >= 2) return { chip: setChip(side), side };
     // `serving` rides the overlay poll: a game-boundary flip can mislabel a BP for up to one tick —
     // accepted transient (no reliable client-side signal exists), self-corrects on the next live poll.
     if (i.serving && i.serving !== side) return { chip: "BP", side };

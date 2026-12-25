@@ -4,16 +4,19 @@ import type { Match } from "../model";
 import { isUndecidedInPlay } from "../model";
 import { renderTip, type CardModel } from "../render/readout";
 
-/** A player id ("" = nobody), or both contenders of an in-play match. Compared by identity. */
+/** A player id ("" = nobody), or both contenders of an in-play match. */
 type PathTarget = string | readonly string[];
+const idsOf = (t: PathTarget): readonly string[] => (typeof t === "string" ? (t ? [t] : []) : t);
 
 export interface Hover {
-  /** Adopt a fresh draw (null while none is on screen) and re-light its pinned path. */
+  /** Adopt a fresh draw (null while none is on screen): outline its match and light what should be lit. */
   attach(model: CardModel | null): void;
 }
 
 export function createHover(root: HTMLElement, signal: AbortSignal): Hover {
+  const sunburst = root.querySelector<HTMLElement>(".sunburst")!; // part of the fixed skeleton
   let model: CardModel | null = null;
+  let under: HTMLElement | null = null; // whatever names a player under the pointer
 
   // ---- the tip ---- (outside root, so no redraw can take it away mid-hover)
   const tip = document.createElement("div");
@@ -30,7 +33,7 @@ export function createHover(root: HTMLElement, signal: AbortSignal): Hover {
     if (!model || !arc) { hideTip(); return; }
     if (arc !== tipArc) {
       tipArc = arc;
-      tip.innerHTML = renderTip(model, arc.dataset.occupant || null, arc.dataset.match, arc.classList.contains("projected"));
+      tip.innerHTML = renderTip(model, arc.dataset.id!);
       tip.hidden = !tip.innerHTML;
       tipW = tip.offsetWidth; tipH = tip.offsetHeight; // measured once per arc, not per move
     }
@@ -43,24 +46,20 @@ export function createHover(root: HTMLElement, signal: AbortSignal): Hover {
   };
 
   // ---- the lit path ----
+  let lit = "";
   let litNodes: Element[] = []; // so a move can clear them without re-querying
-  let lit: PathTarget | null = null;
   const light = (target: PathTarget): void => {
-    if (target === lit) return;
-    lit = target;
+    const ids = idsOf(target), key = ids.join();
+    // Same path on the same wheel. A redraw may have replaced the wheel, and the marks went with it.
+    if (key === lit && (!key || litNodes[0]?.isConnected)) return;
+    lit = key;
     for (const n of litNodes) n.classList.remove("arc-hl");
-    litNodes = [];
-    const sunburst = root.querySelector(".sunburst");
-    if (!sunburst) return;
-    const ids = typeof target === "string" ? (target ? [target] : []) : target;
     // Each id comes from a data-occupant, read back DECODED (the browser undoes the escapeHtml applied
     // when the arc was written). CSS.escape escapes that decoded value for the selector, so the two
     // escapers act on different layers and need not match byte-for-byte. The lit player's own corner
     // stays bright too: on touch every arc tap pins, so it would otherwise sit dimmed for good.
-    if (ids.length) {
-      litNodes = [...sunburst.querySelectorAll(ids.map((id) =>
-        `path.arc[data-occupant="${CSS.escape(id)}"], .corner[data-occupant="${CSS.escape(id)}"]`).join(", "))];
-    }
+    litNodes = !ids.length ? [] : [...sunburst.querySelectorAll(ids.map((id) =>
+      `path.arc[data-occupant="${CSS.escape(id)}"], .corner[data-occupant="${CSS.escape(id)}"]`).join(", "))];
     for (const n of litNodes) n.classList.add("arc-hl");
     sunburst.classList.toggle("arc-dim-mode", litNodes.length > 0);
   };
@@ -72,10 +71,6 @@ export function createHover(root: HTMLElement, signal: AbortSignal): Hover {
   // single path: the loser's run is over (hover still previews it).
   let pin: PathTarget = "";
   let pair: Match | null = null;
-  const resolvePin = ({ pinned, match: m }: CardModel): void => {
-    pair = m && isUndecidedInPlay(m) && m.p1 && m.p2 ? m : null;
-    pin = pair ? [pair.p1!, pair.p2!] : pinned ?? "";
-  };
 
   /** What a hover should light: the hovered player's own path — EXCEPT over the selected pair's own
    *  arcs (list rows carry no data-match, so they can't false-positive), which keep both contenders
@@ -97,10 +92,11 @@ export function createHover(root: HTMLElement, signal: AbortSignal): Hover {
     // fallback covers a null return — point off-viewport, or a test env without elementFromPoint.
     const probe = e.pointerType === "mouse" ? null : document.elementFromPoint(e.clientX, e.clientY);
     const el = (probe ?? (e.target as Element | null))?.closest<HTMLElement>("[data-occupant]") ?? null;
+    under = el;
     showTip(el?.matches("path.arc") ? el : null, e);
     light(hoverTarget(el));
   }, { signal });
-  const leave = (): void => { hideTip(); light(pin); };
+  const leave = (): void => { under = null; hideTip(); light(pin); };
   root.addEventListener("pointerleave", leave, { capture: true, signal });
   root.addEventListener("pointercancel", leave, { signal });
   // A lifted finger is done looking; a mouse button coming up is not.
@@ -108,14 +104,15 @@ export function createHover(root: HTMLElement, signal: AbortSignal): Hover {
 
   return {
     attach(next) {
-      light("");           // the wheel may have survived this redraw: clear its marks before re-lighting
-      lit = null;
       model = next;
-      pin = ""; pair = null;
       if (tipArc && !tipArc.isConnected) hideTip();
-      if (!model) return;
-      resolvePin(model);
-      light(pin);
+      if (under && !under.isConnected) under = null;
+      const m = next?.match;
+      pair = m && isUndecidedInPlay(m) && m.p1 && m.p2 ? m : null;
+      pin = pair ? [pair.p1!, pair.p2!] : next?.pinned ?? "";
+      light(hoverTarget(under)); // a score arriving mid-hover leaves the hovered path lit
+      const arc = next?.selectedArc && sunburst.querySelector(`path.arc[data-id="${CSS.escape(next.selectedArc)}"]`);
+      sunburst.querySelector(".arc-sel")?.setAttribute("d", (arc && arc.getAttribute("d")) || "");
     },
   };
 }

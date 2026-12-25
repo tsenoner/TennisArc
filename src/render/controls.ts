@@ -4,7 +4,7 @@ import type { SeedSort } from "../derive/standings";
 import type { SlamIndex, Tour } from "../model";
 import { availableYears, slamsForYear } from "../slams";
 import type { Theme } from "../theme";
-import { escapeHtml, icon } from "./html";
+import { escapeHtml, icon, segBtn } from "./html";
 
 const DIM_LABELS: Record<ColorDim, string> = { time: "Court time", seed: "Seeds", country: "Nations" };
 
@@ -13,8 +13,7 @@ export function renderControls(opts: {
   index?: SlamIndex; year?: number; slam?: string;
   slamOpen?: boolean; helpOpen?: boolean;
 }): string {
-  const tourBtn = (t: Tour) =>
-    `<button class="ctrl${opts.tour === t ? " active" : ""}" data-action="tour" data-tour="${t}" aria-pressed="${opts.tour === t}">${t}</button>`;
+  const tourBtn = (t: Tour) => segBtn("tour", "tour", t, t, opts.tour === t);
   return (
     `<header class="controls">` +
     `<a class="brand" href="/" aria-label="TennisArc home">` +
@@ -40,7 +39,7 @@ function renderSlamPicker(opts: { tour: Tour; index?: SlamIndex; year?: number; 
   // The same controls render twice: as a plain button group in the bar, and as ARIA menu items inside
   // the role="menu" popover. Only the roles differ.
   const yearStep = (dir: "left" | "right", target: number | undefined, menu: boolean) =>
-    `<button class="ctrl icon-btn yr-step"${menu ? ' role="menuitem"' : ""} data-action="year" data-year="${target ?? ""}"` +
+    `<button class="ctrl icon-btn"${menu ? ' role="menuitem"' : ""} data-key="year-${dir}" data-action="year" data-year="${target ?? ""}"` +
     `${target == null ? " disabled" : ""} aria-label="${dir === "left" ? "Previous" : "Next"} year">${icon(dir)}</button>`;
   const slamBtn = (s: (typeof slots)[number], menu: boolean) => {
     const on = opts.slam === s.slam;
@@ -51,7 +50,7 @@ function renderSlamPicker(opts: { tour: Tour; index?: SlamIndex; year?: number; 
   };
   const inner = (menu: boolean) =>
     `<div class="yr-row">${yearStep("left", years[i + 1], menu)}<span class="yr">${opts.year}</span>` +
-    `${yearStep("right", i > 0 ? years[i - 1] : undefined, menu)}</div>` +
+    `${yearStep("right", years[i - 1], menu)}</div>` +
     slots.map((s) => slamBtn(s, menu)).join("");
   const cur = slots.find((s) => s.slam === opts.slam);
   return (
@@ -67,9 +66,8 @@ function renderSlamPicker(opts: { tour: Tour; index?: SlamIndex; year?: number; 
 
 /** The lens switch: one choice sets both what the wheel's colours mean and which list is below. */
 export function renderLensBar(dim: ColorDim): string {
-  const tab = (d: ColorDim) =>
-    `<button class="ctrl${dim === d ? " active" : ""}" aria-pressed="${dim === d}" data-action="colordim" data-dim="${d}">${DIM_LABELS[d]}</button>`;
-  return `<div class="seg lens-seg" role="group" aria-label="Colour the wheel by">${COLOR_DIMS.map(tab).join("")}</div>`;
+  const tab = (d: ColorDim) => segBtn("colordim", "dim", d, DIM_LABELS[d], dim === d);
+  return `<div class="seg wide lens-seg" role="group" aria-label="Colour the wheel by">${COLOR_DIMS.map(tab).join("")}</div>`;
 }
 
 /** The key to the wheel's colours. It heads the lens's list. */

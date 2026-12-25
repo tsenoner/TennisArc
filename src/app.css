@@ -1,4 +1,4 @@
-/* Order matters only where files say so: base (tokens, primitives) first, motion last. */
+/* base first (tokens, primitives): the rest builds on it. */
 @import "./styles/base.css";
 @import "./styles/header.css";
 @import "./styles/stage.css";
@@ -6,4 +6,3 @@
 @import "./styles/card.css";
 @import "./styles/panels.css";
 @import "./styles/help.css";
-@import "./styles/motion.css";

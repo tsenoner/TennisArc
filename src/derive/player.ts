@@ -1,5 +1,5 @@
 // Facts about one player: age, ratings, display name, nation.
-import type { Player } from "../model";
+import type { Player, Side, Snapshot } from "../model";
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
@@ -44,6 +44,8 @@ export function birthFacts(birthdate: string | null, refISO: string): BirthFacts
 
 /** The last word of a full name — the form every space-starved label uses. */
 export const surname = (name: string): string => name.split(" ").pop() || name;
+/** The same for a player id; "" for an open slot. */
+export const surnameOf = (s: Snapshot, id: string | null | undefined): string => surname(s.players[id ?? ""]?.name ?? "");
 
 /** Display bucket for a player's nation: blank/unknown countries group under "—". ONE policy
  *  shared by the panel rows (countryBreakdown), the wheel spotlight (colorScale) and the
@@ -66,6 +68,13 @@ export function surfaceElo(p: Player, surface: string): number | null {
 /** ELO win-probability of A over B (standard logistic, base 10 / 400). */
 export function winProbability(eloA: number, eloB: number): number {
   return 1 / (1 + Math.pow(10, (eloB - eloA) / 400));
+}
+
+/** Who the surface ratings expect to win, and how strongly; null when either is unrated or they are level. */
+export function eloFavourite(p1: Player | undefined, p2: Player | undefined, surface: string): { side: Side; pct: number } | null {
+  const a = p1 ? surfaceElo(p1, surface) : null, b = p2 ? surfaceElo(p2, surface) : null;
+  if (a == null || b == null || a === b) return null;
+  return { side: a > b ? "p1" : "p2", pct: Math.round(winProbability(Math.max(a, b), Math.min(a, b)) * 100) };
 }
 
 /**

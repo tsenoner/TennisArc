@@ -25,6 +25,11 @@ const LIVE_HATCH =
   `<pattern id="liveHatch" patternUnits="userSpaceOnUse" width="5" height="5" patternTransform="rotate(45)">` +
   `<line class="live-hatch-line" x1="2.5" y1="0" x2="2.5" y2="5"></line></pattern>`;
 
+// The outline of the match on the card: its own path over the others, because an arc's own stroke would sit
+// half under its neighbours. Empty here. hover.ts gives it a shape, so picking a match redraws one path and
+// not the wheel.
+const OUTLINE = `<path class="arc-sel" aria-hidden="true"></path>`;
+
 export interface SunburstLabels {
   anchors: Set<string>;
   text: (occupant: string) => string;
@@ -68,14 +73,13 @@ export interface SunburstOptions {
   labels?: SunburstLabels;
   rings?: RingLabel[];
   eliminated?: Set<string>;   // players knocked out — their decided arcs dim
-  selectedId?: string;        // the arc whose match is on the card — outlined
 }
 
 /** Render the sunburst as a self-contained SVG string (centred), with optional write-once
  *  curved labels and a 12-o'clock round axis. */
 export function renderSunburst(
   arcs: LayoutArc[], color: (arc: LayoutArc) => string, size: number,
-  { labels, rings = [], eliminated, selectedId }: SunburstOptions = {},
+  { labels, rings = [], eliminated }: SunburstOptions = {},
 ): string {
   const c = size / 2;
   const out: LabelSink = { defs: [], texts: [] };
@@ -91,10 +95,6 @@ export function renderSunburst(
       return `<text class="ring-label" font-size="9"><textPath href="#${id}" startOffset="50%" text-anchor="middle">${escapeHtml(rg.label)}</textPath></text>`;
     })
     .join("");
-
-  // its own path, over the others: an arc's own stroke would sit half under its neighbours
-  const selected = arcs.find((a) => a.id === selectedId);
-  const outline = selected ? `<path class="arc-sel" d="${arcGen(selected) ?? ""}" aria-hidden="true"></path>` : "";
 
   let centerSched = "";   // the root disc's sched tag, surfaced to AT through the aria-label below
   const paths = arcs
@@ -124,7 +124,7 @@ export function renderSunburst(
             emitArcLabel(out, a, { text: st.base, short: st.short, full: st.full, cls: schedMods(st) });
           } else if (a.depth === 0) {
             // The unfocused ROOT — the final's slot. A focused hub (y0 === 0 under zoom,
-            // original depth > 0) keeps its centre pill and crumbs instead.
+            // original depth > 0) keeps its centre pill instead.
             out.texts.push(renderCenterSched(a, st));
             // AT-visible via the svg aria-label even when the tag can't fit. "resumes" is spelled
             // out only here: a sighted user reads the amber paused arc, an AT user has just this
@@ -156,7 +156,7 @@ export function renderSunburst(
     `<svg viewBox="0 0 ${size} ${size}" preserveAspectRatio="xMidYMid meet" ` +
     `role="img" aria-label="Tournament bracket sunburst${liveNote}${schedNote}">` +
     `<g transform="translate(${c},${c})">` +
-    `<defs>${out.defs.join("")}</defs>${paths}${outline}${out.texts.join("")}${ringTexts}</g></svg>`
+    `<defs>${out.defs.join("")}</defs>${paths}${OUTLINE}${out.texts.join("")}${ringTexts}</g></svg>`
   );
 }
 

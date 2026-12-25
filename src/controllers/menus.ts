@@ -4,9 +4,8 @@ import type { AppState } from "./state";
 export interface SlamMenu {
   /** Open the menu, or close it if it is open. Focus goes in with it, or back to its trigger. */
   toggle(): void;
-  /** Close it and hand focus back to its trigger. */
+  /** Close it, if it is open, and hand focus back to its trigger. */
   dismiss(): void;
-  focusTrigger(): void;
 }
 
 export function createSlamMenu(
@@ -14,13 +13,12 @@ export function createSlamMenu(
 ): SlamMenu {
   const items = () =>
     [...root.querySelectorAll<HTMLElement>('.dd-pop [role^="menuitem"]:not([disabled])')];
-  const focusTrigger = (): void => root.querySelector<HTMLElement>('[data-action="toggle-menu"]')?.focus();
   const show = (open: boolean): void => { state.slamMenuOpen = open; drawHeader(); };
 
   const dismiss = (): void => {
     if (!state.slamMenuOpen) return;
     show(false);
-    focusTrigger();
+    root.querySelector<HTMLElement>('[data-action="toggle-menu"]')?.focus();
   };
 
   // Outside-tap closes an open menu — and nothing else: the click that follows the press is swallowed, so
@@ -60,6 +58,5 @@ export function createSlamMenu(
       else { show(true); (root.querySelector<HTMLElement>('.dd-pop [aria-checked="true"]') ?? items()[0])?.focus(); }
     },
     dismiss,
-    focusTrigger,
   };
 }

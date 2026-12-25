@@ -61,7 +61,7 @@ export function createNavigation(
   };
 
   // A focus id must name a real node in the CURRENT draw — stale ids (a hash popped after a slam
-  // switch, hand-edited URLs) normalize to "no focus" rather than rendering crumbs for a section that
+  // switch, hand-edited URLs) normalize to "no focus" rather than rendering a zoom into a section that
   // doesn't exist. Walked on the snapshot tree, not the DOM: a focused render holds only its subtree.
   const normalizeFocus = (id: string | undefined): string | undefined => {
     const snap = currentSnap(state);

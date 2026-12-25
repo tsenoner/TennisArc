@@ -1,16 +1,18 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from "vitest";
-import { type QuarterLabel, renderQuarterCorners, renderZoomCorners } from "./quarters";
+import type { QuarterOwner } from "../derive/bracket";
+import { renderQuarterCorners, renderZoomCorners } from "./quarters";
 
 const dom = (html: string) => { const el = document.createElement("div"); el.innerHTML = html; return el; };
 const place = (el: Element) => el.className.split(" ")[1];
 
 describe("renderQuarterCorners", () => {
-  const quarters: QuarterLabel[] = [
-    { nodeId: "r.0.0", playerId: "p0", surname: "O'Sinner", country: "ITA", seed: 1, out: true },
-    { nodeId: "r.0.1", playerId: "p8", surname: "Alcaraz", country: "ESP", seed: null, out: false },
-    { nodeId: "r.1.0", playerId: "p16", surname: "Zverev", country: "GER", seed: 17, out: false },
-    { nodeId: "r.1.1", playerId: null, surname: "", country: "", seed: null, out: false },
+  const owned = (name: string) => ({ short: name, title: `${name}'s quarter` });
+  const quarters: QuarterOwner[] = [
+    { nodeId: "r.0.0", playerId: "p0", ...owned("O'Sinner"), country: "ITA", seed: 1, out: true },
+    { nodeId: "r.0.1", playerId: "p8", ...owned("Alcaraz"), country: "ESP", seed: null, out: false },
+    { nodeId: "r.1.0", playerId: "p16", ...owned("Zverev"), country: "GER", seed: 17, out: false },
+    { nodeId: "r.1.1", playerId: null, title: "Quarter 4", short: "Quarter 4", country: "", seed: null, out: false },
   ];
   const btns = [...dom(renderQuarterCorners(quarters)).querySelectorAll("button")];
 
@@ -33,10 +35,10 @@ describe("renderQuarterCorners", () => {
 });
 
 describe("renderZoomCorners", () => {
-  const link = (id: string, label: string) => ({ id, label });
+  const link = (id: string, title: string, short = title) => ({ id, title, short });
   it("shortens a section to its owner's name, keeping the full title for assistive tech", () => {
     const el = dom(renderZoomCorners({
-      title: "Fritz's quarter", up: link("r.1", "Bottom half"), prev: link("r.0.1", "Auger-Aliassime's quarter"), next: link("r.1.1", "R16 section"),
+      title: "Fritz's quarter", up: link("r.1", "Bottom half"), prev: link("r.0.1", "Auger-Aliassime's quarter", "Auger-Aliassime"), next: link("r.1.1", "R16 section"),
     }));
     expect(el.querySelector("nav")!.getAttribute("aria-label")).toBe("Zoomed to Fritz's quarter");
     expect(el.querySelector(".bl")!.textContent).toBe("Auger-Aliassime");
