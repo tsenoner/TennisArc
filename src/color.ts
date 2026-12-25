@@ -9,25 +9,26 @@ export const COLOR_DIMS: ColorDim[] = ["time", "seed", "country"];
 
 // Arc fills are SVG presentation attributes, which can't hold var() — so the wheel's
 // surface tones (empty/muted/highlight) carry explicit per-theme values instead, each
-// recessive against its own --bg rather than a fixed dark slate.
-const NEUTRAL = { dark: "#3a4350", light: "#cfcbc1" } as const;
+// recessive against its own --bg rather than a fixed dark slate. The exported ones are repeated in the
+// stylesheets (legend, panels); theme-sync.test.ts holds the copies together.
+export const NEUTRAL = { dark: "#3a4350", light: "#cfcbc1" } as const;
 // time: cool → gold → clay
-const HEAT = interpolateRgbBasis(["#2f6f8f", "#d9a441", "#e0683c"]);
+export const HEAT_STOPS = ["#2f6f8f", "#d9a441", "#e0683c"];
+const HEAT = interpolateRgbBasis(HEAT_STOPS);
 // seed: four DISCRETE seeding bands (1–4, 5–8, 9–16, 17–32) rather than a continuous rank ramp —
 // each classic seed tier reads as one solid block on the wheel. Same violet family as before
 // (a deliberately different hue from HEAT so the Seed lens never reads like the Time lens):
 // brightest pale lilac = the top 1–4 band, deepest indigo = the 17–32 band.
 const SEED_TIER_MAX = [4, 8, 16, 32] as const;                                  // inclusive upper rank of each band
-const SEED_TIER_STOPS = ["#e2cdff", "#a36bff", "#6d3fd4", "#352170"] as const;  // bands 1-4 → 17-32 (pale → deep)
+export const SEED_TIER_STOPS = ["#e2cdff", "#a36bff", "#6d3fd4", "#352170"] as const;  // bands 1-4 → 17-32 (pale → deep)
 /** The seeding-band colour for a 1..32 rank (seed# or ELO position); null when the rank is
  *  absent (unseeded / no ELO) or past the top 32. */
 export function seedTierColor(rank: number | null | undefined): string | null {
   if (rank == null) return null;
-  for (let i = 0; i < SEED_TIER_MAX.length; i++) if (rank <= SEED_TIER_MAX[i]) return SEED_TIER_STOPS[i];
-  return null;
+  return SEED_TIER_STOPS[SEED_TIER_MAX.findIndex((max) => rank <= max)] ?? null;
 }
 const COUNTRY_MUTED = { dark: "#2c3744", light: "#e2ded4" } as const;
-const COUNTRY_HL = { dark: "#4ea1ff", light: "#1b63b4" } as const;   // keep in sync with --country in app.css
+export const COUNTRY_HL = { dark: "#4ea1ff", light: "#1b63b4" } as const;
 
 /** The per-arc inputs a colour function reads: who occupies the arc, which ring (depth) it is,
  *  and whether the arc is a projection (no decided result feeding it yet). */

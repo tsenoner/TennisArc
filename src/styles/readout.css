@@ -1,0 +1,43 @@
+/* readout card — a legible frosted card naming the hovered/pinned player; on desktop it
+   waits at the chart's top-left corner (the finalist pill holds the centre), on phones it
+   docks as a strip above the chart (media block below) */
+.readout { position: absolute; top: 10px; left: 10px; width: 158px; text-align: center; pointer-events: none; }
+.readout.filled { padding: 9px 12px; border-radius: 14px; border: 1px solid var(--line);
+  background: var(--panel);  /* opaque fallback for browsers without color-mix() */
+  background: color-mix(in srgb, var(--bg) 82%, transparent);
+  -webkit-backdrop-filter: blur(3px); backdrop-filter: blur(3px);
+  box-shadow: 0 6px 22px rgba(0, 0, 0, .38); }
+.readout .ro-ctry { font-size: 11px; letter-spacing: .08em; color: var(--dim); }
+.readout .ro-name { font-weight: 700; font-size: 16px; line-height: 1.2; margin-top: 2px; }
+.readout .ro-meta { font-size: 11px; color: var(--dim); margin-top: 2px; line-height: 1.4; }
+.readout .ro-elo { font-size: 11px; color: var(--teal); margin-top: 2px; }
+.readout.projected .ro-name { font-style: italic; }
+
+/* the float card waits at the chart's top-left corner; idle (nothing hovered, pinned, or
+   focused) it would only duplicate the finalist pill, so it blanks out */
+.ro-float.ro-idle { visibility: hidden; }
+/* while a match is selected the strip already names both players — the readout would only
+   duplicate it (corner card over the strip >960px; a SECOND stacked strip ≤960px), so it
+   hides on every viewport. */
+.readout.has-match { display: none; }
+
+/* narrow windows: the corner would sit on the wheel itself, so the card docks as a strip
+   above the chart instead (visibility still blanks it idle — the box holds the row's
+   height so the chart never jumps; phones refine the strip further in the block below) */
+@media (max-width: 960px) {
+  .ro-float { position: static; order: -1; width: auto; min-height: 40px;
+    display: flex; flex-wrap: wrap; justify-content: center; align-items: baseline;
+    column-gap: 8px; row-gap: 0; margin: 0 0 4px; text-align: left; }
+}
+
+@media (max-width: 720px) {
+  /* phone refinements to the strip the ≤960 block already lays out — a 158px card centred on
+     a ~365px chart would bury the F/SF/QF/R16 rings, so the readout leaves the wheel entirely;
+     here it only gets tighter padding/fonts for the small viewport */
+  .readout.filled { padding: 6px 10px; }
+  .readout .ro-ctry, .readout .ro-meta, .readout .ro-elo { margin-top: 0; font-size: 10.5px; }
+  .readout .ro-name { font-size: 14px; margin-top: 0; }
+  /* …and the idle strip stays visible (it names the finalist as before); desktop blanks the
+     idle card because it would only echo the centre pill, but the phone strip IS that readout */
+  .readout.ro-idle { visibility: visible; }
+}

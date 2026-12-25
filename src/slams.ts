@@ -1,14 +1,14 @@
 import type { AvailableSlam, SlamIndex, SlamStatus, Tour } from "./model";
 
 export const SLAM_ORDER = ["australian-open", "roland-garros", "wimbledon", "us-open"] as const;
-export const SLAM_ABBR: Record<string, string> = {
+const SLAM_ABBR: Record<string, string> = {
   "australian-open": "AO", "roland-garros": "RG", wimbledon: "W", "us-open": "US",
 };
-export const SLAM_SURFACE: Record<string, string> = {
+const SLAM_SURFACE: Record<string, string> = {
   "australian-open": "Hard", "roland-garros": "Clay", wimbledon: "Grass", "us-open": "Hard",
 };
 
-export interface SlamSlot { slam: string; abbr: string; surface: string; entry: AvailableSlam | null; }
+interface SlamSlot { slam: string; abbr: string; surface: string; entry: AvailableSlam | null; }
 
 const orderIdx = (slam: string): number => {
   const i = (SLAM_ORDER as readonly string[]).indexOf(slam);

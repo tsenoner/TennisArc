@@ -18,7 +18,7 @@ const ROUND_NAMES: Record<number, string> = {
   8: "Quarterfinal", 4: "Semifinal", 2: "Final",
 };
 
-export interface SyntheticOpts { tour: Tour; drawSize: number; seed?: number; completedRounds?: number; }
+interface SyntheticOpts { tour: Tour; drawSize: number; seed?: number; completedRounds?: number; }
 
 /** Build a balanced single-elimination draw with deterministic pseudo-results. */
 export function makeSyntheticSnapshot(opts: SyntheticOpts): Snapshot {

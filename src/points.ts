@@ -7,14 +7,14 @@ export const setsToWin = (bestOf: 3 | 5): 2 | 3 => (bestOf === 5 ? 3 : 2);
 /** Live current-game rules for the match strip: tiebreak detection and the single BP/SP/MP
  *  chip. Inputs are the RAW feed point strings ("0"|"15"|"30"|"40"|"A", digits in tiebreaks);
  *  anything unrecognized suppresses the chip rather than guessing (fail quiet, never wrong-loud). */
-export interface PointStateInput {
+interface PointStateInput {
   pts: { p1: string; p2: string };
   serving?: "p1" | "p2";
   games: { p1: number; p2: number };   // games in the current set
   sets: { p1: number; p2: number };    // completed sets won
   bestOf: 3 | 5;
 }
-export interface PointState { tb: boolean; chip: "BP" | "SP" | "MP" | null; chipFor: "p1" | "p2" | null; }
+interface PointState { tb: boolean; chip: "BP" | "SP" | "MP" | null; chipFor: "p1" | "p2" | null; }
 
 /** Spelled-out meaning for the .ms-chip abbreviation, for its aria-label (the visible text is the
  *  terse "BP"/"SP"/"MP" — screen-reader users get the full phrase instead). */
@@ -40,8 +40,8 @@ export function pointState(i: PointStateInput): PointState {
   const toWin = setsToWin(i.bestOf);
   const finalSet = i.sets.p1 + i.sets.p2 === i.bestOf - 1;
   const tb = isTiebreak(i.games.p1, i.games.p2);
-  // Stale-context guard: the games context rides the 30s list poll while the points ride the
-  // 8s pbp poll — a DECIDED last set means the new set hasn't been appended yet, so any chip
+  // Stale-context guard: the games context rides the slower overlay poll while the points ride
+  // their own — a DECIDED last set means the new set hasn't been appended yet, so any chip
   // computed from it is stale-loud. Suppress them all until the context catches up.
   if (decided(i.games)) return { tb, chip: null, chipFor: null };
   // Winning the current SET: MP if it completes the match for that side, else SP.
@@ -49,7 +49,7 @@ export function pointState(i: PointStateInput): PointState {
 
   if (tb) {
     // No serve attribution in a tiebreak (the server rotates every two points, faster than the
-    // 30s CX cadence) — so never BP; the tiebreak decides the set, so a lead at target−1+ is SP/MP.
+    // overlay reports it) — so never BP; the tiebreak decides the set, so a lead at target−1+ is SP/MP.
     // Stale-context guard: BOTH values reading as tennis-format points means the 6-6 games
     // context is stale and a NORMAL game is in progress (the set moved on to 7-6 or a new set) —
     // no reachable legit TB chip state has both sides in that set (a lead ≥1 with both in-set
@@ -76,7 +76,7 @@ export function pointState(i: PointStateInput): PointState {
     if (!gamePoint) continue;                       // at most one side can hold game point
     const gWin = i.games[side] + 1;
     if (gWin >= 6 && gWin - i.games[other(side)] >= 2) return { tb: false, chip: setChip(side), chipFor: side };
-    // `serving` rides the 30s overlay: a game-boundary flip can mislabel a BP for ≤30s —
+    // `serving` rides the overlay poll: a game-boundary flip can mislabel a BP for up to one tick —
     // accepted transient (no reliable client-side signal exists), self-corrects on the next live poll.
     if (i.serving && i.serving !== side) return { tb: false, chip: "BP", chipFor: side };
     return { tb: false, chip: null, chipFor: null }; // the server's plain game point
