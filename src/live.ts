@@ -17,7 +17,6 @@ export async function fetchLive(tour: Tour, slam: string): Promise<LiveRecord[] 
  *  Null on any failure or when there is no current game ({} body) — the caller keeps
  *  showing its last value and retries on the next tick. `no-store` for the same reason
  *  as fetchLive: the function's own s-maxage does the coalescing. */
-export type { CurrentGame } from "./model"; // the shape is named once, in model.ts (app.ts imports it from here)
 export async function fetchPbp(mid: string): Promise<CurrentGame | null> {
   return tryFetch<CurrentGame>(
     `/api/pbp?mid=${encodeURIComponent(mid)}`,
@@ -88,13 +87,12 @@ export function overlayLive(
     if (r.stage === 2) {
       patch.flash = { id: r.id, homeIsP1 };
       // Tiebreak (last set reads e.g. 6-6, or the rare 12-12+): CX (r.srv) rotates every two
-      // points, far faster than the 30s poll, so each tick would produce a differing patch and
-      // defeat samePatch. The client hides the serve dot in tiebreaks anyway, so omit `serving`.
+      // points, far faster than the overlay poll, so each tick would produce a differing patch and
+      // defeat samePatch. Omit `serving` instead, which leaves the strip without a serve dot.
       const last = r.sets[r.sets.length - 1];
       const inTb = last != null && isTiebreak(last[0], last[1]);
       if (r.srv && !inTb) {
-        const homeServes = r.srv === 1;
-        patch.serving = homeServes ? (homeIsP1 ? "p1" : "p2") : (homeIsP1 ? "p2" : "p1");
+        patch.serving = (r.srv === 1) === homeIsP1 ? "p1" : "p2";
       }
     }
     if (status === "finished") {

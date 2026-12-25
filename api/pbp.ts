@@ -1,9 +1,7 @@
-import type { VercelRequest, VercelResponse } from "@vercel/node";
-// .js extensions REQUIRED: unbundled ESM function (see api/live.ts for the full rule).
-import { fetchFeed } from "./_flashscore.js";
-import { parseCurrentGame } from "../ingest/flashscore.js";
+import type { ApiRequest, ApiResponse } from "./_http.js";
+import { fetchFeed, parseCurrentGame } from "./_flashscore.js"; // .js REQUIRED: see api/live.ts
 
-export default async function handler(req: VercelRequest, res: VercelResponse) {
+export default async function handler(req: ApiRequest, res: ApiResponse): Promise<void> {
   const mid = String(req.query.mid ?? "");
   if (!/^[A-Za-z0-9]{8}$/.test(mid)) {
     res.status(400).json({ error: "mid (8-char Flashscore match id) is required" });

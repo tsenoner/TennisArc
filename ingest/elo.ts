@@ -1,40 +1,37 @@
 import type { Player, PlayerElo, Tour } from "../src/model";
+import { fullKey } from "../src/names";
+import { fetchText } from "./sources";
 
 const ELO_URL: Record<Tour, string> = {
   ATP: "https://tennisabstract.com/reports/atp_elo_ratings.html",
   WTA: "https://tennisabstract.com/reports/wta_elo_ratings.html",
 };
 
-/** Lowercase, strip accents and any non-letter, for matching names across data sources. */
-export function normalizeName(name: string): string {
-  return name
-    .normalize("NFD")
-    .replace(/\p{Diacritic}/gu, "")
-    .toLowerCase()
-    .replace(/[^a-z]/g, "");
-}
-
 export interface EloEntry {
   name: string;
   elo: PlayerElo;
 }
 
-const stripTags = (s: string): string => s.replace(/<[^>]+>/g, "").replace(/&nbsp;/g, " ").trim();
 const numOrNull = (s: string): number | null => {
-  const v = Number.parseFloat(stripTags(s));
+  const v = Number.parseFloat(s);
   return Number.isFinite(v) ? v : null;
 };
+
+/** The text of every `<td>`, row by row, of a Tennis Abstract report page (header rows have none). */
+export function tableRows(html: string): string[][] {
+  return (html.match(/<tr[^>]*>[\s\S]*?<\/tr>/g) ?? []).map((row) =>
+    [...row.matchAll(/<td[^>]*>([\s\S]*?)<\/td>/g)].map((m) =>
+      m[1].replace(/<[^>]+>/g, "").replace(/&nbsp;|\u00a0/g, " ").trim()));
+}
 
 /** Parse a Tennis Abstract Elo ratings HTML table into a name→ratings map. */
 export function parseEloTable(html: string): Map<string, EloEntry> {
   const out = new Map<string, EloEntry>();
-  const rows = html.match(/<tr[^>]*>[\s\S]*?<\/tr>/g) ?? [];
-  for (const row of rows) {
-    const cells = [...row.matchAll(/<td[^>]*>([\s\S]*?)<\/td>/g)].map((m) => m[1]);
-    if (cells.length < 11) continue; // header / malformed rows have no <td>s
-    const name = stripTags(cells[1]);
+  for (const cells of tableRows(html)) {
+    if (cells.length < 11) continue;
+    const name = cells[1];
     if (!name) continue;
-    out.set(normalizeName(name), {
+    out.set(fullKey(name), {
       name,
       elo: {
         overall: numOrNull(cells[3]),
@@ -49,19 +46,16 @@ export function parseEloTable(html: string): Map<string, EloEntry> {
 
 /**
  * Mutate `players`: attach ELO from `elo` by normalized name.
- * `aliases` maps a normalized player name → the normalized ELO-table key for known mismatches.
  * Unmatched players get `elo: null`. Returns match stats for logging/curation.
  */
 export function applyElo(
   players: Record<string, Player>,
   elo: Map<string, EloEntry>,
-  aliases: Record<string, string> = {},
 ): { matched: number; unmatched: string[] } {
   let matched = 0;
   const unmatched: string[] = [];
   for (const p of Object.values(players)) {
-    const norm = normalizeName(p.name);
-    const entry = elo.get(aliases[norm] ?? norm);
+    const entry = elo.get(fullKey(p.name));
     if (entry) {
       p.elo = entry.elo;
       matched++;
@@ -75,7 +69,5 @@ export function applyElo(
 
 /** Fetch + parse the current Tennis Abstract Elo table for a tour (plain HTTPS, no Cloudflare). */
 export async function fetchElo(tour: Tour): Promise<Map<string, EloEntry>> {
-  const res = await fetch(ELO_URL[tour], { headers: { "User-Agent": "Mozilla/5.0 TennisArc/1.0" } });
-  if (!res.ok) throw new Error(`elo HTTP ${res.status} for ${tour}`);
-  return parseEloTable(await res.text());
+  return parseEloTable(await fetchText(ELO_URL[tour], "elo", tour));
 }

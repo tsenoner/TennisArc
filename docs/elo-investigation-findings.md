@@ -24,7 +24,7 @@ reporting, Wayback formalized)**. "Today" numbers measured against the live TA b
 > **2026-06-15 — §0 below SUPERSEDES parts of §2/§5 via a stronger method.** The from-scratch
 > reconstruction (§1–§11) approximated TA's board from Sackmann CSVs over deep history. A second,
 > independent attack — replaying TA's *own published monthly boards* forward one window at a time
-> (committed tooling [`ingest/elo-reverse/`](../ingest/elo-reverse/), `pnpm elo:scatter`) — reproduces the board to a
+> (committed tooling [`research/elo/`](../research/elo/), `pnpm elo:scatter`) — reproduces the board to a
 > few Elo per month, **byte-exact in clean windows**, and pins several parameters the reconstruction could
 > only guess. Where §0 and the older sections conflict, §0 is the measured truth.
 
@@ -51,7 +51,7 @@ dynamic workflow.
 the mid-2018 recompute boundary): whole-span per-transition median |err| = median-of-medians 3.0 (ATP) /
 1.4 (WTA)** — ATP 11/62 transitions ≤1 Elo, WTA **24/65 ≤1 (essentially exact), 41/65 ≤2**. **Many windows are
 BYTE-EXACT** (median |err| 0.00; one quiet window froze 441/444 players to within 0.1). Far tighter than the
-from-scratch meanAbs 11/7 (which was vs *today's* board only). Run `npx tsx ingest/elo-reverse/replay.ts
+from-scratch meanAbs 11/7 (which was vs *today's* board only). Run `npx tsx research/elo/replay.ts
 {ATP|WTA} --clean`.
 
 **Confirmed directly (each adversarially re-derived):**
@@ -140,7 +140,7 @@ are published verbatim and implemented — see §5.)
 
 Engine: `ingest/historical-elo.ts` (now incl. the dock — `LayoffDock` + `activeLayoffDays` + `layoffPenalty`).
 Per-tour config: `ingest/elo-config.ts` (`TA_LAYOFF_DOCK`, identical both tours). Calibration harness:
-`ingest/calibrate-elo.ts` (runs the engine to "today" over the full 1968+ set with the **dock ON**, scrapes
+`research/elo/calibrate.ts` (runs the engine to "today" over the full 1968+ set with the **dock ON**, scrapes
 the live board via `ingest/elo.ts`, **dominant-id join**, grid-searches the seed, and reports the **single
 largest |deviation| + worst-12 offenders**, not just the mean).
 
@@ -203,7 +203,7 @@ players collapses the absent cohort onto TA — 5 of 7 within ±10, where they w
 
 **Lesson the user flagged:** report the **largest |deviation| per player**, never the mean. The WTA mean
 "hurt" verdict that justified removal was an artifact of one over-docked point in a small absent tail.
-`calibrate-elo.ts` now prints max|dev| + the worst-12 offenders.
+`calibrate.ts` now prints max|dev| + the worst-12 offenders.
 
 **Per-individual root-cause classification (post-dock):**
 
@@ -220,7 +220,7 @@ players collapses the absent cohort onto TA — 5 of 7 within ±10, where they w
 
 The extraction-only dock above left the *active injury-returnees* (Djokovic +114, Fritz +100, Anisimova
 +112, Zheng +95) as the largest deviations — players who are "currently playing, not injured" yet TA rates
-low. A **month-by-month reconstruction** (`ingest/elo-reconstruct.ts`) + a primary-source workflow showed
+low. A **month-by-month reconstruction** (`research/elo/reconstruct.ts`) + a primary-source workflow showed
 these are recently-RETURNED players still inside TA's recovery window, and that the right model is richer:
 
 1. **On-return, in-state dock + ×1.5→×1 K recovery over 20 matches.** Recovery is via *results* (winning),
@@ -243,7 +243,7 @@ over) are individual — see §9.
 
 We enumerated **every** distinct monthly capture of both board pages on `web.archive.org` (CDX API; ~120
 per tour back to Feb 2016 — none predate it) and committed the extracted top-40 (name, overall) per board
-date as a fixture: **`ingest/fixtures/ta-elo-historical.json`** (ATP 77 + WTA 88 board dates, 2016–2026).
+date as a fixture: **`research/fixtures/ta-elo-historical.json`** (ATP 77 + WTA 88 board dates, 2016–2026).
 Builder: `.scratch/wayback-fixture.ts`. Validator: `.scratch/burnin.ts` replays the **production** engine
 (1968 history + dock + fitted seeds) frozen at each board's own `Last update` date and reports the offset
 (ours − TA) per board, aggregated by year. (Overall is `cells[3]` in every schema era — 2016 = 8 cells,
@@ -332,29 +332,29 @@ Anisimova/Zheng are fixed. What remains:
 ## 10. Tooling & re-derivation
 
 ```bash
-npx tsx ingest/calibrate-elo.ts          # re-fit seed vs live board (network, 1968+full model); prints max|dev|
+npx tsx research/elo/calibrate.ts          # re-fit seed vs live board (network, 1968+full model); prints max|dev|
 # transcribe winning seeds into ingest/elo-config.ts
 pnpm backfill-elo && pnpm reindex         # recompute all 113 snapshots (network), rebuild the index
-ELO_FIXTURE=1 npx vitest run ingest/historical-elo.fixture.test.ts   # opt-in regression guard (UTC pinned in vite.config.ts)
-npx tsx ingest/elo-wayback.ts [--fetch]   # (re-fetch +) rebuild ingest/fixtures/ta-elo-historical.json
-npx tsx ingest/elo-burnin.ts              # burn-in offset per year vs the committed historical fixture
-npx tsx ingest/elo-reconstruct.ts ATP "Novak Djokovic"   # per-player month-by-month reconstruction
+ELO_FIXTURE=1 npx vitest run research/elo/ta-elo.fixture.test.ts   # opt-in regression guard (UTC pinned in vite.config.ts)
+npx tsx research/elo/wayback-fixture.ts [--fetch]   # (re-fetch +) rebuild research/fixtures/ta-elo-historical.json
+npx tsx research/elo/burnin.ts              # burn-in offset per year vs the committed historical fixture
+npx tsx research/elo/reconstruct.ts ATP "Novak Djokovic"   # per-player month-by-month reconstruction
 ```
 
 - **Committed reference data** (`data/`, see `data/README.md`): `data/wayback/ta-elo-boards-2016-2026.tar.gz`
-  (175 raw archived TA boards) → `ingest/fixtures/ta-elo-historical.json` (extracted top-40 per board date).
+  (175 raw archived TA boards) → `research/fixtures/ta-elo-historical.json` (extracted top-40 per board date).
   The Sackmann CSVs (~217 MB) are NOT vendored — re-fetched from their canonical GitHub by the ingest code
   (cached in gitignored `ingest/.cache/elo/`).
-- `ingest/fixtures/ta-elo-reference.json` pins ~30 live-TA values **with their as-of date** (re-capture via
+- `research/fixtures/ta-elo-reference.json` pins ~30 live-TA values **with their as-of date** (re-capture via
   `.scratch/capture-ta-reference.ts` when TA drifts).
-- `ELO_START_YEAR` overrides the 1968 history start in `calibrate-elo.ts`/`backfill-elo.ts`.
+- `ELO_START_YEAR` overrides the 1968 history start in `ingest/elo-rows.ts` (so for the calibration and the backfill).
 - Acceptance sanity (issue #20): RG 2016 frozen → Djokovic #1 overall **and** clay (Nadal now #3 clay by ~7
   Elo behind a surging Murray — 2016 was Nadal's injury-hit down year; defensible, within burn-in noise).
 
 ## 11. Open / future
 
 - **Commit an opt-in regression test** over `ta-elo-historical.json` (assert per-year burn-in bands) — the
-  fixture + `ingest/elo-burnin.ts` validator are in place; just needs a vitest wrapper.
+  fixture + `research/elo/burnin.ts` validator are in place; just needs a vitest wrapper.
 - **Individual per-player outliers** (Draper/Korda/Pliskova) — would need TA's private injury accounting;
   an explicit per-player override map is the only way, and is overfitting unless TA publishes more.
 - **Explicit player alias map** for same-surname / fragmented ids beyond the dominant-id heuristic.

@@ -1,5 +1,5 @@
 import { hierarchy, partition } from "d3-hierarchy";
-import type { SunNode } from "./state";
+import type { SunNode } from "./derive/bracket";
 
 export interface LayoutArc {
   id: string;

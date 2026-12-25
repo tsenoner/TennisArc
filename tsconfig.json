@@ -12,5 +12,5 @@
     "skipLibCheck": true,
     "types": ["vitest/globals", "node"]
   },
-  "include": ["src", "ingest", "api", "tests"]
+  "include": ["src", "ingest", "api", "scripts", "research", "tests", "vite.config.ts"]
 }

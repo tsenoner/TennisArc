@@ -8,9 +8,6 @@ const seasons = [
 ];
 
 describe("pickSeasonId", () => {
-  it("returns the newest (first) season when no year is given", () => {
-    expect(pickSeasonId(seasons)).toBe(90000);
-  });
   it("returns the season matching a requested year", () => {
     expect(pickSeasonId(seasons, 2024)).toBe(70000);
   });
@@ -18,6 +15,6 @@ describe("pickSeasonId", () => {
     expect(pickSeasonId(seasons, 2019)).toBeNull(); // not published yet — the caller dates it, see drawBy
   });
   it("throws when there are no seasons", () => {
-    expect(() => pickSeasonId([])).toThrow(/no seasons/);
+    expect(() => pickSeasonId([], 2026)).toThrow(/no seasons/);
   });
 });

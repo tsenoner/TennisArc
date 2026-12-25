@@ -1,0 +1,168 @@
+// The draw as a tree: who occupies each arc, how its sections are named, who owns each quarter.
+import type { Match, Player, Round, Snapshot } from "../model";
+import { winnerId } from "../model";
+import { projectFavorite, surname } from "./player";
+import { eliminatedSet } from "./standings";
+
+export interface SunNode {
+  id: string;                 // unique path id, e.g. "r", "r.0", "r.0.1" (for focus/zoom)
+  matchId: string;            // the match this node represents (leaf → its round-0 match)
+  occupant: string | null;    // playerId (decided winner or projected); null = unknown (both feeders TBD)
+  projected: boolean;         // occupant is a projection, not a decided result
+  live: boolean;              // this node's match is in progress (provisional time accruing, no winner yet)
+  suspended: boolean;         // this node's match is paused mid-play (rain/bad light/curfew)
+  depth: number;              // 0 = champion (centre)
+  children: SunNode[];
+}
+
+/** The node with this path id ("r.0.1"), or undefined when the draw has no such section. */
+export function nodeAt(root: SunNode, id: string): SunNode | undefined {
+  const [head, ...steps] = id.split(".");
+  let node: SunNode | undefined = head === root.id ? root : undefined;
+  for (const step of steps) node = node?.children[Number(step)];
+  return node;
+}
+
+/** The enclosing section's id; "" for the root. */
+export const parentId = (id: string): string => id.split(".").slice(0, -1).join(".");
+
+/** The section a node zooms into: its own when it has children, else its parent — a leaf's section is
+ *  its match. */
+export const sectionId = (root: SunNode, id: string): string =>
+  nodeAt(root, id)?.children.length ? id : parentId(id);
+
+/** Build the champion-centred sunburst tree from the flat match list. */
+export function buildSunburst(s: Snapshot): SunNode {
+  // Group every match under the one it feeds, so each node finds its children without a scan.
+  const feeders = new Map<string | null, Match[]>();
+  for (const m of Object.values(s.matches)) {
+    const siblings = feeders.get(m.nextMatchId);
+    if (siblings) siblings.push(m); else feeders.set(m.nextMatchId, [m]);
+  }
+  const final = feeders.get(null)?.[0];
+  if (!final) throw new Error("no final match (nextMatchId === null) in snapshot");
+
+  const leaf = (m: Match, occupant: string | null, depth: number, id: string): SunNode =>
+    ({ id, matchId: m.id, occupant, projected: false, live: false, suspended: false, depth, children: [] });
+  const build = (m: Match, depth: number, id: string): SunNode => {
+    const fed = feeders.get(m.id)?.sort((a, b) => a.slot - b.slot);
+    const children = fed
+      ? fed.map((f, i) => build(f, depth + 1, `${id}.${i}`))
+      : [leaf(m, m.p1, depth + 1, `${id}.0`), leaf(m, m.p2, depth + 1, `${id}.1`)];
+    const decided = winnerId(m);
+    // `live` requires no decided result yet (SunNode.live = "in progress, no winner"): a data-lag
+    // match — winner already set while status still reads "live" — must NOT be both decided and
+    // live, or render would draw it named + heat-filled AND hatched/breathing (and possibly .out).
+    // Same decided-wins-over-status rule as isUndecidedInPlay (model.ts); the per-status equality
+    // here is deliberate — live and suspended get distinct visual tiers.
+    const undecided = decided === null;
+    return {
+      id, matchId: m.id,
+      // undecided → the favourite of the two feeders' own occupants (themselves decided or projected)
+      occupant: decided ?? projectFavorite(
+        s.players, children[0].occupant, children[1] ? children[1].occupant : m.p2, s.tournament.surface),
+      projected: undecided,
+      live: undecided && m.status === "live", suspended: undecided && m.status === "suspended",
+      depth, children,
+    };
+  };
+  return build(final, 0, "r");
+}
+
+/**
+ * The set of node ids that should carry their occupant's single label: a node is an
+ * anchor when its occupant is decided here and did not also win the next round —
+ * i.e. the parent is the root, is projected, or is won by someone else. This labels
+ * each player exactly once, on the furthest ring they actually reached.
+ */
+export function labelAnchors(root: SunNode): Set<string> {
+  const out = new Set<string>();
+  const walk = (n: SunNode, parent: SunNode | null) => {
+    if (!n.projected && n.occupant && (!parent || parent.projected || parent.occupant !== n.occupant)) {
+      out.add(n.id);
+    }
+    for (const c of n.children) walk(c, n);
+  };
+  walk(root, null);
+  return out;
+}
+
+/** Short round label from a player's furthest-reached round index. */
+export function roundAbbrev(reached: number, rounds: Round[]): string {
+  if (reached >= rounds.length) return "Champion";
+  const name = rounds[reached]?.name ?? `R${reached}`;
+  return name
+    .replace(/^Round of\s*/i, "R")
+    .replace(/^Quarterfinal.*/i, "QF")
+    .replace(/^Semifinal.*/i, "SF")
+    .replace(/^Final$/i, "F");
+}
+
+export interface QuarterOwner {
+  nodeId: string;            // the quarter's node id: r.0.0 (TR), r.0.1 (BR), r.1.0 (BL), r.1.1 (TL)
+  playerId: string | null;   // drawn top seed; null = every slot in the quarter is still TBD
+  seed: number | null;       // the owner's seed (null when the quarter holds no seeds at all)
+  out: boolean;              // owner already eliminated — they KEEP the quarter, the label just dims
+}
+
+/**
+ * The "owner" of each quarter, draw-sheet style: the DRAWN top seed — minimum non-null
+ * seed across the quarter's leaf entrants, ties broken by better ranking — falling back
+ * to the best-ranked entrant when the quarter has no seeds, and to nobody when every
+ * slot is TBD. The owner survives elimination ("Sinner's quarter" outlives Sinner's
+ * exit; `out` flags it so the label can dim). Null when the draw has no quarter
+ * structure: fewer than 3 rounds, or the depth-2 layer isn't exactly 4 nodes.
+ */
+export function quarterOwners(s: Snapshot, root: SunNode): QuarterOwner[] | null {
+  if (s.rounds.length < 3) return null;
+  const quarters = root.children.flatMap((c) => c.children);
+  if (quarters.length !== 4) return null;
+  const out = eliminatedSet(s);
+  return quarters.map((q) => {
+    // Leaves carry the round-0 entrants directly (buildSunburst), so eliminated players
+    // are still enumerated and a null occupant is a TBD slot, never a lost one.
+    const entrants: Player[] = [];
+    const walk = (n: SunNode): void => {
+      if (n.children.length) { n.children.forEach(walk); return; }
+      const p = n.occupant ? s.players[n.occupant] : undefined;
+      if (p) entrants.push(p);
+    };
+    walk(q);
+    let owner: Player | null = null;
+    for (const p of entrants) {
+      if (!owner) { owner = p; continue; }
+      const sp = p.seed ?? Infinity, so = owner.seed ?? Infinity;
+      if (sp < so || (sp === so && (p.ranking ?? Infinity) < (owner.ranking ?? Infinity))) owner = p;
+    }
+    return {
+      nodeId: q.id,
+      playerId: owner?.id ?? null,
+      seed: owner?.seed ?? null,
+      out: owner != null && out.has(owner.id),
+    };
+  });
+}
+
+/**
+ * Human name for a focusable section of the draw, in draw-sheet language: depth 1 is the
+ * sheet's "Top half"/"Bottom half" (r.0 / r.1), a quarter is named for its drawn-top-seed
+ * owner ("Sinner's quarter" — see quarterOwners; the name survives the owner's exit), and
+ * anything else falls back to its own round ("QF section"). Unknown ids → "".
+ */
+export function sectionTitle(s: Snapshot, root: SunNode, id: string): string {
+  if (id === root.id) return "Full draw";
+  const node = nodeAt(root, id);
+  if (!node) return "";
+  if (node.depth === 1) return node.id === `${root.id}.0` ? "Top half" : "Bottom half";
+  const last = surname(s.players[node.occupant ?? ""]?.name ?? "");
+  if (!node.children.length) return last;             // a single slot (hand-crafted id): just the player
+  if (node.depth === 2) {
+    // a quarter belongs to its drawn top seed, NOT whoever currently leads it; an
+    // owner-less (all-TBD) quarter falls through to the round fallback below
+    const owner = quarterOwners(s, root)?.find((q) => q.nodeId === node.id)?.playerId;
+    const p = owner ? s.players[owner] : undefined;
+    if (p) return `${surname(p.name)}'s quarter`;
+  }
+  const ri = s.rounds.length - 1 - node.depth;        // the node's own match round
+  return ri >= 0 ? `${roundAbbrev(ri, s.rounds)} section` : last;
+}

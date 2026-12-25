@@ -1,6 +1,6 @@
-name: Daily duration refresh (Sackmann)
+name: Daily duration refresh
 # Datacenter-friendly counterpart to the residential refresh: SofaScore is unreachable from CI
-# (Cloudflare 403, see TODO.md), but Jeff Sackmann's CSVs on GitHub raw are not. Once a day,
+# (Cloudflare 403), but the yearly match CSVs (ingest/sources.ts) are not. Once a day,
 # re-run the publish pipeline with the SofaScore step skipped — carry forward the live data
 # branch, re-source current-year durations from the CSVs, reindex, and push (the byte-identical
 # check makes this a no-op push-wise most days). Keeps durations honest during slam fortnights
@@ -12,7 +12,7 @@ on:
 permissions:
   contents: write
 concurrency:
-  group: refresh-data # same group as the residential refresh — never two publishers at once
+  group: refresh-data # one of these at a time; the residential refresh runs outside GitHub
   cancel-in-progress: false
 jobs:
   durations:

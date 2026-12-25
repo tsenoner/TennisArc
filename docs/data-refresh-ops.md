@@ -16,7 +16,7 @@ written for both).
 launchd (com.tennisarc.refresh, every 1800s)
   └─ /bin/bash -lc 'exec "$HOME/Library/Application Support/TennisArc/run-refresh.sh"'   ← a SNAPSHOT copy
        └─ syncs the dedicated clone ~/Library/Application Support/TennisArc/refresh to origin/main
-            └─ scripts/publish-data.sh   (ingest → carry-forward → durations → reindex → force-push)
+            └─ scripts/publish-data.sh   (carry-forward → ingest → durations → reindex → force-push)
                  └─ pnpm ingest → headless Chromium → SofaScore
                       └─ force-push the `data` branch  →  Vercel app reads it (when VITE_DATA_BASE_URL is set)
 ```
@@ -50,9 +50,12 @@ next interval fires, that tick is silently skipped. So a single stuck run blocks
 tick until it's killed — nothing publishes, the `data` branch freezes, and there is no error: the
 job just looks "running."
 
-The realistic way this happens: `pnpm ingest` launches headless Chromium, a SofaScore navigation
-hangs, and the 60s `page.goto` timeout doesn't fire (or its teardown also blocks). The run sits
-there indefinitely.
+The way this kept happening: `pnpm ingest` launches headless Chromium, the first SofaScore navigation
+hits its 60s `page.goto` timeout, and nobody closed the browser that had already started. A running
+Chromium keeps the node process alive, so the run sat there indefinitely. `openContext()` in
+`ingest/sofascore.ts` now closes the browser before it passes the error on, so such a cycle reports its
+failure within a couple of minutes and still publishes the carry-forward; the guard below stays for
+whatever else might hang.
 
 ### The guard (added after the 2026-06 incident)
 
@@ -210,9 +213,9 @@ that omits a snapshot is a hidden tab, which is the outage this guard exists to 
 Score/status freshness for the in-play slam does **not** go through the Mac refresh chain above.
 A stateless Vercel Node function, `api/live.ts`, fetches Flashscore's global livescore feed
 (`https://global.flashscore.ninja/2/x/feed/f_2_0_3_en_1`, header `x-fsign: SW9D1eZo`), parses it
-(`ingest/flashscore.ts` → `parseLiveFeed`) down to the requested slam's main-draw singles, and
+(`api/_flashscore.ts` → `parseLiveFeed`) down to the requested slam's main-draw singles, and
 returns `{ matches }` with `Cache-Control: s-maxage=10, stale-while-revalidate=10`. The client
-(`src/live.ts` + `src/app.ts`) polls `/api/live` every ~15s while viewing a LIVE slam, joins
+(`src/live.ts` + `src/controllers/data.ts`) polls `/api/live` every ~15s while viewing a LIVE slam, joins
 records to the snapshot by surname-pair (`sigKey`/`flashSigKey`), and overlays live/finished
 status + score + winner onto the immutable snapshot at render time — the snapshot itself is never
 mutated.
@@ -227,8 +230,8 @@ Mac cycle.
 > Vercel transpiles `api/live.ts` to ESM **without bundling** — Node's ESM loader requires explicit
 > `.js` extensions on relative imports (it won't infer `.ts` source resolves to `.js` output).
 > Omitting one crashes the function at cold start with `ERR_MODULE_NOT_FOUND`, invisible in local
-> dev/build and only surfacing on Vercel. Already fixed (inline comments mark the affected
-> imports) — keep it in mind when editing `api/live.ts`'s import chain.
+> dev and tests. `tsconfig.api.json` type-checks `api/` by Node's own resolution rules, so
+> `pnpm build` and `pnpm typecheck` fail on such an import.
 
 ## Does it show on the site?
 

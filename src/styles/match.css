@@ -1,0 +1,111 @@
+/* match context strip — slim, frosted, in-flow at the top of the wheel column on EVERY
+   viewport (the readout's ≤960px dock pattern, generalised). Two rows: caption + actions,
+   then the matchup; the heavy tail lives one tap away in the .mi-detail tier below. */
+.match-strip { padding: 8px 12px; border-radius: 14px; margin: 0 0 6px; }
+.ms-hd { display: flex; align-items: center; gap: 6px; }
+.ms-rnd { margin-right: auto; font-size: 11px; text-transform: uppercase; letter-spacing: .06em;
+  color: var(--teal-text); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ms-dot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--teal);
+  margin: 0 4px 0 1px; animation: ms-pulse 1.6s ease-in-out infinite; }
+@keyframes ms-pulse { 50% { opacity: .25; } }
+/* suspended: amber "paused" tag — two static bars (no pulse; play is stopped) */
+.ms-susp { color: var(--amber); font-weight: 600; }
+.ms-pause { display: inline-block; width: 6px; height: 8px; vertical-align: -1px; margin: 0 4px 0 1px;
+  border-left: 2px solid var(--amber); border-right: 2px solid var(--amber); }
+/* upcoming match: compact order-of-play tag (time + court); natural case, teal accent */
+.ms-sched { color: var(--teal-text); font-weight: 600; text-transform: none; }
+.ms-more, .ms-close { background: none; border: 0; color: var(--dim); font: inherit; font-size: 12px;
+  cursor: pointer; padding: 4px 8px; border-radius: 8px; white-space: nowrap; }
+/* the zoom action is the strip's one accented button */
+.ms-zoom { position: relative; background: transparent; border: 1px solid var(--teal); color: var(--teal-text);
+  font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; padding: 4px 10px;
+  border-radius: 8px; white-space: nowrap; }
+.ms-mu { display: grid; grid-template-columns: auto 1fr auto; gap: 8px; align-items: center; margin-top: 6px; }
+.ms-side { display: inline-flex; align-items: center; gap: 6px; min-width: 0; font-size: 15px; font-weight: 700; }
+.ms-side .ms-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ms-fl { font-size: 15px; line-height: 1; } /* sizes only the emoji fallback; the bundled <img> is sized inline */
+/* nowrap: a marathon tiebreak score must never wrap into 2-3 short centred lines mid-cell
+   (breaking the two-row strip) — the name columns (min-width: 0, ellipsis) shrink first */
+.ms-score { text-align: center; font-variant-numeric: tabular-nums; font-weight: 700;
+  letter-spacing: .5px; font-size: 14px; min-width: 0; white-space: nowrap; }
+.ms-score sup { font-size: 9px; color: var(--dim); }
+.mi-chk { color: var(--teal); }
+
+/* Live current-game block in the match strip (fed in place by the /api/pbp tick). Teal like
+   the caption's .ms-dot — same live signal, just relocated next to the set score. */
+.ms-game { display: inline-flex; align-items: baseline; gap: 4px; margin-left: 10px; font-variant-numeric: tabular-nums; font-weight: 600; color: var(--teal-text); }
+.ms-pts-sep { opacity: 0.5; }
+.ms-chip { font-size: 10px; font-weight: 700; letter-spacing: 0.06em; padding: 1px 5px; border-radius: 4px; margin-left: 4px; background: var(--teal); color: #04211f; }
+/* Side attribution: p1's chip renders BEFORE p1's points (flex order), p2's stays trailing —
+   otherwise data-for has no visible consumer and a viewer can't tell whose MP it is. */
+.ms-chip[data-for="p1"] { order: -1; margin-left: 0; margin-right: 4px; }
+.ms-serve { width: 6px; height: 6px; border-radius: 50%; background: var(--teal); display: inline-block; margin: 0 4px; flex: none; }
+
+/* full name vs surname is a pure CSS switch (≤960px media block) — both spans always render, no resize JS */
+.ms-name .nm-short { display: none; }
+
+/* match detail tier — on demand behind the strip's "Details ▾": in-flow under the strip on
+   desktop, a fixed bottom sheet with the standard grip/✕ chrome on phones (media block below) */
+.mi-detail { display: flex; flex-direction: column; gap: 10px; max-width: 520px;
+  padding: 10px 12px; margin: 0 0 6px; border: 1px solid var(--line); border-radius: 14px;
+  background: var(--panel); animation: mi-rise .22s ease-out; }
+.mi-mu { display: grid; gap: 6px; }
+.mi-pl { display: grid; grid-template-columns: 22px 1fr; gap: 8px; align-items: center; padding: 6px 8px; border-radius: 8px; background: var(--inset); }
+.mi-pl.mi-win { box-shadow: inset 2px 0 0 var(--teal); }
+.mi-fl { font-size: 17px; } /* sizes only the emoji fallback; the bundled <img> is sized inline */
+.mi-who b { font-size: 13.5px; } .mi-who small { display: block; color: var(--dim); font-size: 11px; }
+.mi-badges { display: flex; flex-wrap: wrap; gap: 6px; }
+.mi-bdg { font-size: 11px; padding: 3px 8px; border-radius: 7px; background: var(--inset); border: 1px solid var(--line); }
+.mi-stat { display: grid; grid-template-columns: 26px 1fr 26px; gap: 6px; align-items: center; font-size: 12px; font-variant-numeric: tabular-nums; }
+.mi-stat .mi-slab { grid-column: 1 / -1; text-align: center; font-size: 10px; text-transform: uppercase; color: var(--dim); }
+.mi-bar { display: flex; height: 7px; background: var(--inset); border-radius: 4px; overflow: hidden; }
+.mi-bar i { background: var(--bar-muted); }
+/* track-coloured border = a real 2px seam between the segments (they sum to ~100% and would abut),
+   so the teal|slate boundary never rests on hue alone */
+.mi-bar i:first-child { background: var(--teal); margin-right: auto; border-right: 2px solid var(--inset); }
+.mi-elo { font-size: 12px; color: var(--dim); background: var(--inset); border-radius: 8px; padding: 8px 10px; }
+/* the single upset signal: no badge or "upset" text beside it */
+.mi-elo.upset { color: var(--upset); box-shadow: inset 2px 0 0 var(--upset); }
+.mi-dur { font-size: 12px; color: var(--dim); }
+/* upcoming match: the scheduled order-of-play line — a teal-accented info panel like .mi-elo */
+.mi-sched { font-size: 12px; color: var(--dim); background: var(--inset); border-radius: 8px;
+  padding: 8px 10px; box-shadow: inset 2px 0 0 var(--teal); }
+.mi-prov { opacity: .8; }
+.mi-link { display: block; text-align: center; font-size: 12px; padding: 9px; border-radius: 9px;
+  cursor: pointer; text-decoration: none; background: var(--teal); color: #04211f; font-weight: 700; }
+
+/* detail-tier scrim: inert on desktop; a tap-to-collapse dimmer on phones (see media query) */
+.mi-scrim { display: none; }
+
+@keyframes mi-rise { from { transform: translateY(14%); opacity: .5; } to { transform: translateY(0); opacity: 1; } }
+
+@media (max-width: 960px) {
+  /* tighter strip band: surnames take over from full names (both are always in the markup) */
+  .ms-name .nm-full { display: none; }
+  .ms-name .nm-short { display: inline; }
+}
+
+@media (max-width: 720px) {
+  /* match strip, phone-tightened: smaller type, and the action buttons keep their small
+     visual size but gain ≥40px effective tap targets (padding for the borderless pair,
+     an invisible ::after halo for the bordered Zoom — its padding IS its visible chrome) */
+  .match-strip { padding: 6px 10px; }
+  .ms-side { font-size: 13px; }
+  .ms-score { font-size: 12px; }
+  .ms-more, .ms-close { padding: 11px 10px; margin: -7px 0; }
+  /* the lone ✕ glyph is ~12px — wider side padding takes the ✕ to a ~40px square target */
+  .ms-close { padding-left: 14px; padding-right: 14px; }
+  .ms-zoom::after { content: ""; position: absolute; inset: -7px -4px; }
+
+  /* The bottom-sheet dock every sheet shares: the lens drawers (panels.css), the match detail tier
+     that "Details ▾" raises over the bracket, and Help, whose DESKTOP form is a centred card (help.css)
+     that this has to override — so it stays after that file. */
+  .mi-scrim { display: block; position: fixed; inset: 0; z-index: 40; background: rgba(4, 8, 12, .55); }
+  .side > .panel, .stage .mi-detail, .help-sheet {
+    position: fixed; left: 0; right: 0; bottom: 0; max-width: none; margin: 0;
+    border: 1px solid var(--line); border-bottom: 0; border-radius: 18px 18px 0 0;
+    background: var(--panel); box-shadow: 0 -12px 40px rgba(0, 0, 0, .5); /* upward — it docks at the bottom edge */ }
+  .stage .mi-detail, .help-sheet { animation: mi-rise .22s ease-out; }
+  .stage .mi-detail { z-index: 41; max-height: 80dvh; overflow-y: auto; overscroll-behavior: contain;
+    padding: 8px 16px calc(16px + env(safe-area-inset-bottom)); }
+}

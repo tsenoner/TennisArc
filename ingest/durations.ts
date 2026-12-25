@@ -1,6 +1,5 @@
-import type { Match, Player, Tour } from "../src/model";
-import { ROUND, TOURNEY, fullKey, pairKey, sigKey } from "./names";
-import { matchesUrl, qualChallUrl } from "./sources";
+import { isPlayed, type Match, type Player } from "../src/model";
+import { TOURNEY, fullKey, pairKey, sigKey } from "../src/names";
 
 // Historical durations come from Jeff Sackmann's schema (`minutes` = official on-court time,
 // Isner–Mahut = 665): SofaScore's time.periodN is absent pre-mid-2014, has whole-event holes, and
@@ -8,29 +7,11 @@ import { matchesUrl, qualChallUrl } from "./sources";
 // the TML mirror (same columns + an extra `indoor` col, tolerated by the header-based parse); WTA
 // stays on Sackmann. Both source URLs are resolved per-tour in sources.ts.
 
-/** Fetch the qual/challenger file; returns null on 404 (some early years are absent) rather than throw. */
-export async function fetchQualChallCsv(tour: Tour, year: number): Promise<string | null> {
-  const res = await fetch(qualChallUrl(tour, year), { headers: { "User-Agent": "Mozilla/5.0 TennisArc/1.0" } });
-  if (res.status === 404) return null;
-  if (!res.ok) throw new Error(`qual_chall CSV HTTP ${res.status} for ${tour} ${year}`);
-  return res.text();
-}
-
-/** WTA ITF prize tiers we count (TA's rule is ">= $50K"): 50, 60, 75, 80, 100, 125. Including the $60K
- *  tier slightly improves our match to TA's board once the injury dock is tour-scaled. ATP qual_chall
- *  needs no prize filter (all challengers count). ($60K was previously omitted, dropping ~6.7k rows.) */
-export const WTA_ITF_MIN_TIERS = new Set(["50", "60", "75", "80", "100", "125"]);
-
-/** Keep a WTA qual_itf row only if its tourney_level is a >= $50K ITF tier, OR a non-ITF level
- *  (letters like W/P/PM/I/G/M — i.e. not a bare dollar-tier number). Sub-$50K numeric tiers drop. */
-export const keepWtaQualItf = (level: string): boolean =>
-  WTA_ITF_MIN_TIERS.has(level) || !/^\d+$/.test(level);
-
 // Plausibility ceiling for trustworthy on-court time (Jeff Sackmann's `minutes`). The longest match in
 // tennis history is Isner–Mahut 2010 (665 min ≈ 11h05), so nothing genuine exceeds 12h; this caps the
 // CSV merge so a poisoned upstream `minutes` can't ship an absurd duration. Isner–Mahut's 39 900s and
 // Anderson–Isner's 23 760s stay.
-export const MAX_SANE_SEC = 43_200;
+const MAX_SANE_SEC = 43_200;
 
 // Tighter bound for SofaScore-derived values (live periodN + carried-forward local values). periodN
 // counts rain/curfew suspensions as play time, and a suspended match's wall-clock starts just above 6h
@@ -83,10 +64,9 @@ export function playedLocalDurationSec(time: Record<string, number | undefined>)
  * Best-estimate on-court seconds for a FINISHED/RETIRED match from SofaScore's per-set `time.periodN`,
  * healing the rain/curfew-suspension corruption. When play is suspended (e.g. the 11pm Wimbledon
  * curfew) and resumes the next day, the single set that spanned the stoppage absorbs the entire
- * overnight wall-clock gap (~16–18h) while every other set stays a normal ~40–60min. The previous
- * logic summed all periods and, finding the total over the 6h bound, nulled the whole match — so a
- * completed first-rounder rendered as an unplayed grey scaffold for days until Sackmann's official
- * minutes arrived. Instead: sum the plausible sets (≤ MAX_SET_SEC) and estimate each inflated set as
+ * overnight wall-clock gap (~16–18h) while every other set stays a normal ~40–60min. Summing
+ * all periods would then exceed the 6h bound and leave a completed match without a duration, drawn as
+ * unplayed until Sackmann's official minutes arrive days later. Instead: sum the plausible sets (≤ MAX_SET_SEC) and estimate each inflated set as
  * the mean of the plausible ones, giving a realistic duration immediately that Sackmann later refines.
  *
  * Returns null when there's no usable signal — no period entries; EVERY set implausibly long (can't
@@ -109,6 +89,9 @@ export function recoverLocalDurationSec(time: Record<string, number | undefined>
   const total = inflatedCount === 0 ? cleanSum : cleanSum + inflatedCount * (cleanSum / clean.length);
   return total > 0 && total <= MAX_LOCAL_SEC ? Math.round(total) : null;
 }
+
+/** Sackmann round code → our roundIndex. Anything else (qualifying, round robin) isn't main draw. */
+const ROUND: Record<string, number> = { R128: 0, R64: 1, R32: 2, R16: 3, QF: 4, SF: 5, F: 6 };
 
 export interface SlamDurationRow {
   roundIndex: number;
@@ -169,7 +152,7 @@ export function applyDurations(
 
   const stats: DurationStats = { fromCsv: 0, keptLocal: 0, dropped: 0, unmatched: 0 };
   for (const m of Object.values(matches)) {
-    if ((m.status !== "finished" && m.status !== "retired") || !m.p1 || !m.p2) continue;
+    if (!isPlayed(m.status) || !m.p1 || !m.p2) continue;
     const n1 = players[m.p1]?.name ?? "";
     const n2 = players[m.p2]?.name ?? "";
     const row =
@@ -190,11 +173,4 @@ export function applyDurations(
     }
   }
   return stats;
-}
-
-/** Fetch + parse one tour-year matches file (plain HTTPS GET; provider resolved in sources.ts). */
-export async function fetchMatchesCsv(tour: Tour, year: number): Promise<string> {
-  const res = await fetch(matchesUrl(tour, year), { headers: { "User-Agent": "Mozilla/5.0 TennisArc/1.0" } });
-  if (!res.ok) throw new Error(`matches CSV HTTP ${res.status} for ${tour} ${year}`);
-  return res.text();
 }

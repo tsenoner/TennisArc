@@ -1,44 +1,38 @@
-import { readdir, readFile, writeFile } from "node:fs/promises";
-import { resolve } from "node:path";
-import type { Snapshot, Tour } from "../src/model";
-import { applyDurations, fetchMatchesCsv, parseMatchesCsv, type SlamDurationRow } from "./durations";
+import type { Tour } from "../src/model";
+import { applyDurations, parseMatchesCsv } from "./durations";
+import { DATA_DIR, listSnapshots, readSnapshot, writeSnapshot, yearArgs } from "./snapshots";
+import { fetchMatchesCsv } from "./sources";
 
-// Re-source every on-disk snapshot's match durations from Jeff Sackmann's CSVs (see durations.ts
+// Re-source every on-disk snapshot's match durations from the Sackmann-schema CSVs (see durations.ts
 // for why SofaScore's values can't be trusted historically). Offline w.r.t. SofaScore — the only
-// network is GitHub raw, one CSV per tour-year. Safe to re-run; the merge policy is idempotent.
+// network is one CSV per tour-year from the hosts in sources.ts. Safe to re-run; the merge policy is
+// idempotent.
 //   pnpm backfill-durations            # all years on disk
 //   pnpm backfill-durations 2024 2025  # specific years
-const OUT_DIR = resolve(process.cwd(), "public/data");
-const SLAMS_DIR = resolve(OUT_DIR, "slams");
+const csvs = new Map<string, Promise<string | null>>();
+
+function matchesCsv(tour: Tour, year: number): Promise<string | null> {
+  const key = `${year} ${tour}`;
+  let csv = csvs.get(key);
+  if (!csv) {
+    csv = fetchMatchesCsv(tour, year).catch((err) => {
+      console.warn(`${key}: CSV unavailable (${err}) — local sanity bound still applies`);
+      return null;
+    });
+    csvs.set(key, csv);
+  }
+  return csv;
+}
 
 async function main(): Promise<void> {
-  const onDisk = (await readdir(SLAMS_DIR)).filter((d) => /^\d{4}$/.test(d));
-  const wanted = process.argv.slice(2).filter((a) => /^\d{4}$/.test(a));
-  const years = (wanted.length ? onDisk.filter((y) => wanted.includes(y)) : onDisk).sort();
-
-  for (const year of years) {
-    const files = (await readdir(resolve(SLAMS_DIR, year))).filter((f) => f.endsWith(".json"));
-    const csvByTour = new Map<Tour, string | null>();
-    for (const tour of ["ATP", "WTA"] as const) {
-      if (!files.some((f) => f.startsWith(tour.toLowerCase()))) continue;
-      csvByTour.set(tour, await fetchMatchesCsv(tour, Number(year)).catch((err) => {
-        console.warn(`${year} ${tour}: CSV unavailable (${err}) — local sanity bound still applies`);
-        return null;
-      }));
-    }
-
-    for (const file of files) {
-      const path = resolve(SLAMS_DIR, year, file);
-      const snap = JSON.parse(await readFile(path, "utf8")) as Snapshot;
-      const csv = csvByTour.get(snap.tour) ?? null;
-      const rows: SlamDurationRow[] = csv ? parseMatchesCsv(csv, snap.tournament.slam) : [];
-      const s = applyDurations(snap.matches, snap.players, rows);
-      await writeFile(path, JSON.stringify(snap));
-      console.log(
-        `${year}/${file}: csv=${s.fromCsv} kept=${s.keptLocal} dropped=${s.dropped} none=${s.unmatched}`,
-      );
-    }
+  for (const file of await listSnapshots(DATA_DIR, yearArgs())) {
+    const snap = await readSnapshot(file);
+    const { slam, year } = snap.tournament;
+    const csv = await matchesCsv(snap.tour, year);
+    const s = applyDurations(snap.matches, snap.players, csv ? parseMatchesCsv(csv, slam) : []);
+    await writeSnapshot(file, snap);
+    console.log(`${file}: csv=${s.fromCsv} kept=${s.keptLocal} dropped=${s.dropped} none=${s.unmatched}`);
   }
 }
 
-main().catch((err) => { console.error(err); process.exit(1); });
+main().catch((err) => { console.error(err); process.exitCode = 1; });

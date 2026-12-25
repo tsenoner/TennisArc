@@ -21,7 +21,7 @@ describe("reindex", () => {
 
     const idx = await reindex(dir);
     expect(idx.slams).toHaveLength(3);
-    // canonical order (matches mergeIndex): newest year, then slam alpha, then tour
+    // canonical order: newest year, then slam alpha, then tour
     expect(idx.slams.map((s) => `${s.tour}/${s.year}/${s.slam}`)).toEqual([
       "WTA/2026/australian-open", "ATP/2026/roland-garros", "ATP/2025/wimbledon",
     ]);

@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { makeSyntheticSnapshot } from "./fixtures/synthetic";
-import { buildSunburst } from "./state";
+import { buildSunburst } from "./derive/bracket";
 import { layout } from "./layout";
 
 describe("layout", () => {

@@ -1,4 +1,5 @@
 export type Tour = "ATP" | "WTA";
+export const otherTour = (t: Tour): Tour => (t === "ATP" ? "WTA" : "ATP");
 export type EntryType = "Q" | "WC" | "LL" | "PR" | null;
 export type MatchStatus =
   | "notstarted" | "scheduled" | "live" | "suspended" | "finished" | "retired" | "walkover";
@@ -15,6 +16,9 @@ export const isInProgress = (status: MatchStatus): boolean =>
  *  normalize's coarse-stamp gate. The display allowlist is showsScheduledSlot, which is wider. */
 export const isUpcoming = (status: MatchStatus): boolean =>
   status === "scheduled" || status === "notstarted";
+
+/** The statuses with a result and court time: played out, or stopped by a retirement after some play. */
+export const isPlayed = (status: MatchStatus): boolean => status === "finished" || status === "retired";
 
 /** The statuses whose scheduled stamp is worth DISPLAYING: the not-yet-played ones, plus a
  *  suspended match — paused mid-play, its stamp rewritten to the resume slot. Deliberately wider
@@ -85,7 +89,7 @@ export interface Match {
   serving?: "p1" | "p2";
   durationSec: number | null; // Σ per-set seconds (provisional while live)
   durationProvisional: boolean;
-  /** Sticky: set once a stoppage is observed (live, via the currentPeriodStartTimestamp signal) or
+  /** Sticky: set once a stoppage is observed (live, when SofaScore stops updating the event) or
    *  inferred (a finished match whose per-set time.periodN carries a suspension-inflated set). Persists
    *  across refreshes (carryForwardSuspended) so a finished-but-once-suspended match stays flagged even
    *  after SofaScore drops back to a plain code-100 "finished" with no stoppage marker. Absent = false. */
@@ -113,6 +117,13 @@ export function winnerId(m: Match): string | null {
   return null;
 }
 
+/** The decided loser's playerId, or null while the match is undecided. */
+export function loserId(m: Match): string | null {
+  if (m.winner === "p1") return m.p2;
+  if (m.winner === "p2") return m.p1;
+  return null;
+}
+
 /** True while a match is genuinely being contested: in progress by status AND not yet decided.
  *  Decided wins over status — SofaScore sets the winner before flipping the status code, so a
  *  data-lag match (winner already set while status still reads "live"/"suspended") is decided
@@ -122,7 +133,7 @@ export const isUndecidedInPlay = (m: Match): boolean =>
   winnerId(m) === null && isInProgress(m.status);
 
 /** A live/finished/scheduled match extracted from the Flashscore livescore feed (server-parsed by
- *  ingest/flashscore.ts, joined onto the snapshot client-side by src/live.ts). Names are
+ *  api/_flashscore.ts, joined onto the snapshot client-side by src/live.ts). Names are
  *  Flashscore's surname-first short form ("Fritz T."). */
 export interface LiveRecord {
   id: string;
@@ -145,7 +156,7 @@ export interface LiveRecord {
 
 /** The selected live match's current-game point values (Flashscore df_mhs feed, home/away order).
  *  Raw display strings — "0" | "15" | "30" | "40" | "A", plain digits during a tiebreak — parsed
- *  by ingest/flashscore.ts, fetched through /api/pbp by src/live.ts, rendered verbatim. */
+ *  by api/_flashscore.ts, fetched through /api/pbp by src/live.ts, rendered verbatim. */
 export interface CurrentGame { home: string; away: string }
 
 export interface Round {

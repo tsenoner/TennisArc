@@ -1,12 +1,12 @@
-import type { Tour } from "./model";
-import { SLAM_ORDER } from "./slams";
+import { otherTour, type SlamIndex, type Tour } from "./model";
+import { pickSlam, SLAM_ORDER } from "./slams";
 import { COLOR_DIMS, type ColorDim } from "./color";
-import type { SeedSort } from "./state";
+import type { SeedSort } from "./derive/standings";
 
 /**
  * A fully-resolved, shareable view. The path carries the resource (which draw);
  * the query carries the view options (which lens / seed sort). Zoom/focus is NOT
- * part of a Route — it rides the URL hash as session-only state (see app.ts).
+ * part of a Route — it rides the URL hash as session-only state (see controllers/navigation.ts).
  */
 export interface Route {
   tour: Tour;
@@ -59,4 +59,20 @@ export function buildRoute(r: Route): string {
   if (r.view === "seed" && r.sub === "elo") params.set("sub", r.sub);
   const q = params.toString();
   return q ? `${path}?${q}` : path;
+}
+
+/**
+ * Validate a parsed candidate against the manifest, filling defaults. The resource (tour/year/slam)
+ * must actually exist; an absent/stale/partial one falls back to the tour's default slam, then to the
+ * other tour, so any link still resolves to a real draw. Lens and sort were whitelisted at parse, so
+ * they only need their defaults. Year 0 (the loading gate) means the manifest has no slams at all.
+ */
+export function resolveRoute(want: Partial<Route>, index: SlamIndex): Route {
+  const view = want.view ?? "time", sub = want.sub ?? "seed";
+  const wanted = want.tour ?? "ATP";
+  for (const tour of [wanted, otherTour(wanted)]) {
+    const slam = pickSlam(index, tour, want.year, want.slam);
+    if (slam) return { tour, ...slam, view, sub };
+  }
+  return { tour: wanted, year: 0, slam: "", view, sub };
 }

@@ -1,6 +1,15 @@
-// Shared name-join primitives. Moved here from ingest/names.ts so both the ingest pipeline and the
-// client (Flashscore live join) share ONE implementation — keep behaviour byte-identical
-// (ingest/durations.test.ts + ingest/names.test.ts pin the first four).
+// Names as join keys. Every source spells players and tournaments its own way, so the ingest (SofaScore ↔
+// Sackmann ↔ Tennis Abstract), the api/ functions and the client's live join all match on these.
+// Imports nothing: api/ loads this file unbundled.
+
+/** Slam-name variants per slam key, compared lowercased (2024 Sackmann files say "Us Open"). Read by
+ *  the Sackmann CSV joins AND the live Flashscore feed filter — keep the variants valid for both. */
+export const TOURNEY: Record<string, string[]> = {
+  "australian-open": ["australian open"],
+  "roland-garros": ["roland garros", "french open"],
+  wimbledon: ["wimbledon"],
+  "us-open": ["us open"],
+};
 
 /** Lowercased letter-only name tokens. Hyphens split tokens (Auger-Aliassime ↔ "Auger Aliassime");
  *  apostrophes don't (O'Connell ↔ "Oconnell"). Ł/ł need an explicit map — NFD can't decompose them. */

@@ -1,5 +1,7 @@
 import type { Player, PlayerElo } from "../src/model";
-import { fullKey, sigKey } from "./names";
+import { winProbability } from "../src/derive/player";
+import { fullKey, sigKey } from "../src/names";
+import { isRetirement, type EloMatchRow } from "./elo-rows";
 
 // Surface-aware Elo computed from Jeff Sackmann's FULL match history (every event per tour, not just
 // slams). Ratings are frozen at each slam's start date, then joined into the snapshot players' `elo`
@@ -79,18 +81,12 @@ function dockSuspended(dock: LayoffDock, date: number): boolean {
   return dock.suspendFrom !== undefined && date >= dock.suspendFrom && date <= (dock.suspendTo ?? dock.suspendFrom);
 }
 
-/** Logistic Elo expectation for A beating B. winProbability(r,r) === 0.5, monotonic in (rA - rB). */
-export function winProbability(rA: number, rB: number): number {
-  return 1 / (1 + 10 ** ((rB - rA) / 400));
-}
-
 /** Dynamic K-factor: 250/(priorMatches+5)^0.4 — large when a player is new, shrinking as they settle. */
 export function kFactor(priorMatches: number): number {
   return 250 / (priorMatches + 5) ** 0.4;
 }
 
-/** YYYYMMDD -> integer UTC day number, for layoff gap arithmetic. Exported (re-exported as `dayNum` from
- *  ingest/elo-reverse/lib.ts) so the reverse-engineering tooling shares one definition. */
+/** YYYYMMDD -> integer UTC day number, for layoff gap arithmetic. */
 export const dayNumber = (yyyymmdd: number): number =>
   Math.round(Date.UTC(Math.floor(yyyymmdd / 10000), (Math.floor(yyyymmdd / 100) % 100) - 1, yyyymmdd % 100) / 86_400_000);
 
@@ -122,14 +118,6 @@ export function layoffCurve(dock: LayoffDock, days: number): number {
   return dock.minPenalty + (dock.maxPenalty - dock.minPenalty) * t;
 }
 
-/** Elo dock for `activeDays` of competitive-season inactivity given a player's pre-dock `rating`. Zero
- *  below the ~8-week trigger OR below the rating floor (TA docks only players who were rated ~1900+).
- *  This is the SINGLE-layoff form; serial layoffs use the combine-and-differential logic in the engine. */
-export function layoffPenalty(dock: LayoffDock, activeDays: number, rating: number): number {
-  if (rating < dock.ratingFloor || activeDays < dock.triggerDays) return 0;
-  return layoffCurve(dock, activeDays);
-}
-
 /**
  * Tennis Abstract's surface Elo is a flat 50/50 blend of overall and a pure single-surface rating
  * (TA report page + Heavy Topspin 2017/2019: "50/50 worked for each surface"), applied at ALL sample
@@ -142,119 +130,6 @@ export function resolveSurfaceElo(
 ): number | null {
   if (surfaceCount === 0) return null;
   return 0.5 * overall + 0.5 * surfaceRating;
-}
-
-export type EloSurface = "Hard" | "Clay" | "Grass";
-
-export interface EloMatchRow {
-  tourneyName: string;
-  tourneyDate: number; // YYYYMMDD as a number, e.g. 20160523
-  surface: EloSurface | null;
-  winnerId: string;
-  loserId: string;
-  winnerName: string;
-  loserName: string;
-  round: string;
-  level: string; // tourney_level (G grand slam, D Davis/team, F finals, M/A/etc.)
-  score?: string; // raw score; used for walkover/retirement scope (omit-safe: treated as "games played")
-}
-
-const SURFACES: Record<string, EloSurface> = { Hard: "Hard", Clay: "Clay", Grass: "Grass" };
-
-// TA's verified full-board inclusion scope, reverse-engineered from TA's own boards (docs/yelo-reproduction.md,
-// docs/elo-investigation-findings.md). The scope rule itself lives in the shared `keepForEloScope` primitive
-// below; ingest/elo-reverse/lib.ts `keepForElo` calls the SAME primitive, so the engine and the reverse-
-// engineering tooling genuinely share one definition (they differ only in how each row shape derives "games
-// played?": a row's UNDEFINED score is treated as played, while a Match always carries a string score).
-
-/** TA began counting RETIREMENTS in the full board at a one-time spring-2025 recompute (retroactive): a board
- *  frozen on/after this date counts RET for the WHOLE history; an earlier board excludes it. Walkovers are never
- *  counted. So RET inclusion is decided by the SNAPSHOT (cutoff) date, not the match date. */
-export const RET_ELO_ERA_START = 20250418;
-const isRetirementRow = (r: EloMatchRow): boolean => !!r.score && /\d/.test(r.score) && /\b(RET|DEF|ABD)\b/i.test(r.score);
-
-/** TA's verified inclusion scope, as ONE primitive shared by the reverse-engineering tooling (lib.ts
- *  `keepForElo`) and this engine (`keepForEloRow`): drop a pure WALKOVER (no games played) and sub-$50K ITF
- *  (numeric tourney_level < 50). `hasGames` is "were any games played?" — the only walkover discriminator;
- *  callers decide how to derive it from their row shape (a missing score is play-vs-walkover caller policy). */
-export function keepForEloScope(level: string, hasGames: boolean): boolean {
-  if (!hasGames) return false; // walkover / no games played (W/O, Walkover, empty)
-  const n = /^(\d+)/.exec(level)?.[1];
-  if (n && Number(n) < 50) return false; // sub-$50K ITF
-  return true;
-}
-
-/** Keep a row in the rating replay: drop pure WALKOVERS (no games played — "W/O"/"Walkover"/empty score) and
- *  sub-$50K ITF (numeric tourney_level < 50). Everything contested at tour / Challenger / ITF-$50K+ stays.
- *  A row with no score (hand-built/test) is treated as played. Retirements are kept HERE (era-gated at replay). */
-export function keepForEloRow(r: EloMatchRow): boolean {
-  // An UNDEFINED score is treated as PLAYED (kept) — hand-built/test rows omit it; a present-but-gameless
-  // score is a walkover. (lib.ts always has a string score, so it has no undefined case.)
-  return keepForEloScope(r.level, r.score === undefined || /\d/.test(r.score));
-}
-
-/** Drop exact-duplicate feed rows (Sackmann's WTA qualifying/Challenger feed re-lists every WTA-125 match
- *  twice). Keyed on date|round|winner|loser|score — a pair never legitimately collides on that key. */
-export function dedupeEloRows(rows: EloMatchRow[]): EloMatchRow[] {
-  const seen = new Set<string>();
-  return rows.filter((m) => {
-    const k = `${m.tourneyDate}|${m.round}|${m.winnerId}|${m.loserId}|${m.score ?? ""}`;
-    if (seen.has(k)) return false;
-    seen.add(k);
-    return true;
-  });
-}
-
-/**
- * Parse a Sackmann yearly matches CSV into Elo rows. Header-index lookup; the bare-`,` split is safe
- * for Sackmann's quote-free schema. Rows with an empty winner/loser id or a non-numeric tourney_date
- * are skipped (can't be played into the engine). Unknown/empty surface maps to null (overall-only).
- */
-export function parseEloMatchesCsv(
-  csv: string,
-  keepLevel: (level: string) => boolean = () => true,
-): EloMatchRow[] {
-  const lines = csv.split(/\r?\n/);
-  const header = lines[0]?.split(",") ?? [];
-  const col = (n: string): number => header.indexOf(n);
-  const iName = col("tourney_name");
-  const iSurf = col("surface");
-  const iDate = col("tourney_date");
-  const iWid = col("winner_id");
-  const iLid = col("loser_id");
-  const iWname = col("winner_name");
-  const iLname = col("loser_name");
-  const iRound = col("round");
-  const iLevel = col("tourney_level");
-  const iScore = col("score");
-  if ([iName, iDate, iWid, iLid, iWname, iLname, iRound, iLevel].includes(-1)) return [];
-
-  const out: EloMatchRow[] = [];
-  for (let i = 1; i < lines.length; i++) {
-    const line = lines[i];
-    if (!line) continue;
-    const cols = line.split(",");
-    const winnerId = cols[iWid] ?? "";
-    const loserId = cols[iLid] ?? "";
-    if (!winnerId || !loserId) continue;
-    const date = Number(cols[iDate]);
-    if (!Number.isFinite(date) || !cols[iDate]) continue;
-    const level = cols[iLevel] ?? "";
-    if (!keepLevel(level)) continue;
-    out.push({
-      tourneyName: cols[iName] ?? "",
-      tourneyDate: date,
-      surface: SURFACES[cols[iSurf] ?? ""] ?? null,
-      winnerId,
-      loserId,
-      winnerName: cols[iWname] ?? "",
-      loserName: cols[iLname] ?? "",
-      round: cols[iRound] ?? "",
-      level,
-      score: iScore === -1 ? undefined : cols[iScore] ?? "",
-    });
-  }
-  return out;
 }
 
 interface RatingState {
@@ -324,20 +199,8 @@ export class EloEngine {
     const mW = this.recoveryMult(w);
     const mL = this.recoveryMult(l);
 
-    // Overall: symmetric update, each side with its own K from its own prior count (× recovery boost).
-    const eW = winProbability(w.overall, l.overall);
-    const kW = kFactor(w.overallN) * mW;
-    const kL = kFactor(l.overallN) * mL;
-    w.overall += kW * (1 - eW);
-    l.overall += kL * (0 - (1 - eW)); // expectation for the loser is (1 - eW)
-    w.overallN += 1;
-    l.overallN += 1;
-
-    const surf = row.surface;
-    if (surf === "Hard") this.surfaceUpdate(w, l, "hard", "hardN", mW, mL);
-    else if (surf === "Clay") this.surfaceUpdate(w, l, "clay", "clayN", mW, mL);
-    else if (surf === "Grass") this.surfaceUpdate(w, l, "grass", "grassN", mW, mL);
-    // Unknown/empty surface: overall-only (already applied above).
+    this.rate(w, l, "overall", mW, mL);
+    if (row.surface) this.rate(w, l, row.surface.toLowerCase() as "hard" | "clay" | "grass", mW, mL);
 
     // Count this match toward each side's recovery window, then record activity for the extraction dock.
     if (w.recoveryLeft > 0) w.recoveryLeft -= 1;
@@ -391,21 +254,15 @@ export class EloEngine {
     return 1 + (dock.recoveryMult - 1) * (s.recoveryLeft / dock.recoveryMatches);
   }
 
-  private surfaceUpdate(
-    w: RatingState,
-    l: RatingState,
-    rk: "hard" | "clay" | "grass",
-    nk: "hardN" | "clayN" | "grassN",
-    mW = 1,
-    mL = 1,
-  ): void {
-    const eW = winProbability(w[rk], l[rk]);
-    const kW = kFactor(w[nk]) * mW;
-    const kL = kFactor(l[nk]) * mL;
-    w[rk] += kW * (1 - eW);
-    l[rk] += kL * (0 - (1 - eW));
-    w[nk] += 1;
-    l[nk] += 1;
+  /** One symmetric update of a single rating: each side moves by its own K, from its own prior count
+   *  (x its recovery boost). */
+  private rate(w: RatingState, l: RatingState, key: "overall" | "hard" | "clay" | "grass", mW: number, mL: number): void {
+    const n = `${key}N` as const;
+    const gain = 1 - winProbability(w[key], l[key]);
+    w[key] += kFactor(w[n]) * mW * gain;
+    l[key] -= kFactor(l[n]) * mL * gain;
+    w[n] += 1;
+    l[n] += 1;
   }
 }
 
@@ -430,9 +287,6 @@ export function openGapDock(
 
 export interface ComputedElo extends PlayerElo {
   overall: number;
-  hard: number | null;
-  clay: number | null;
-  grass: number | null;
   /** A representative source name for this rating, used to build the sigKey fallback in apply. */
   name: string;
 }
@@ -442,37 +296,11 @@ export interface ComputedRatings {
   byName: Map<string, ComputedElo>; // keyed by fullKey(name); ambiguous fullKeys are dropped
 }
 
-/** Chronological rank of a round WITHIN a tournament. Sackmann lists a tournament's matches FINAL-FIRST
- *  (the final has the highest match_num, R128 the lowest), so naive input order processes the final
- *  before its early rounds — letting a champion "beat" opponents still sitting at the entrant seed and
- *  collapsing every unbeaten run to one value. We must replay in PLAY order: qualifying → round-robin →
- *  R128 → … → F. Verified against TA's own boards (reverse-engineering, docs/yelo-reproduction.md): play
- *  order tightened the board-replay residual measurably. Unknown rounds sort at R16 (mid-draw). */
-// Exported (re-exported from ingest/elo-reverse/lib.ts) so the reverse-engineering tooling shares one rank table.
-export const ROUND_RANK: Record<string, number> = {
-  Q1: 1, Q2: 2, Q3: 3, Q4: 4, RR: 5, // qualifying then round-robin group stage (before the knockout)
-  R128: 10, R64: 11, R32: 12, R16: 13, QF: 14, SF: 15, BR: 16, F: 17,
-};
-export const roundRank = (round: string): number => ROUND_RANK[round] ?? 13;
-
-/**
- * Sort rows into the deterministic replay PLAY order: (tourneyDate, round-within-event, original input
- * index). Returns a NEW array (input untouched). Sackmann shares one date across a whole tournament and
- * lists its matches final-first, so we order by round (qualifying→F) before falling back to input index;
- * a shuffled input must still yield byte-identical output.
- */
-export function sortEloRows(rows: EloMatchRow[]): EloMatchRow[] {
-  return rows
-    .map((row, idx) => ({ row, idx }))
-    .sort((a, b) => a.row.tourneyDate - b.row.tourneyDate || roundRank(a.row.round) - roundRank(b.row.round) || a.idx - b.idx)
-    .map(({ row }) => row);
-}
-
 /** A same-name id must hold >= this multiple of the runner-up id's match count to be trusted as the
  *  real player. Sackmann's qual/challenger files sometimes record a player under a second, low-match
  *  duplicate id (e.g. Mensik: 212 matches under one id, 11 under another); without this, the shared
  *  fullKey is ambiguous and BOTH get dropped, leaving a current top player with no Elo in the snapshot. */
-const AMBIGUITY_DOMINANCE = 4;
+export const AMBIGUITY_DOMINANCE = 4;
 
 /**
  * Compute frozen ratings as of `cutoffDate` from rows ALREADY in `sortEloRows` order: feed every row
@@ -490,7 +318,7 @@ export function computeRatingsAsOfSorted(
   const countRet = config.retEraStart === undefined || cutoffDate >= config.retEraStart;
   for (const row of sortedRows) {
     if (row.tourneyDate >= cutoffDate) continue;
-    if (!countRet && isRetirementRow(row)) continue;
+    if (!countRet && isRetirement(row)) continue;
     engine.update(row);
   }
 
@@ -545,19 +373,6 @@ export function computeRatingsAsOfSorted(
 }
 
 /**
- * Compute frozen ratings as of `cutoffDate`: sort rows into deterministic order, then replay. Thin
- * wrapper so a shuffled input yields byte-identical output via `sortEloRows`; equal to
- * `computeRatingsAsOfSorted(sortEloRows(rows), cutoffDate, config)`.
- */
-export function computeRatingsAsOf(
-  rows: EloMatchRow[],
-  cutoffDate: number,
-  config: EloConfig = DEFAULT_ELO_CONFIG,
-): ComputedRatings {
-  return computeRatingsAsOfSorted(sortEloRows(rows), cutoffDate, config);
-}
-
-/**
  * Mutate `players`: attach each matched player's frozen ComputedElo by `fullKey(name)`, falling back
  * to `sigKey(name)` (surname+initial). The sigKey fallback joins only when the signature is
  * unambiguous on BOTH sides — within `byName` (two distinct CSV fullKeys sharing one signature map to
@@ -602,7 +417,7 @@ export function applyHistoricalElo(
   }
 
   // How many candidates share each signature: when two collide we can't tell which one the CSV's sig
-  // owner is, so neither may inherit it (the snapshot-side guard, mirroring seeds.ts applySeeds).
+  // owner is, so neither may inherit it (the snapshot-side guard).
   const sigCandCount = new Map<string, number>();
   for (const p of sigCandidates) {
     const sk = sigKey(p.name);

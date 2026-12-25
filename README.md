@@ -2,7 +2,7 @@
 
 A live **radial bracket** web app for tennis Grand Slams (ATP + WTA singles) — a zoomable sunburst of the draw, coloured by cumulative time on court, with seed projections, a time-on-court leaderboard, and tap-to-open match detail that deep-links to SofaScore.
 
-Built with **Vite + TypeScript (vanilla DOM) + vite-plugin-pwa**; data ingested from SofaScore via headless Chromium. **Live: https://tennisarc.vercel.app**
+Built with **Vite + TypeScript (vanilla DOM)**; data ingested from SofaScore via headless Chromium. **Live: https://tennisarc.vercel.app**
 
 ## Develop
 
@@ -15,7 +15,9 @@ pnpm build        # tsc --noEmit && vite build → dist/
 pnpm preview      # serve dist/
 ```
 
-The app reads the committed seed under `public/data/` — `index.json` (manifest) plus one snapshot per slam at `slams/{year}/{tour}-{slam}.json` — and refetches it live (90 s polling while a slam is in play). A permanent rewrite in `vercel.json` maps the pre-reorg flat paths (`/data/{tour}-{year}-{slam}.json`) onto the nested layout so clients running the old (now self-destroying) service worker never 404.
+The app reads the committed seed under `public/data/` — `index.json` (manifest) plus one snapshot per slam at `slams/{year}/{tour}-{slam}.json` — and refetches it while a slam is in play: the snapshot every 90 s, live scores every 15 s, and the open match's points every 8 s.
+
+Two leftovers from the app's offline-first past must stay. `public/sw.js` unregisters the old service worker, and without it installed clients keep their cached shell forever. The first rewrite in `vercel.json` maps the old flat data paths (`/data/{tour}-{year}-{slam}.json`) onto today's layout.
 
 ## Data ingestion
 
@@ -26,9 +28,9 @@ pnpm reindex      # rebuild public/data/index.json from the snapshots on disk (n
 
 `ingest/` only fetches while a Slam is actually in progress (`activeSlam()` in `ingest/config.ts` — the slam whose active window `[from, to)` contains now). Between tournaments the bracket is frozen, so the ingest exits immediately *before* launching a browser and pushes nothing; the `data` branch keeps the last Slam's final state. When a window is open it pulls the SofaScore `cuptrees` bracket + per-match detail/stats from a Cloudflare-cleared browser context, normalizes to the `Snapshot` model (`src/model.ts`), and writes static JSON. It auto-switches to the next Slam when that slam's draw is released (no edit needed), and keeps the previous one until the new full draw is available. The windows are month-day templates applied to whichever season `now` is in and the SofaScore ids are season-stable, so `config.ts` carries no year and needs no annual bump. A window opens days before the draw exists upstream, so each slam also carries a `drawBy` date: until then a missing season or an unpopulated bracket is the expected lead-in and the cycle is a green no-op; past it the edition is overdue and the run fails. Force a slam regardless of the window with `SLAM=wimbledon pnpm ingest` — that re-ingests the *current* season's edition; use `BACKFILL_YEARS=` for a past one.
 
-Backfill past editions with `BACKFILL_YEARS=2024,2025 pnpm ingest` (add `BACKFILL_SLAMS=wimbledon` to restrict the slams). `scripts/probe-history.ts` reports how far back SofaScore has usable draws per slam/tour.
+Backfill past editions with `BACKFILL_YEARS=2024,2025 pnpm ingest` (add `BACKFILL_SLAMS=wimbledon` to restrict the slams).
 
-Historical Elo is **recomputed** from Jeff Sackmann's full match history and frozen at each slam's start (so a 2016 draw shows 2016 Elo, not today's) via `pnpm backfill-elo` — a surface-aware engine calibrated to reproduce [Tennis Abstract's published board](https://tennisabstract.com/reports/atp_elo_ratings.html). Re-fit the entrant seed against the live board with `npx tsx ingest/calibrate-elo.ts`. The shipped from-scratch engine is a documented-methodology approximation (TA's generation code is unpublished); a later board-replay reverse-engineering reproduces TA to ~3 (ATP) / ~1.4 (WTA) Elo and is byte-exact in clean windows. **The canonical summary of all the Elo / yElo / ranking-points / W-L reverse-engineering findings (issue #25) is [`docs/issue-25-findings.md`](docs/issue-25-findings.md)** (the per-topic working logs under `docs/` remain as the detailed audit trail; an engine migration to the board-replay rule is pending).
+Historical Elo is **recomputed** from Jeff Sackmann's full match history and frozen at each slam's start (so a 2016 draw shows 2016 Elo, not today's) via `pnpm backfill-elo` — a surface-aware engine calibrated to reproduce [Tennis Abstract's published board](https://tennisabstract.com/reports/atp_elo_ratings.html). Don't re-run it for past slams without reading [`data/README.md`](data/README.md): today's upstream would rewrite their ratings. Re-fit the entrant seed against the live board with `npx tsx research/elo/calibrate.ts`. The shipped engine approximates TA's unpublished code; replaying TA's own archived boards reproduces them almost exactly. **The canonical summary of all the Elo / yElo / ranking-points / W-L reverse-engineering findings (issue #25) is [`docs/issue-25-findings.md`](docs/issue-25-findings.md)** (the other Elo docs are its working logs).
 
 After any backfill, run `pnpm backfill-durations` (optionally with years: `pnpm backfill-durations 2024 2025`). It re-sources every snapshot's match durations from the Sackmann-schema match CSVs (ATP via the TML mirror while Sackmann's repos are 404 — see the data-source note; provider routing lives in `ingest/sources.ts`) and sanity-bounds the rest — SofaScore's historical `time.periodN` is missing before mid-2014, has whole-event holes, and counts rain/curfew suspensions as play time (`ingest/durations.ts` documents the merge policy). Where the CSVs have a hole (Roland Garros 2022/2024/2025, ATP 2015 Wimbledon + US Open, WTA 2015), plausible SofaScore values are kept.
 
@@ -36,7 +38,7 @@ Known coverage gaps in the committed history: Wimbledon 2020 (cancelled), WTA be
 
 ### Refreshing data
 
-SofaScore's API blocks datacenter IPs (Cloudflare 403), so **GitHub-hosted Actions cannot ingest** — the `.github/workflows/refresh.yml` workflow is manual-only and intended for a self-hosted runner with a residential/proxy IP.
+SofaScore's API blocks datacenter IPs (Cloudflare 403), so **GitHub-hosted Actions cannot ingest**. They run the part that needs no SofaScore access: `.github/workflows/durations.yml` re-sources match durations once a day.
 
 To refresh from a residential connection (your machine), run:
 
@@ -50,18 +52,23 @@ The live scheduler setup (launchd label, snapshot path, logs), its failure modes
 
 ## Deploy (Vercel)
 
-**Live:** https://tennisarc.vercel.app — Vercel (Vite preset, output `dist/`), serving the committed real Roland Garros 2026 data, installable (the offline layer was removed 2026-07; a self-destroying service worker cleans up old installs). Redeploy after changes with `vercel deploy --prod`.
+Vercel (Vite preset, output `dist/`) deploys every push: `main` to production, any other branch to a preview URL. `api/` holds two functions, [`live`](api/live.ts) (scores of every match in play) and [`pbp`](api/pbp.ts) (the points of one match). Vercel runs them unbundled, so their relative imports need a `.js` extension.
 
-Optional follow-ups:
-
-- **Auto-deploy on push:** install the Vercel GitHub App on `tsenoner/TennisArc` (Vercel → project → Settings → Git) so pushes to `main` deploy automatically. Until then deploys are manual (`vercel deploy --prod`).
-- **Live data:** the site ships with the committed real RG 2026 seed in `public/data/`. To serve refreshed data, run `scripts/publish-data.sh` from a residential IP (see "Refreshing data") to populate the `data` branch, then set the Vercel env var `VITE_DATA_BASE_URL=https://raw.githubusercontent.com/tsenoner/TennisArc/data`. The app prefers that branch and falls back to the seed if it's missing.
+Production sets `VITE_DATA_BASE_URL=https://raw.githubusercontent.com/tsenoner/TennisArc/data`, which makes the app read the `data` branch (see "Refreshing data"). Previews and local builds don't, so they show the older seed in `public/data/`.
 
 > **Deploy/data gotchas** (routing 404s on hard reload, why probing `tennisarc.vercel.app/data/` shows stale data) are logged in [`docs/findings.md`](docs/findings.md). Add an entry there when a non-obvious cause costs you time.
 
 ## Architecture
 
-`model.ts` (types) → `state.ts` (bracket tree, time-on-court, projections) → `layout.ts` (d3 radial partition) → `color.ts` (swappable scales) → `render.ts` (SVG/HTML strings) → `app.ts` (live-first loop). `api.ts` (fetch) feeds the loop; `ingest/` produces the data. Design docs in `docs/superpowers/`.
+| Folder | What it does |
+| --- | --- |
+| [`src/`](src/) | The app. `api.ts` fetches a snapshot (`model.ts`), `derive/` computes everything shown from it, `render/` turns that into SVG and HTML strings, `view.ts` assembles the page, and `controllers/` handle data loading, navigation, hover and menus. `app.ts` connects them. |
+| [`api/`](api/) | The two Vercel functions that read live scores from Flashscore. |
+| [`ingest/`](ingest/) | The data pipeline: SofaScore draws, durations, birthdates and Elo → `public/data/`. |
+| [`scripts/`](scripts/) | Publishing: runs the pipeline and pushes the result to the `data` branch. |
+| [`research/`](research/) | Offline tools behind the Elo and ranking-points models. Nothing that ships imports them. |
+
+Design docs from earlier work are in `docs/superpowers/`; the original research is in [`docs/research-2026-06.md`](docs/research-2026-06.md).
 
 ## Data source & licence
 

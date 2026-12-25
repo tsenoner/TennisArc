@@ -1,0 +1,60 @@
+import { describe, expect, it } from "vitest";
+import { matchInsight } from "./insight";
+import { timeOnCourt } from "./standings";
+import { makeSyntheticSnapshot } from "../fixtures/synthetic";
+
+describe("matchInsight", () => {
+  it("derives upset + comeback + tiebreak badges and an ELO line", () => {
+    const s = makeSyntheticSnapshot({ tour: "ATP", drawSize: 4, seed: 1 });
+    const m = s.matches["0-0"];
+    const win = m.winner === "p1" ? m.p1! : m.p2!;
+    const lose = m.winner === "p1" ? m.p2! : m.p1!;
+    s.players[win] = { ...s.players[win], elo: { overall: 1800, hard: 1800, clay: 1800, grass: 1800 } };
+    s.players[lose] = { ...s.players[lose], elo: { overall: 2000, hard: 2000, clay: 2000, grass: 2000 } };
+    // winner dropped the first set, then a tiebreak set
+    s.matches["0-0"] = { ...m, score: [{ p1: 4, p2: 6 }, { p1: 7, p2: 6, tb: 5 }, { p1: 6, p2: 3 }] };
+    if (m.winner === "p2") s.matches["0-0"].score = [{ p1: 6, p2: 4 }, { p1: 6, p2: 7, tb: 5 }, { p1: 3, p2: 6 }];
+    const ins = matchInsight(s, "0-0", timeOnCourt(s), 1_700_000_000)!;
+    expect(ins.upset).toBe(true);
+    expect(ins.badges).toContain("From a set down");
+    expect(ins.badges.some((b) => /tiebreak/.test(b))).toBe(true);
+    expect(ins.eloLine).toMatch(/ELO favoured/);
+    expect(ins.eloLine).toMatch(/\(\+200\)$/); // 2000 vs 1800 favourite gap
+    expect(ins.p1.elo).not.toBeNull();
+  });
+});
+
+describe("matchInsight — scheduled", () => {
+  const NOW = 1_700_000_000;
+
+  it("uses the passed wall-clock now — a stale generatedAt never gates the display", () => {
+    const s = makeSyntheticSnapshot({ tour: "ATP", drawSize: 8, seed: 1, completedRounds: 0 });
+    s.generatedAt = new Date((NOW - 12 * 3600) * 1000).toISOString(); // half-day-old snapshot
+    s.matches["0-0"] = { ...s.matches["0-0"], status: "scheduled", winner: null,
+      scheduledStart: NOW + 2 * 3600, scheduledPrecise: true, scheduledCourt: "Centre Court" };
+    expect(matchInsight(s, "0-0", timeOnCourt(s), NOW)!.scheduled)
+      .toEqual({ start: NOW + 2 * 3600, court: "Centre Court" });
+  });
+
+  it("surfaces a far-future placeholder date as coarse", () => {
+    const s = makeSyntheticSnapshot({ tour: "ATP", drawSize: 8, seed: 1, completedRounds: 0 });
+    s.matches["0-0"] = { ...s.matches["0-0"], status: "scheduled", winner: null, scheduledStart: NOW + 5 * 86400 };
+    expect(matchInsight(s, "0-0", timeOnCourt(s), NOW)!.scheduled)
+      .toEqual({ start: NOW + 5 * 86400, court: null });
+  });
+});
+
+describe("matchInsight — venue day and live", () => {
+  it("hides a nominal slot once the venue's day is over, and reports live only for a live match", () => {
+    const noon = Date.UTC(2026, 5, 15, 12) / 1000;
+    const s = makeSyntheticSnapshot({ tour: "ATP", drawSize: 8, seed: 1, completedRounds: 0 });
+    s.tournament.slam = "australian-open"; // midnight in Melbourne is 14:00 UTC
+    Object.assign(s.matches["0-0"], { scheduledStart: noon, flash: { id: "f", homeIsP1: false } });
+    const at = (sec: number) => matchInsight(s, "0-0", timeOnCourt(s), sec)!;
+    expect(at(noon).scheduled).not.toBeNull();
+    expect(at(noon + 3 * 3600).scheduled).toBeNull();
+    expect(at(noon).live).toBeNull();
+    s.matches["0-0"].status = "live";
+    expect(at(noon).live).not.toBeNull();
+  });
+});

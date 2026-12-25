@@ -1,0 +1,8 @@
+// Vercel runs api/ as unbundled ES modules, where a relative import without its .js extension crashes the
+// function on load. The main config resolves such an import happily; Node's own rules don't.
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": { "module": "nodenext", "moduleResolution": "nodenext" },
+  "include": ["api/*.ts"],
+  "exclude": ["api/*.test.ts"]
+}

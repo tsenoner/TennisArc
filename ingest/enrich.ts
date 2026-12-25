@@ -1,4 +1,4 @@
-import type { Match, MatchStats, MatchStatus, Player, SetScore } from "../src/model";
+import { isPlayed, type Match, type MatchStats, type MatchStatus, type Player, type SetScore } from "../src/model";
 import { MAX_LOCAL_SEC, MAX_SET_SEC, recoverLocalDurationSec, playedLocalDurationSec, hasSuspendedPeriod } from "./durations";
 import { alpha3Of } from "./sofa-country";
 
@@ -11,7 +11,7 @@ import { alpha3Of } from "./sofa-country";
 const SUSPEND_STALE_SEC = 1_200; // 20 min with no point update ⇒ paused
 
 interface SofaScoreSide { [k: string]: number | undefined }
-interface SofaEvent {
+export interface SofaEvent {
   customId?: string; startTimestamp?: number; winnerCode?: number;
   status?: { type?: string; description?: string };
   time?: Record<string, number>;            // per-set periodN + currentPeriodStartTimestamp
@@ -21,7 +21,7 @@ interface SofaEvent {
   awayTeam?: { country?: { alpha3?: string } };
   homeScore?: SofaScoreSide; awayScore?: SofaScoreSide;
 }
-interface SofaStats {
+export interface SofaStats {
   statistics?: { period: string; groups: { groupName: string; statisticsItems: StatItem[] }[] }[];
 }
 interface StatItem { key: string; name: string; home: string; away: string; homeValue?: number; awayValue?: number }
@@ -99,7 +99,7 @@ export function enrichMatch(
   if (currentlySuspended) status = "suspended";
 
   const live = status === "live";
-  const finished = status === "finished" || status === "retired";
+  const finished = isPlayed(status);
   // A finished match whose per-set time still carries a suspension-inflated set: recoverLocalDurationSec
   // heals it by ESTIMATING the inflated set from the clean ones, so the recovered duration is not a
   // measured value. Computed once — it is also the finished-branch signal for the sticky wasSuspended flag.

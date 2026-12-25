@@ -1,0 +1,172 @@
+/* the stage: wheel column beside the lens panel */
+.stage { flex: 1; display: flex; gap: 12px; min-height: 0; padding: 10px 14px; }
+
+.sunburst { flex: 1; min-width: 0; position: relative; display: flex; flex-direction: column; }
+
+.chart { position: relative; flex: 1; min-width: 0; min-height: 0; display: flex; }
+/* programmatic keyboard-focus landing spot (tabindex="-1") after the strip's ✕ removes
+   the element that held focus — never tab-reachable, never a visible ring */
+.chart:focus { outline: none; }
+/* touch-action: none — a finger dragged across the bracket explores it (pointermove
+   readout/highlight) instead of grabbing the page; the shell never scrolls anyway */
+.sunburst svg { width: 100%; height: 100%; display: block; touch-action: none; }
+.arc { cursor: pointer; stroke: var(--bg); stroke-width: 0.5; }
+
+.arc-flag { pointer-events: none; }   /* taps fall through to the arc beneath, like labels */
+
+/* faded + dashed projections */
+.arc.projected { opacity: .45; stroke: var(--dim); stroke-width: .8px; stroke-dasharray: 3 2; }
+
+/* A not-yet-played ("pending") arc keeps the faded + dashed .arc.projected look in EVERY lens — the
+   grey NEUTRAL fill (color.ts) is what marks it in the Time lens, NOT a different stroke — so the
+   unplayed bracket reads as the same dashed scaffold here as under Seed/Country. */
+/* A live match is heat-coloured by its current time but carries no winner yet; an eliminated
+   occupant's result is decided but over. Both recede via transparency (a border read as noise).
+   .arc.live also drops the projected dashes — it's live, not a forecast. */
+.arc.live, .arc.out { opacity: .5; }
+.arc.live { stroke: var(--bg); stroke-width: .5px; stroke-dasharray: none; }
+/* The static in-progress hatch tiled over a live arc (renderSunburst paints a second
+   path with fill:url(#liveHatch) on top). This is the redundant, non-colour, motion-free cue that
+   makes "live" legible without colour or animation and distinct from the dimmed-out tier. */
+.arc-hatch { pointer-events: none; }
+.live-hatch-line { stroke: var(--text); stroke-width: 1.1; opacity: .5; }
+/* A slow opacity "breathing" pulse draws the eye to a live match. Opacity-only
+   (compositor-cheap), ~3 s (well under the 3 Hz seizure threshold), never scaling/blinking/red.
+   The hatch above is the static floor, so reduced-motion (and hover-dim) just drop the pulse. */
+/* trough stays at the .5 static floor (≥ the .45 plain-projected opacity) so a live arc is never
+   momentarily fainter than the dashed projections it is meant to stand out from; peak draws the eye. */
+@keyframes live-breathe { 0%, 100% { opacity: .5; } 50% { opacity: .85; } }
+.arc.live { animation: live-breathe 3.2s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) { .arc.live { animation: none; } }
+.sunburst.arc-dim-mode .arc.live { animation: none; }   /* let the hover-dim opacity take over */
+/* A suspended match is play-in-progress but PAUSED, so it keeps its heat fill (color.ts exempts it
+   from the grey pending tier) but is marked by a static amber dashed outline — stroke as light as
+   .arc.projected's scaffold (on a tighter dash), so it reads as a quiet annotation rather than a
+   hard box. No breathing pulse, because nothing is happening right now: distinct hue (amber) and
+   motion (none) from live's teal pulse, so the two in-progress states never read alike. */
+.arc.suspended { opacity: .62; stroke: var(--amber); stroke-width: .8px; stroke-dasharray: 2 2; }
+
+/* hover-to-highlight a player's path: dim every other arc, light theirs (opacity contrast only —
+   no accent stroke, so the highlight reads the same under every lens colouring) */
+.sunburst.arc-dim-mode path.arc { opacity: .22; transition: opacity .12s; }
+.sunburst path.arc.arc-hl { opacity: 1; }
+/* the live hatch is a sibling overlay (class arc-hatch, NOT .arc), so the dim rule above doesn't
+   reach it — fade it with its arc, but keep it bright on the highlighted (adjacent) arc, else the
+   hatch lines float fully-opaque over a dimmed-to-.22 wheel while another player is highlighted. */
+.sunburst.arc-dim-mode .arc-hatch { opacity: .22; transition: opacity .12s; }
+.sunburst.arc-dim-mode .arc.arc-hl + .arc-hatch { opacity: 1; }
+
+/* write-once arc labels (dominant-baseline centres the text on its path, not above it) */
+.arc-label { fill: var(--arc-text); font-weight: 700; paint-order: stroke; stroke: var(--arc-halo); stroke-width: 2.4px;
+  dominant-baseline: central; pointer-events: none; }
+
+.arc-radial { font-weight: 500; }   /* outer spokes (R128/R64): same halo thickness as the rest, for even legibility */
+
+/* upcoming match: the on-arc order-of-play tag — teal like .ms-sched; pointer-events:none and the
+   halo come from .arc-label (taps fall through to the arc). Compound, so its weight beats .arc-radial's */
+.arc-label.arc-sched { fill: var(--teal-text); font-weight: 600; }
+
+/* A RESUME slot (suspended match, held over) takes the amber of its own arc outline, so a paused
+   arc tells ONE colour story instead of two — and teal keeps its single meaning, "an upcoming
+   start", which makes the two kinds of tag tellable apart at a glance. */
+.arc-label.arc-sched.arc-resume { fill: var(--amber); }
+
+/* round axis (R128 … Final) pinned to 12 o'clock on each ring */
+.ring-label { fill: var(--dim); font-weight: 700; letter-spacing: .03em; paint-order: stroke;
+  stroke: var(--bg); stroke-width: 2.6px; pointer-events: none; }
+
+/* quarter-owner corner labels — quiet cartographic annotations in the circle-in-square
+   dead corners, doubling as tap-to-focus quarter handles. No chip/box chrome on purpose;
+   the name reuses the .ring-label halo recipe so it reads over any theme background. */
+.q-owner { cursor: pointer; }
+.q-owner text, .q-flag { pointer-events: none; } /* the transparent hit rect is the whole target */
+.q-name { font-size: 14px; font-weight: 700; fill: var(--text); paint-order: stroke;
+  stroke: var(--bg); stroke-width: 2.6px; }
+.q-name-sm { font-size: 11.5px; }                /* >16-char surnames shrink, never truncate */
+.q-cap { font-size: 8.5px; font-weight: 600; letter-spacing: .04em; fill: var(--dim); }
+/* eliminated owner: the name dims but stays — "out" lives in the aria-label, never as text */
+.q-out .q-name { fill: var(--dim); }
+.q-owner:hover .q-name { fill: var(--accent); }
+/* hovering a label lights its owner's path (data-occupant → controllers/hover.ts), which engages
+   arc-dim-mode — the other three corners fade with the arcs, but the label under the
+   cursor must never self-dim */
+.sunburst.arc-dim-mode .q-owner { opacity: .35; transition: opacity .12s; }
+.sunburst.arc-dim-mode .q-owner:hover { opacity: 1; }
+/* …and the lit player's OWN corner stays legible on every input — touch has no hover,
+   and the single-tap grammar pins on every arc tap (.q-hl marks it) */
+.sunburst.arc-dim-mode .q-owner.q-hl { opacity: 1; }
+/* sighted-keyboard focus indicator (WCAG 2.4.7): the sr-only twin's own ring is clipped to
+   1px and invisible, so a focusin listener mirrors focus onto the matching corner handle
+   (.q-focus, same data-id) — an accent outline on its hit rect + accent text shows which
+   quarter Enter will zoom. The handle stays full-opacity even under arc-dim-mode. */
+.sunburst .q-owner.q-focus { opacity: 1; }
+.q-owner.q-focus .q-hit { stroke: var(--accent); stroke-width: 2; }
+.q-owner.q-focus .q-name, .q-owner.q-focus .q-cap { fill: var(--accent); }
+
+/* finalist identity pill at the chart centre — a minimal flag + surname so the winner
+   reads at a glance without the full card; their details appear in the float readout on
+   hover like anyone else's. Taps/clicks pass through to the centre disc (it opens the final). */
+.center-id { display: inline-flex; position: absolute; top: 50%; left: 50%;
+  transform: translate(-50%, -50%); align-items: center; gap: 5px; padding: 3px 9px;
+  border-radius: 999px; font-size: 12px; font-weight: 700; pointer-events: none; }
+/* focused-section fallback pill (no occupant known yet): quieter than a player identity */
+.center-id.center-sec span { color: var(--dim); }
+
+.legend { display: flex; align-items: center; gap: 8px; padding: 6px 14px 12px;
+  color: var(--dim); font-size: 12px; }
+/* the ramps from color.ts (HEAT_STOPS for time, SEED_TIER_STOPS for seed); the themed border keeps
+   the ramp's near-bg end from melting into the page */
+.legend-grad { width: 120px; height: 8px; border-radius: 4px; border: 1px solid var(--line);
+  background: linear-gradient(90deg, #2f6f8f, #d9a441, #e0683c); }
+/* seed is four hard bands (1–4, 5–8, 9–16, 17–32), not a continuous ramp — equal-width blocks,
+   deep → pale (left = 17–32, right = top 1–4) to read with the "unseeded → top seed" caption. */
+.legend-grad.seed { background: linear-gradient(90deg,
+  #352170 0 25%, #6d3fd4 25% 50%, #a36bff 50% 75%, #e2cdff 75% 100%); }
+/* "not played yet" key — the NEUTRAL pending swatch from color.ts, dashed like .arc.projected so the key points at the dashed scaffold arcs specifically: the same
+   NEUTRAL fill also paints DECIDED unseeded / unknown-country arcs, which render solid */
+.legend-key { display: inline-flex; align-items: center; gap: 5px; }
+.legend-pending { width: 11px; height: 8px; border-radius: 2px; border: 1px dashed var(--dim); background: var(--neutral); }
+
+/* focus breadcrumbs — a slim in-flow chip row at the very top of the wheel column (above
+   the match strip), rendered only while a section is focused. In-flow on purpose: an
+   overlay pinned to the chart's top edge would sit on the 12-o'clock round-axis tab.
+   nowrap keeps the row PROVABLY one line (a deep-focus trail can outgrow a ~550px wheel
+   column; a wrapped second row would slide under the float card pinned 44px down) —
+   overflow scrolls instead, with the "‹ Full draw" exit always visible at the left. */
+.crumbs { display: flex; align-items: center; flex-wrap: nowrap; overflow-x: auto; gap: 6px; margin: 0 0 6px; }
+.crumb { font: inherit; font-size: 11px; font-weight: 600; line-height: 1; padding: 5px 10px;
+  border-radius: 999px; background: var(--panel); border: 1px solid var(--line);
+  color: var(--text); cursor: pointer; white-space: nowrap; }
+.crumb.cur { color: var(--dim); border-color: transparent; background: none; }
+/* while the crumb row occupies the top edge, the float card waits below it so a hover/pin
+   card never covers the exit chips (the chips stay clickable regardless — the card is
+   pointer-events: none — but the owner verifies by screenshot). 44px assumes ONE crumb
+   line, which the row's flex-wrap: nowrap above makes an invariant, not a hope. */
+.sunburst:has(.crumbs) .ro-float { top: 44px; }
+
+@media (max-width: 720px) {
+  .stage { flex-direction: column; }
+
+  /* the readout docks as a strip above the chart (readout.css); the svg flexes
+     into whatever height remains — no vh floor, so the shell can never overflow */
+  .sunburst { min-height: 0; }
+  .sunburst svg { flex: 1; min-height: 0; height: auto; }
+
+  /* the legend caption shares the bottom row with the fixed FAB pill — reserve the FAB's
+     width and compact the ramp/caption so the longest label still fits on one line */
+  .legend { padding-right: 140px; font-size: 11px; }
+  .legend-grad { width: 90px; }
+
+  /* crumb chips — the primary focus exit on touch — meet the ≥40px tap bar via
+     min-height + centring (9px padding alone left them ~31px tall) */
+  .crumb { padding: 9px 12px; min-height: 40px; display: inline-flex; align-items: center; }
+
+  /* corner labels go name-only on phones: at the ~0.52 SVG scale the caption and flag
+     would paint under 6px (illegible smudges); the name bumps to 17 SVG units (~9px
+     effective) — possible only because the sizes live in CSS, not SVG attributes */
+  .q-name { font-size: 17px; }
+  /* the >16-char shrink must survive that bump (same 0,1,0 specificity — this later rule
+     would otherwise lose silently); 14 SVG units ≈ 7.3px effective, above the caption floor */
+  .q-name-sm { font-size: 14px; }
+  .q-cap, .q-flag { display: none; }
+}

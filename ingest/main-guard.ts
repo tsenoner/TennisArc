@@ -21,10 +21,8 @@ import { fileURLToPath } from "node:url";
  * exist, EACCES/ELOOP on a parent) — a failure there means "not the entry script".
  *
  * Convention: guard a script only when something also imports it — that is what makes the guard
- * load-bearing rather than ceremony. Entry scripts nothing imports (`ingest/index.ts`,
- * `backfill-durations.ts`, `backfill-finals.ts`, `elo-burnin.ts`, `elo-reconstruct.ts`, most of
- * `elo-reverse/` and `points/`) just run their work unconditionally, which is immune to this bug by
- * construction.
+ * load-bearing rather than ceremony. Entry scripts nothing imports (`backfill-durations.ts`, most of
+ * `research/`) just run their work unconditionally, which is immune to this bug by construction.
  */
 export function isMain(moduleUrl: string, entry: string | undefined = process.argv[1]): boolean {
   if (!entry) return false; // REPL / `node -e` — there is no entry script
@@ -50,10 +48,7 @@ export function isMain(moduleUrl: string, entry: string | undefined = process.ar
  *
  * Sets `process.exitCode` rather than calling `process.exit()`: the latter tears the process down
  * before a queued stderr write has flushed. On macOS, writes to a pipe are asynchronous (writes to
- * a file or TTY are not), so `pnpm elo:scatter | tee` or any wrapper that pipes output can lose the
- * very error that explains the run. Only `reindex` runs in the publish pipeline and it already set
- * `exitCode`, so this changed nothing there; the four network scripts it did change are dev tools,
- * where lingering briefly on an error path costs nothing.
+ * a file or TTY are not), so any wrapper that pipes output can lose the very error that explains the run.
  */
 export function runMain(moduleUrl: string, main: () => void | Promise<void>, label?: string): void {
   if (!isMain(moduleUrl)) return;

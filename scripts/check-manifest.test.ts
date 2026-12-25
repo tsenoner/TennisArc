@@ -127,7 +127,7 @@ describe("check-manifest.sh", () => {
   });
 
   // The guard is only worth anything while it agrees with reindex about which files are snapshots:
-  // the rule is written twice (ingest/reindex.ts's SNAP_RE, this script's glob + name regex), and a
+  // the rule is written twice (SNAPSHOT_FILE in ingest/snapshots.ts, this script's glob + name regex), and a
   // change to one side alone would leave a manifest that silently omits a slam looking "ok". Pin
   // them to each other by checking a manifest reindex itself produced.
   it("accepts exactly the manifest reindex() builds", async () => {

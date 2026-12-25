@@ -32,18 +32,18 @@
 - [ ] **#188** Retirements / walkovers marked in the card. *S*
 - [ ] **#205** 27 snapshots name rounds "1/32 · 1/16 · 1/8". *S*
 - [ ] **#206** Entry-type + country gaps in 14 / 2009–2011 snapshots (prerequisite for #1 / #2). *M*
-- [ ] **#207** Refresh ops: healthcheck channel + slam-window gating (110 auto-issues), partial-failure exit codes, force-with-lease publish, dead `refresh.yml`. *M*
+- [ ] **#207** Refresh ops: healthcheck channel + slam-window gating (110 auto-issues), partial-failure exit codes, force-with-lease publish. *M*
 - [ ] **#65** WTA Elo replay silently disabled by the Sackmann 404 (audit comment). *M*
-- [ ] **#211** Split `app.ts` / `render.ts` along their seams, derive per-draw data once — before #1 / #3 grow them. *M*
+- [x] **#211** Split `app.ts` / `render.ts` along their seams, derive per-draw data once — before #1 / #3 grow them. *M*
 - [ ] **#3** More tournaments (umbrella; data-model spec in the audit comment) → **#200** event registry *S*, **#201** manifest v3 + season navigator *L*, **#202** multi-event ingest scheduler *L*.
 - [ ] **#28** Own Elo engine — the prerequisite for per-match Elo (id bridge first, see comment). *L*
 - [ ] **#2** Entry-type badges (Q / WC / LL / seeded). *S* (after #206)
 - [ ] **#210** Docs drift: HELP.md stale since June, README / TODO / RESEARCH, attribution, LICENSE. *S*
-- [ ] **#66** PWA phase-2 removal (trigger has passed). *S*
+- [x] **#66** PWA phase-2 removal (trigger has passed). *S*
 
 ## P3 — backlog
 
-- [ ] **#212** Repo hygiene: linter, split tsconfig, research code out of `ingest/`, escapeHtml bypasses, 0.8 MB flags. *M*
+- [ ] **#212** Repo hygiene: linter, split tsconfig, hostile-data test, 0.8 MB flags (done: research code out of `ingest/`, `scripts/` type-checked, unused exports, escapeHtml bypasses). *M*
 - [ ] **#1** Qualifying rounds (model + geometry proposal in the audit comment; needs #206, #195). *L*
 - [ ] **#4** Historic data views (shares `players.json` with #197 phase 2). *L*
 - [ ] **#5** Keyboard / screen-reader bracket · **#22** phone sheet focus containment · **#43** live-transition announcements. *M*
@@ -208,6 +208,6 @@ chmod +x ~/TennisArc/scripts/cron-refresh.sh
 
 ### Alternative to the home box: residential/mobile proxy
 
-- [ ] A residential or mobile proxy wired into `ingest/sofascore.ts` (Playwright `launch({ proxy: { server, username, password } })`) would let the existing **manual** GitHub Actions workflow — or a Cloudflare Worker — ingest from anywhere (~$1–5/mo). Trades the Pi's one-time cost + home-network dependency for a recurring proxy bill and an extra failure point. Only worth it if a home runner isn't viable.
+- [ ] A residential or mobile proxy wired into `ingest/sofascore.ts` (Playwright `launch({ proxy: { server, username, password } })`) would let a GitHub Actions workflow — or a Cloudflare Worker — ingest from anywhere (~$1–5/mo). Trades the Pi's one-time cost + home-network dependency for a recurring proxy bill and an extra failure point. Only worth it if a home runner isn't viable.
 
 ---

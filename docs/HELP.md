@@ -4,7 +4,7 @@
   normal document on GitHub. The app and this file can never drift — they are the same bytes.
 
   KEEP IT CURRENT. Update this file whenever:
-    • the Elo formula or its constants change  (cross-check docs/elo-formula.md + src/state.ts),
+    • the Elo formula or its constants change  (cross-check docs/elo-formula.md + src/derive/player.ts),
     • a data source, URL, or license changes,
     • a new symbol or concept appears in the UI.
 

@@ -45,3 +45,18 @@ export function qualChallUrl(tour: Tour, year: number): string {
   const stem = tour === "ATP" ? "qual_chall" : "qual_itf";
   return `${sackmannBase(tour)}/${tour.toLowerCase()}_matches_${stem}_${year}.csv`;
 }
+
+export class HttpError extends Error {
+  constructor(readonly status: number, message: string) { super(message); }
+}
+
+/** GET a text file, throwing an HttpError (`<what> HTTP <status> for <who>`) on any non-2xx answer. */
+export async function fetchText(url: string, what: string, who: string): Promise<string> {
+  const res = await fetch(url, { headers: { "User-Agent": "Mozilla/5.0 TennisArc/1.0" } });
+  if (!res.ok) throw new HttpError(res.status, `${what} HTTP ${res.status} for ${who}`);
+  return res.text();
+}
+
+/** One tour-year's main-draw matches CSV. */
+export const fetchMatchesCsv = (tour: Tour, year: number): Promise<string> =>
+  fetchText(matchesUrl(tour, year), "matches CSV", `${tour} ${year}`);

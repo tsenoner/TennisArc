@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import { installDomShims, JOIN_NAMES, JOIN_RECORD, setHidden } from "./fixtures/dom";
 import { makeSyntheticSnapshot } from "./fixtures/synthetic";
 import type { SlamIndex, Snapshot } from "./model";
 
@@ -23,51 +24,9 @@ const INDEX: SlamIndex = {
 // INDEX with the first slam flipped live — every live-gated flow (polling, /api/live overlay,
 // the both-contenders highlight) shares this one copy.
 const LIVE_INDEX: SlamIndex = { ...INDEX, slams: [{ ...INDEX.slams[0], status: "live" as const }, INDEX.slams[1]] };
-/** Flashscore's "Surname F." short-name shape — what the /api/live name-join parses. */
-const short = (full: string) => { const t = full.split(" "); return `${t[t.length - 1]} ${t[0][0]}.`; };
-// The /api/live name-join needs REAL names: the fixture's "Player N" names all collapse to one
-// surname-pair key ("player:p"), so the join calls them ambiguous. Tests rename one match's pair
-// to these names and serve JOIN_RECORD as the matching Flashscore live record.
-const JOIN_NAMES = ["Novak Djokovic", "Rafael Nadal"] as const;
-const JOIN_RECORD = {
-  id: "fs1", stage: 2 as const,
-  home: short(JOIN_NAMES[0]), away: short(JOIN_NAMES[1]),
-  setsWon: [1, 0] as [number, number], sets: [[6, 4]] as Array<[number, number]>,
-};
-
-/** This jsdom build exposes no localStorage (Node's experimental global shadows it); theme.ts
- *  reads it at mount, so install a fresh in-memory Storage shim on every test. */
-function installStorage(): void {
-  const store = new Map<string, string>();
-  const ls: Storage = {
-    getItem: (k) => (store.has(k) ? store.get(k)! : null),
-    setItem: (k, v) => { store.set(k, String(v)); },
-    removeItem: (k) => { store.delete(k); },
-    clear: () => { store.clear(); },
-    key: (i) => [...store.keys()][i] ?? null,
-    get length() { return store.size; },
-  };
-  for (const target of [globalThis, window] as Array<Record<string, unknown>>) {
-    Object.defineProperty(target, "localStorage", { value: ls, configurable: true, writable: true });
-  }
-}
 
 beforeEach(() => {
-  installStorage();
-  // jsdom ships no CSS.escape; highlightPath needs it. It only escapes for use INSIDE a quoted
-  // attribute selector (`[data-occupant="…"]`), so backslash-escaping any non-identifier char is
-  // sufficient here — production relies on the browser's spec-correct native CSS.escape.
-  if (!(globalThis as { CSS?: { escape?: unknown } }).CSS?.escape) {
-    (globalThis as unknown as { CSS: { escape(s: string): string } }).CSS = {
-      escape: (s: string) => String(s).replace(/[^a-zA-Z0-9_-]/g, (c) => `\\${c}`),
-    };
-  }
-  // This jsdom build ships no document.elementFromPoint; the touch-drag highlight hit-tests with
-  // it. Default to null so the handler falls back to e.target (matching desktop hover, which all
-  // existing pointermove tests assert); the touch-capture test overrides it to the under-finger arc.
-  if (typeof document.elementFromPoint !== "function") {
-    (document as unknown as { elementFromPoint: () => Element | null }).elementFromPoint = () => null;
-  }
+  installDomShims();
   installFetchStub();
 });
 
@@ -98,7 +57,7 @@ function installFetchStub(overrides: { index?: () => unknown; snap?: () => unkno
 const mounted: Array<() => void> = [];
 afterEach(async () => {
   vi.useRealTimers();                       // a failed fake-timer test must not starve the drain below
-  Object.defineProperty(document, "hidden", { value: false, configurable: true }); // polling gate reset
+  setHidden(false); // polling gate reset
   for (const dispose of mounted) dispose();
   mounted.length = 0;
   // A prior test's REAL history.back() fires popstate on a later macrotask; dispose has already
@@ -129,14 +88,17 @@ const litArcs = (root: HTMLElement) => root.querySelectorAll(".sunburst path.arc
 const setLens = (root: HTMLElement, dim: string) =>
   click(root.querySelector<HTMLElement>(`[data-action="colordim"][data-dim="${dim}"]`)!);
 
+/** vi.waitFor looks every 50 ms by default, which adds up to most of this file's run time. */
+const waitFor = (check: () => void) => vi.waitFor(check, { timeout: 2000, interval: 1 });
+
 /** Mount the app and wait for the bracket (async bootstrap: fetch index → snapshot → draw). */
 async function mountApp(): Promise<HTMLElement> {
   document.body.innerHTML = `<div id="app"></div>`;
   const root = document.getElementById("app")!;
   mounted.push(createApp(root));
-  await vi.waitFor(() => {
+  await waitFor(() => {
     if (!root.querySelector(".sunburst path.arc")) throw new Error("bracket not rendered yet");
-  }, { timeout: 2000 });
+  });
   return root;
 }
 
@@ -317,7 +279,7 @@ describe("selecting an in-play match lights BOTH contenders' paths", () => {
 
   it("the /api/live overlay path (production shape) lights both contenders too", async () => {
     // The raw snapshot still says "scheduled"; only the Flashscore overlay (applyLivePatch in
-    // draw) flips the match live — pinnedPathIds must read the PATCHED snapshot, not the raw one.
+    // draw) flips the match live — the pin must read the PATCHED snapshot, not the raw one.
     const s = makeSyntheticSnapshot({ tour: "ATP", drawSize: 8, seed: 3, completedRounds: 1 });
     const m = s.matches["1-0"];
     s.players[m.p1!] = { ...s.players[m.p1!], name: JOIN_NAMES[0] }; // make the name-join resolve (see JOIN_NAMES)
@@ -325,9 +287,9 @@ describe("selecting an in-play match lights BOTH contenders' paths", () => {
     installFetchStub({ index: () => LIVE_INDEX, snap: () => s, live: () => ({ matches: [JOIN_RECORD] }) });
 
     const root = await mountApp();
-    await vi.waitFor(() => { // the mount-time loadLive() has applied the overlay once the arc hatches
+    await waitFor(() => { // the mount-time loadLive() has applied the overlay once the arc hatches
       if (!root.querySelector('.sunburst path.arc.live[data-match="1-0"]')) throw new Error("overlay not applied yet");
-    }, { timeout: 2000 });
+    });
 
     click(root.querySelector<HTMLElement>('.sunburst path.arc[data-match="1-0"]')!);
     expect(litOccs(root)).toEqual(new Set([m.p1!, m.p2!]));
@@ -423,7 +385,7 @@ describe("readout hiding while a match is selected (has-match)", () => {
     click(arc);
     expect(root.querySelector(".readout.has-match")).not.toBeNull();
 
-    // hover someone ELSE: updateReadout rewrites the element via outerHTML — roCls owns
+    // hover someone ELSE: the hover layer rewrites the element via outerHTML — its class list owns
     // the class, so the rewrite must re-emit it (a draw()-time class would be dropped here)
     const pinnedOcc = arc.dataset.occupant!;
     const other = [...root.querySelectorAll<HTMLElement>(".sunburst path.arc[data-occupant]")]
@@ -483,7 +445,7 @@ describe("pin lifecycle", () => {
 describe("mobile bottom-sheet invariant", () => {
   it("a closed drawer always reopens at peek, never expanded", async () => {
     const root = await mountApp();
-    const panel = () => root.querySelector(".leaderboard")!;
+    const panel = () => root.querySelector(".side")!;
 
     click(root.querySelector<HTMLElement>(".panel-fab")!);           // open (peek)
     expect(panel().classList.contains("open")).toBe(true);
@@ -560,9 +522,9 @@ describe("createApp lifecycle", () => {
     document.body.innerHTML = `<div id="app"></div>`;
     const root = document.getElementById("app")!;
     const dispose = createApp(root);
-    await vi.waitFor(() => {
+    await waitFor(() => {
       if (!root.querySelector(".sunburst path.arc")) throw new Error("bracket not rendered yet");
-    }, { timeout: 2000 });
+    });
 
     click(root.querySelector<HTMLElement>(".leaderboard [data-hl-path][data-occupant]")!);
     expect(litArcs(root).length).toBeGreaterThan(0);   // pinned
@@ -612,7 +574,7 @@ describe("finalist pill + corner readout", () => {
     const final = Object.values(live.matches).find((m) => !m.nextMatchId)!;
     final.scheduledStart = Math.floor(Date.now() / 1000) + 8 * 86400;
     // SofaScore's provisional showpiece slots arrive flagged like this; display no longer depends
-    // on the flag (it governs hide rules only — the trust-at-any-distance rule is state.test.ts's).
+    // on the flag (it governs hide rules only — the trust-at-any-distance rule is derive/schedule.test.ts's).
     final.scheduledPrecise = true;
     installFetchStub({ snap: () => live });
     const root = await mountApp();
@@ -779,6 +741,15 @@ describe("tap-again zoom + hub zoom-out (focus grammar)", () => {
     expect(root.querySelector(".ms-zoom")).toBeNull();
   });
 
+  it("⊕ Zoom drills into the selected node's own section even when the focused view doesn't show it", async () => {
+    const root = await mountApp();
+    mockBack();
+    click(root.querySelector<HTMLElement>('path.arc[data-id="r.1.0"]')!);   // select a quarter…
+    click(root.querySelector<HTMLElement>('.q-owner-btn[data-id="r.0.0"]')!); // …then zoom another
+    expect(root.querySelector('path.arc[data-id="r.1.0"]')).toBeNull();     // so its arc isn't drawn
+    expect(root.querySelector<HTMLElement>(".ms-zoom")!.dataset.id).toBe("r.1.0"); // not its parent, r.1
+  });
+
   it("hides the zoom control for a leaf selected INSIDE its already-focused section (no eject-to-full-draw)", async () => {
     const root = await mountApp();
     mockBack();
@@ -939,7 +910,7 @@ describe("startup history scrub (no deep-link restore — the URL must not lie)"
     click(qArc(root)); click(qArc(root));
     expect(location.hash).toBe("#r.0.0");
     click(root.querySelector<HTMLElement>('.crumb[data-id=""]')!);
-    await vi.waitFor(() => { if (location.hash) throw new Error("entry not popped yet"); });
+    await waitFor(() => { if (location.hash) throw new Error("entry not popped yet"); });
     expect(root.querySelector(".crumbs")).toBeNull();     // the clear stayed a clear
   });
 });
@@ -956,6 +927,21 @@ describe("URL routing (shareable deep links)", () => {
     expect(root.querySelector(".seed-panel")).not.toBeNull();                     // ?view=seed → seed lens
     expect(root.querySelector('[data-action="seed-sort"][data-sort="elo"].active')).not.toBeNull(); // &sub=elo
     expect(url()).toBe("/atp/2026/wimbledon?view=seed&sub=elo");                  // already canonical → unchanged
+  });
+
+  it("asks for a fully named draw alongside the manifest, and fetches it only once", async () => {
+    history.replaceState(null, "", "/atp/2026/roland-garros");
+    const snapCalls = installFetchStub();
+    const stub = globalThis.fetch;
+    let releaseIndex = () => {};
+    const gate = new Promise<void>((r) => { releaseIndex = r; });
+    globalThis.fetch = (async (u: string) => { if (u.includes("index.json")) await gate; return stub(u); }) as typeof fetch;
+    const mount = mountApp();
+    await Promise.resolve();
+    expect(snapCalls()).toBe(1);                                                  // in flight before the manifest answers
+    releaseIndex();
+    await mount;
+    expect(snapCalls()).toBe(1);                                                  // …and adopted, not repeated
   });
 
   it("cold-loads '/' to the current tournament and canonicalizes the URL", async () => {
@@ -1063,12 +1049,12 @@ describe("URL routing (shareable deep links)", () => {
     const root = document.getElementById("app")!;
     mounted.push(createApp(root));
     // loading state: the lens buttons render before the manifest resolves (year still 0)
-    await vi.waitFor(() => { if (!root.querySelector('[data-action="colordim"][data-dim="seed"]')) throw new Error("controls not up"); });
+    await waitFor(() => { if (!root.querySelector('[data-action="colordim"][data-dim="seed"]')) throw new Error("controls not up"); });
     expect(root.querySelector(".sunburst path.arc")).toBeNull();   // still loading
     setLens(root, "seed");                                          // click a lens mid-load
     expect(location.pathname.startsWith("/atp/0")).toBe(false);     // no malformed /atp/0/ pushed
     release!();                                                     // let the manifest (then snapshot) resolve
-    await vi.waitFor(() => { if (!root.querySelector(".sunburst path.arc")) throw new Error("bracket not up"); });
+    await waitFor(() => { if (!root.querySelector(".sunburst path.arc")) throw new Error("bracket not up"); });
     expect(root.querySelector(".seed-panel")).not.toBeNull();      // the mid-load lens choice survived
   });
 });
@@ -1087,7 +1073,7 @@ describe("ESC ladder (one layer per press, focus last)", () => {
     esc(); expect(root.querySelector(".mi-detail")).toBeNull();                    // 2: detail tier
     expect(root.querySelector(".match-strip")).not.toBeNull();
     esc(); expect(root.querySelector(".match-strip")).toBeNull();                  // 3: strip
-    esc(); expect(root.querySelector(".leaderboard.open")).toBeNull();             // 4: drawer
+    esc(); expect(root.querySelector(".side.open")).toBeNull();             // 4: drawer
     expect(litArcs(root).length).toBeGreaterThan(0);
     esc(); expect(litArcs(root).length).toBe(0);                                   // 5: pin
     expect(root.querySelector(".crumbs")).not.toBeNull();
@@ -1234,7 +1220,7 @@ describe("Help modal (sourced from docs/HELP.md)", () => {
   // can never wipe its scroll/accordion/focus; it is code-split, so opening is async (awaited
   // below via vi.waitFor). Closing is synchronous.
   const sheet = () => document.querySelector<HTMLElement>(".help-sheet");
-  const awaitOpen = () => vi.waitFor(() => { if (!sheet()) throw new Error("help sheet not mounted yet"); });
+  const awaitOpen = () => waitFor(() => { if (!sheet()) throw new Error("help sheet not mounted yet"); });
 
   it("the header ? button opens the dialog; ✕, scrim and Escape each close it", async () => {
     const root = await mountApp();
@@ -1277,7 +1263,7 @@ describe("Help modal (sourced from docs/HELP.md)", () => {
 
     // Expand every section so its links join the tab order — jsdom focuses <button>/<a href>
     // reliably, so we assert wrap against those boundaries (the trap also counts <summary>).
-    const host = sheetEl.parentElement!;                          // helpHost (sibling of #app, under <body>)
+    const host = sheetEl.parentElement!;                          // the overlay's host (sibling of #app, under <body>)
     host.querySelectorAll<HTMLDetailsElement>(".help-sec").forEach((d) => (d.open = true));
     const stops = [...host.querySelectorAll<HTMLElement>('button:not([disabled]), summary, a[href]')]
       .filter((el) => { const d = el.closest("details"); return !d || (d as HTMLDetailsElement).open || el.tagName === "SUMMARY"; });
@@ -1312,7 +1298,7 @@ describe("Help modal (sourced from docs/HELP.md)", () => {
 
     click(helpBtn());                                             // …and opening Help must clear it
     await awaitOpen();
-    // The teeth: revert the openMenu-clear in setHelp and this line fails — the .dd-pop is left
+    // The teeth: stop clearing openMenu when Help opens and this line fails — the .dd-pop is left
     // rendered (root isn't redrawn) behind the now-inert background.
     expect(root.querySelector(".dd-pop")).toBeNull();             // dropdown gone, not stranded behind the modal
     expect(root.hasAttribute("inert")).toBe(true);
@@ -1322,24 +1308,66 @@ describe("Help modal (sourced from docs/HELP.md)", () => {
   });
 });
 
+describe("top-bar dropdowns redraw the header alone", () => {
+  const menu = (root: HTMLElement) => root.querySelector(".dd-pop");
+  const trigger = (root: HTMLElement) => root.querySelector<HTMLElement>('[data-action="toggle-menu"][data-menu="lens"]')!;
+
+  it("opens and closes without rebuilding the wheel", async () => {
+    const root = await mountApp();
+    const wheel = root.querySelector(".chart");
+    click(trigger(root));
+    expect(menu(root)).not.toBeNull();
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    expect(menu(root)).toBeNull();
+    expect(root.querySelector(".chart")).toBe(wheel);
+  });
+
+  it("an outside press detaches what was under it, so its click can't also act", async () => {
+    const root = await mountApp();
+    click(trigger(root));
+    const arc = pickArc(root);
+    arc.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+    expect(menu(root)).toBeNull();
+    expect(arc.isConnected).toBe(false);
+  });
+});
+
+describe("Help when its code can't be loaded", () => {
+  it("hands the page back instead of leaving it frozen behind a dialog that never came", async () => {
+    vi.doMock("./help", () => { throw new Error("Failed to fetch dynamically imported module"); });
+    const root = await mountApp();
+    const btn = () => root.querySelector<HTMLElement>('.ctrl.help')!;
+    try {
+      click(btn());
+      expect(root.hasAttribute("inert")).toBe(true);
+      await waitFor(() => { if (root.hasAttribute("inert")) throw new Error("still inert"); });
+      expect(btn().getAttribute("aria-expanded")).toBe("false");
+    } finally { vi.doUnmock("./help"); }
+    click(btn());                                                  // a later try fetches it afresh
+    await waitFor(() => { if (!document.querySelector(".help-sheet")) throw new Error("not open yet"); });
+    click(document.querySelector(".help-close")!);
+  });
+});
+
 describe("load failure", () => {
-  it("shows an error with Retry when nothing can be fetched, and recovers on retry", async () => {
+  it.each(["/", "/atp/2026/roland-garros"])("shows an error with Retry when nothing can be fetched, and recovers on retry (%s)", async (path) => {
+    history.replaceState(null, "", path);
     // every fetch fails → the bootstrap can get neither manifest nor snapshot
     globalThis.fetch = vi.fn(async () => ({ ok: false, status: 500, json: async () => null } as Response)) as typeof fetch;
     document.body.innerHTML = `<div id="app"></div>`;
     const root = document.getElementById("app")!;
     mounted.push(createApp(root));
-    await vi.waitFor(() => {
+    await waitFor(() => {
       if (!root.querySelector(".load-error")) throw new Error("error state not rendered yet");
-    }, { timeout: 2000 });
+    });
     expect(root.querySelector('.load-error [data-action="retry"]')).toBeTruthy();
 
     // the network comes back → Retry re-runs the bootstrap and renders the bracket
     installFetchStub();
     click(root.querySelector('[data-action="retry"]')!);
-    await vi.waitFor(() => {
+    await waitFor(() => {
       if (!root.querySelector(".sunburst path.arc")) throw new Error("bracket not rendered yet");
-    }, { timeout: 2000 });
+    });
     expect(root.querySelector(".load-error")).toBeNull();
   });
 });
@@ -1366,16 +1394,16 @@ describe("live polling", () => {
     // changed data: the next tick redraws
     served = { ...SNAP, generatedAt: new Date(Date.now() + 60_000).toISOString() };
     await vi.advanceTimersByTimeAsync(90_000);
-    await vi.waitFor(() => {
+    await waitFor(() => {
       if (root.querySelector(".chart") === marker) throw new Error("not redrawn yet");
-    }, { timeout: 2000 });
+    });
   });
 
   it("does not poll while the tab is hidden", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true, now: NOON });
     const snapCalls = installFetchStub({ index: () => LIVE_INDEX });
     await mountApp();
-    Object.defineProperty(document, "hidden", { value: true, configurable: true });
+    setHidden(true);
     const before = snapCalls();
     await vi.advanceTimersByTimeAsync(90_000);
     expect(snapCalls()).toBe(before);
@@ -1387,9 +1415,9 @@ describe("live polling", () => {
     await mountApp();
     const before = snapCalls();
     const flip = () => {
-      Object.defineProperty(document, "hidden", { value: true, configurable: true });
+      setHidden(true);
       document.dispatchEvent(new Event("visibilitychange"));
-      Object.defineProperty(document, "hidden", { value: false, configurable: true });
+      setHidden(false);
       document.dispatchEvent(new Event("visibilitychange"));
     };
 
@@ -1401,9 +1429,9 @@ describe("live polling", () => {
     // return after half a poll interval (but before the 90s tick): the handler refetches
     await vi.advanceTimersByTimeAsync(46_000);
     flip();
-    await vi.waitFor(() => {
+    await waitFor(() => {
       if (snapCalls() <= before) throw new Error("no refetch on tab return yet");
-    }, { timeout: 2000 });
+    });
   });
 });
 
@@ -1467,19 +1495,46 @@ describe("live score overlay (/api/live)", () => {
     expect(painted.some((h) => h.includes("12:30"))).toBe(false);     // and the original NEVER did
   });
 
+  it("never joins the first overlay onto a view switched to while it was in flight", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true, now: NOON2 });
+    const wta = { ...LIVE_INDEX.slams[0], tour: "WTA" as const };
+    installFetchStub({ index: () => ({ ...LIVE_INDEX, slams: [...LIVE_INDEX.slams, wta] }), snap: () => ({
+      ...LIVE_SNAP, // both draws hold the pair, still to play
+      matches: { ...LIVE_SNAP.matches, [M.id]: { ...M, status: "scheduled", winner: null, score: null } },
+    }) });
+    const stub = globalThis.fetch;
+    let release = () => {};
+    const held = new Promise<void>((r) => { release = r; });
+    globalThis.fetch = (async (u: string) => {
+      if (!u.includes("/api/live")) return stub(u);
+      if (u.includes("tour=atp")) await held;
+      return { ok: true, status: 200, json: async () => ({ matches: u.includes("tour=atp") ? [JOIN_RECORD] : [] }) };
+    }) as typeof fetch;
+    document.body.innerHTML = `<div id="app"></div>`;
+    const root = document.getElementById("app")!;
+    mounted.push(createApp(root));
+    await vi.advanceTimersByTimeAsync(50);                            // manifest + snapshot in, overlay held
+    click(root.querySelector('[data-action="tour"][data-tour="WTA"]')!);
+    await vi.advanceTimersByTimeAsync(50);
+    release();
+    await vi.advanceTimersByTimeAsync(50);
+    expect(root.querySelector(".sunburst path.arc")).not.toBeNull();
+    expect(root.querySelector(".sunburst path.arc.live")).toBeNull(); // ATP's record stayed off the WTA draw
+  });
+
   it("polls /api/live and overlays a changing live score onto the draw", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true, now: NOON2 });
     let served: unknown = { ...JOIN_RECORD };
     const liveCalls = installLiveNet(() => served);
     const root = await mountApp();
     const marker = root.querySelector(".chart")!;
-    // the score advances → the next 30s tick produces a different patch → a redraw
+    // the score advances → the next overlay tick produces a different patch → a redraw
     served = { ...JOIN_RECORD, sets: [[6, 4], [3, 0]] };
     await vi.advanceTimersByTimeAsync(30_000);
     expect(liveCalls()).toBeGreaterThan(0);
-    await vi.waitFor(() => {
+    await waitFor(() => {
       if (root.querySelector(".chart") === marker) throw new Error("overlay did not redraw");
-    }, { timeout: 2000 });
+    });
   });
 
   it("does not poll /api/live while the tab is hidden", async () => {
@@ -1487,7 +1542,7 @@ describe("live score overlay (/api/live)", () => {
     const liveCalls = installLiveNet(() => JOIN_RECORD);
     await mountApp();
     await vi.advanceTimersByTimeAsync(50);                                              // let the mount-time kick settle
-    Object.defineProperty(document, "hidden", { value: true, configurable: true });
+    setHidden(true);
     const before = liveCalls();
     await vi.advanceTimersByTimeAsync(30_000);
     expect(liveCalls()).toBe(before);
@@ -1533,7 +1588,7 @@ describe("live score overlay (/api/live)", () => {
       const root = await mountApp();
       await vi.advanceTimersByTimeAsync(50);
       click(liveArc(root));
-      await vi.waitFor(() => { if (ptsText(root)[1] !== "40") throw new Error("points not applied"); });
+      await waitFor(() => { if (ptsText(root)[1] !== "40") throw new Error("points not applied"); });
       const before = pbpCalls.live();
       game = { home: "0", away: "0" };           // game over -> points reset
       await vi.advanceTimersByTimeAsync(8_100);  // one pbp tick, still inside the 15s live tick
@@ -1547,14 +1602,14 @@ describe("live score overlay (/api/live)", () => {
       const root = await mountApp();
       await vi.advanceTimersByTimeAsync(50);
       click(liveArc(root));
-      await vi.waitFor(() => { if (pbpCalls() === 0) throw new Error("no immediate pbp kick"); });
-      await vi.waitFor(() => { if (ptsText(root)[0] !== "30") throw new Error("points not applied"); });
+      await waitFor(() => { if (pbpCalls() === 0) throw new Error("no immediate pbp kick"); });
+      await waitFor(() => { if (ptsText(root)[0] !== "30") throw new Error("points not applied"); });
       expect(ptsText(root)).toEqual(["30", "15"]);            // record home = M.p1 → no flip
       // in-place update: the strip node identity survives the next tick
       const strip = root.querySelector(".match-strip")!;
       game = { home: "40", away: "15" };
       await vi.advanceTimersByTimeAsync(8_000);
-      await vi.waitFor(() => { if (ptsText(root)[0] !== "40") throw new Error("tick not applied"); });
+      await waitFor(() => { if (ptsText(root)[0] !== "40") throw new Error("tick not applied"); });
       expect(root.querySelector(".match-strip")).toBe(strip);
     });
 
@@ -1564,7 +1619,7 @@ describe("live score overlay (/api/live)", () => {
       const root = await mountApp();
       await vi.advanceTimersByTimeAsync(50);
       click(liveArc(root));
-      await vi.waitFor(() => { if (pbpCalls() === 0) throw new Error("no immediate pbp kick"); });
+      await waitFor(() => { if (pbpCalls() === 0) throw new Error("no immediate pbp kick"); });
       const before = pbpCalls();
       // re-tap the same arc: selectedMatchId is unchanged (this taps the tap-again-to-zoom branch),
       // so it must not force another out-of-cadence fetch — the 8s tick still covers it.
@@ -1581,7 +1636,7 @@ describe("live score overlay (/api/live)", () => {
       const root = await mountApp();
       await vi.advanceTimersByTimeAsync(50);
       click(liveArc(root));
-      await vi.waitFor(() => {
+      await waitFor(() => {
         const chip = root.querySelector<HTMLElement>(".ms-chip");
         if (!chip || chip.hidden || chip.textContent !== "SP") throw new Error("no SP chip");
       });
@@ -1604,8 +1659,8 @@ describe("live score overlay (/api/live)", () => {
       const root = await mountApp();
       await vi.advanceTimersByTimeAsync(50);
       click(liveArc(root));
-      await vi.waitFor(() => { if (pbpCalls() === 0) throw new Error("no immediate pbp kick"); });
-      Object.defineProperty(document, "hidden", { value: true, configurable: true });
+      await waitFor(() => { if (pbpCalls() === 0) throw new Error("no immediate pbp kick"); });
+      setHidden(true);
       const before = pbpCalls();
       await vi.advanceTimersByTimeAsync(24_000);
       expect(pbpCalls()).toBe(before);
@@ -1618,7 +1673,7 @@ describe("live score overlay (/api/live)", () => {
       const root = await mountApp();
       await vi.advanceTimersByTimeAsync(50);
       click(liveArc(root));
-      await vi.waitFor(() => { if (ptsText(root)[0] !== "30") throw new Error("points not applied"); });
+      await waitFor(() => { if (ptsText(root)[0] !== "30") throw new Error("points not applied"); });
       ok = false;
       await vi.advanceTimersByTimeAsync(9_000);
       expect(ptsText(root)).toEqual(["30", "15"]);
@@ -1642,11 +1697,11 @@ describe("live score overlay (/api/live)", () => {
       const root = await mountApp();
       await vi.advanceTimersByTimeAsync(50);
       click(liveArc(root));                                     // request #1 (immediate kick) — left hanging
-      await vi.waitFor(() => { if (pending.length === 0) throw new Error("no immediate pbp kick"); });
+      await waitFor(() => { if (pending.length === 0) throw new Error("no immediate pbp kick"); });
       await vi.advanceTimersByTimeAsync(8_000);                 // request #2 (8s tick) — also hanging
-      await vi.waitFor(() => { if (pending.length < 2) throw new Error("no second pbp request"); });
+      await waitFor(() => { if (pending.length < 2) throw new Error("no second pbp request"); });
       pending[1]({ home: "40", away: "0" });                    // newer response lands first
-      await vi.waitFor(() => { if (ptsText(root)[0] !== "40") throw new Error("newer points not applied"); });
+      await waitFor(() => { if (ptsText(root)[0] !== "40") throw new Error("newer points not applied"); });
       pending[0]({ home: "30", away: "15" });                   // then the stale one straggles in
       await vi.advanceTimersByTimeAsync(50);
       expect(ptsText(root)).toEqual(["40", "0"]);               // the stale response must not regress the display
@@ -1660,14 +1715,14 @@ describe("live score overlay (/api/live)", () => {
       const root = await mountApp();
       await vi.advanceTimersByTimeAsync(50);
       click(liveArc(root));
-      await vi.waitFor(() => { if (ptsText(root)[0] !== "30") throw new Error("points not applied"); });
+      await waitFor(() => { if (ptsText(root)[0] !== "30") throw new Error("points not applied"); });
       const before = pbpCalls();
       ok = false;                                               // upstream pbp dies for good
-      await vi.advanceTimersByTimeAsync(32_000);                // ticks keep failing → lastPbp ages past 30s
+      await vi.advanceTimersByTimeAsync(32_000);                // ticks keep failing → the last game ages past 30s
       expect(pbpCalls()).toBeGreaterThan(before);
-      served = { ...JOIN_RECORD, setsWon: [0, 0], sets: [[5, 5]], srv: 1 }; // overlay change → next 30s live tick redraws
+      served = { ...JOIN_RECORD, setsWon: [0, 0], sets: [[5, 5]], srv: 1 }; // overlay change → the next live tick redraws
       await vi.advanceTimersByTimeAsync(30_000);
-      await vi.waitFor(() => { if (ptsText(root)[0] !== "–") throw new Error("stale points still shown"); });
+      await waitFor(() => { if (ptsText(root)[0] !== "–") throw new Error("stale points still shown"); });
       expect(ptsText(root)).toEqual(["–", "–"]);                // placeholders are more honest than minutes-old points
     });
   });
@@ -1679,11 +1734,11 @@ describe("freshness chip", () => {
     const root = await mountApp();
     const before = snapCalls();
     click(root.querySelector('[data-action="refresh"]')!);
-    await vi.waitFor(() => {
+    await waitFor(() => {
       if (snapCalls() <= before) throw new Error("no refetch yet");
-    }, { timeout: 2000 });
-    await vi.waitFor(() => {
+    });
+    await waitFor(() => {
       if (!root.querySelector('[data-action="refresh"]')) throw new Error("chip missing after redraw");
-    }, { timeout: 2000 });
+    });
   });
 });

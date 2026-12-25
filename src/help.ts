@@ -72,10 +72,8 @@ export function renderSections(src: string): string {
 // Built once at module load — the doc is static for the life of the bundle.
 const helpSections = renderSections(helpMd);
 
-/** The Help overlay: a real modal dialog (centred card on desktop, bottom sheet on phones).
- *  Returns "" when closed so it leaves the DOM entirely. */
-export function renderHelp(open: boolean): string {
-  if (!open) return "";
+/** The Help overlay: a real modal dialog (centred card on desktop, bottom sheet on phones). */
+export function renderHelp(): string {
   return (
     `<div class="help-scrim" data-action="toggle-help" aria-hidden="true"></div>` +
     `<aside class="help-sheet" role="dialog" aria-modal="true" aria-label="Help" tabindex="-1">` +

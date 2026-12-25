@@ -1,4 +1,5 @@
 import type { Match, Player, Round, Snapshot, Tour } from "../model";
+import { match, player } from "./entities";
 
 // deterministic PRNG (mulberry32) — no Math.random, reproducible in tests
 function rng(seed: number): () => number {
@@ -18,7 +19,7 @@ const ROUND_NAMES: Record<number, string> = {
   8: "Quarterfinal", 4: "Semifinal", 2: "Final",
 };
 
-export interface SyntheticOpts { tour: Tour; drawSize: number; seed?: number; completedRounds?: number; }
+interface SyntheticOpts { tour: Tour; drawSize: number; seed?: number; completedRounds?: number; }
 
 /** Build a balanced single-elimination draw with deterministic pseudo-results. */
 export function makeSyntheticSnapshot(opts: SyntheticOpts): Snapshot {
@@ -35,12 +36,10 @@ export function makeSyntheticSnapshot(opts: SyntheticOpts): Snapshot {
   const players: Record<string, Player> = {};
   for (let i = 0; i < drawSize; i++) {
     const id = `p${i}`;
-    players[id] = {
-      id, name: `Player ${i}`, country: COUNTRIES[i % COUNTRIES.length],
-      seed: i < 32 ? i + 1 : null, entry: null,
-      ranking: i + 1,
-      sofaSlug: `player-${i}`, elo: null, birthdate: null,
-    };
+    players[id] = player(id, {
+      name: `Player ${i}`, country: COUNTRIES[i % COUNTRIES.length],
+      seed: i < 32 ? i + 1 : null, ranking: i + 1, sofaSlug: `player-${i}`,
+    });
   }
 
   const matches: Record<string, Match> = {};
@@ -58,6 +57,7 @@ export function makeSyntheticSnapshot(opts: SyntheticOpts): Snapshot {
       const id = `${r}-${slot}`;
       matchIds.push(id);
       const nextMatchId = r === rounds - 1 ? null : `${r + 1}-${Math.floor(slot / 2)}`;
+      const base = { id, roundIndex: r, slot, nextMatchId, p1, p2, sofaEventId: 1000 + r * 100 + slot, sofaCustomId: `cid${r}_${slot}` };
       const played = r < completedRounds && p1 != null && p2 != null;
       const winSide: "p1" | "p2" = rand() < 0.5 ? "p1" : "p2";
       const sets = 2 + Math.floor(rand() * 2);                  // 2–3 sets
@@ -65,16 +65,12 @@ export function makeSyntheticSnapshot(opts: SyntheticOpts): Snapshot {
       const loserGames = 2 + Math.floor(rand() * 3);           // 2–4 games
       if (played) {
         const winner = winSide === "p1" ? (p1 as string) : (p2 as string);
-        matches[id] = {
-          id, roundIndex: r, slot, nextMatchId, p1, p2,
+        matches[id] = match({
+          ...base,
           status: "finished",
           winner: winSide,
           score: Array.from({ length: sets }, () => ({ p1: 6, p2: loserGames })),
-          live: null,
           durationSec,
-          durationProvisional: false,
-          sofaEventId: 1000 + r * 100 + slot,
-          sofaCustomId: `cid${r}_${slot}`,
           stats: {
             aces: [3 + ((r * 7 + slot) % 18), 2 + ((r * 5 + slot + 3) % 15)],
             doubleFaults: [1 + ((slot + r) % 5), 1 + ((slot + r + 2) % 6)],
@@ -82,21 +78,10 @@ export function makeSyntheticSnapshot(opts: SyntheticOpts): Snapshot {
             servicePointsWonPct: [60 + ((r * 2 + slot) % 18), 57 + ((r * 6 + slot + 2) % 18)],
             breakPointsConverted: [`${1 + ((r + slot) % 5)}/${3 + ((r + slot) % 6)}`, `${1 + ((r + slot + 1) % 5)}/${3 + ((r + slot + 2) % 6)}`],
           },
-        };
+        });
         winners.push(winner);
       } else {
-        matches[id] = {
-          id, roundIndex: r, slot, nextMatchId, p1, p2,
-          status: "scheduled",
-          winner: null,
-          score: null,
-          live: null,
-          durationSec: null,
-          durationProvisional: false,
-          sofaEventId: 1000 + r * 100 + slot,
-          sofaCustomId: `cid${r}_${slot}`,
-          stats: null,
-        };
+        matches[id] = match(base);
         winners.push(null);
       }
     }
