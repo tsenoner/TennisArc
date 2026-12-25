@@ -1370,6 +1370,23 @@ describe("top-bar dropdowns redraw the header alone", () => {
   });
 });
 
+describe("Help when its code can't be loaded", () => {
+  it("hands the page back instead of leaving it frozen behind a dialog that never came", async () => {
+    vi.doMock("./help", () => { throw new Error("Failed to fetch dynamically imported module"); });
+    const root = await mountApp();
+    const btn = () => root.querySelector<HTMLElement>('.ctrl.help')!;
+    try {
+      click(btn());
+      expect(root.hasAttribute("inert")).toBe(true);
+      await vi.waitFor(() => { if (root.hasAttribute("inert")) throw new Error("still inert"); });
+      expect(btn().getAttribute("aria-expanded")).toBe("false");
+    } finally { vi.doUnmock("./help"); }
+    click(btn());                                                  // a later try fetches it afresh
+    await vi.waitFor(() => { if (!document.querySelector(".help-sheet")) throw new Error("not open yet"); });
+    click(document.querySelector(".help-close")!);
+  });
+});
+
 describe("load failure", () => {
   it.each(["/", "/atp/2026/roland-garros"])("shows an error with Retry when nothing can be fetched, and recovers on retry (%s)", async (path) => {
     history.replaceState(null, "", path);

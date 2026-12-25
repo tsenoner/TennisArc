@@ -42,6 +42,11 @@ export function createHelpOverlay(
       if (signal.aborted || !state.helpOpen || host.firstChild) return;
       host.innerHTML = renderHelp();
       host.querySelector<HTMLElement>(".help-sheet")?.focus();
+    }).catch(() => {
+      // The chunk never came (offline, or a deploy replaced it under an open tab): give the page back,
+      // and let the next tap try again.
+      module = undefined;
+      if (state.helpOpen && !signal.aborted) set(false);
     });
   };
 
