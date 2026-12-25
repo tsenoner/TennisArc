@@ -18,8 +18,9 @@ page itself, status 200. The browser then refused to run HTML as a module script
 **Root cause.** The SPA fallback matched every path, `/assets/` included.
 
 **Fix.** The fallback skips `/assets/`, so a missing file is a plain 404. That is also what makes the
-one-year `immutable` header on `/assets/` safe: with the old fallback, a browser could have kept an HTML
-page under a script's URL for a year.
+`immutable` header on `/assets/` safe: with the old fallback, a browser could have kept an HTML page under
+a script's URL. Vercel puts the header on 404s too, so it lasts a week rather than the usual year: a tab
+that asked for a file while it was missing must recover if a rollback brings the file back.
 
 > **Gotcha.** Keep the two together. Don't widen the fallback to `/(.*)` while `/assets/` is immutable.
 

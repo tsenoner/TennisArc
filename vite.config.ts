@@ -2,14 +2,12 @@
 import { defineConfig, loadEnv, type PluginOption } from "vite";
 import { configDefaults } from "vitest/config";
 
-/** Head start on the live data host. Every visit begins by reading its manifest, so connect and fetch
- *  that while the bundle is still downloading. api.ts asks for the same URL and picks the preload up;
- *  within the host's 5-minute max-age that can be a cached copy, which the app's own polling corrects. */
-const preloadManifest = (dataBase: string): PluginOption => ({
-  name: "preload-manifest",
+/** Connect to the live data host while the bundle is still downloading. Don't preload its manifest too:
+ *  Safari then downloads it twice, and Chrome answers from its cache for up to 5 minutes. */
+const preconnect = (dataBase: string): PluginOption => ({
+  name: "preconnect-data-host",
   transformIndexHtml: () => [
     { tag: "link", attrs: { rel: "preconnect", href: new URL(dataBase).origin, crossorigin: true }, injectTo: "head" },
-    { tag: "link", attrs: { rel: "preload", as: "fetch", href: `${dataBase.replace(/\/+$/, "")}/index.json`, crossorigin: true }, injectTo: "head" },
   ],
 });
 
@@ -24,7 +22,7 @@ export default defineConfig(({ mode }) => {
       // bloating the JS bundle (most are tiny and would otherwise inline)
       assetsInlineLimit: (filePath) => (filePath.includes("flag-icons") ? false : undefined),
     },
-    plugins: [dataBase ? preloadManifest(dataBase) : null],
+    plugins: [dataBase ? preconnect(dataBase) : null],
     test: {
       globals: true,
       environment: "node",

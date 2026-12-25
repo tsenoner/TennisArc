@@ -10,7 +10,10 @@ import { DATA_DIR, listSnapshots, readSnapshot, writeSnapshot, yearArgs } from "
 // date, from Jeff Sackmann's FULL match history (every event per tour, not just slams). The only
 // network is the season CSVs, from 1968 to the newest year on disk. ingest/elo.ts scrapes
 // *current* Tennis Abstract ratings, which can't be rewound; this rebuilds the ratings as they stood
-// when each historical slam began. Safe to re-run: a no-op snapshot is skipped to keep diffs tight.
+// when each historical slam began. A snapshot whose ratings don't move is not rewritten.
+//
+// Don't re-run it for past years without reading the diff. Sackmann's repos are gone, and the ATP mirror
+// has no separate qualifying files: replayed against it, 68 published ATP slams changed, by up to 265 points.
 //   pnpm backfill-elo            # all years on disk
 //   pnpm backfill-elo 2016 2017  # specific years
 

@@ -275,6 +275,7 @@ export function createApp(root: HTMLElement): () => void {
     const index = data.refreshIndex();
     data.prefetch(wanted);
     await index;
+    if (signal.aborted) return;
     if (state.index) nav.settle(wanted);
     if (!state.year) { state.loadFailed = true; draw(); return; } // no manifest → Retry state
     await data.firstPaint();

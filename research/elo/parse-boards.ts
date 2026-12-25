@@ -29,10 +29,23 @@ export function ensureRaw(): void {
   console.log(`extracted ${readdirSync(WAYBACK_MONTHLY).filter((f) => f.endsWith(".html")).length} boards from the tarball`);
 }
 
+type Surfaces = [hard: number | null, clay: number | null, grass: number | null];
+
 export interface BoardPlayer {
   name: string;
   overall: number;
+  /** The surface-only ratings, and those blended 50/50 with overall, where the era publishes them. Nothing
+   *  reads them yet: they are the ground truth for the surface engine planned in issue #28. */
+  surfaceRaw?: Surfaces;
+  surfaceBlended?: Surfaces;
 }
+
+/** Where each era (by cell count, spacer columns included) keeps its hard, clay and grass ratings. */
+const SURFACE_CELLS: Record<number, { raw?: number[]; blended?: number[] }> = {
+  12: { raw: [5, 6, 7] },
+  16: { raw: [5, 6, 7], blended: [9, 10, 11] },
+  17: { blended: [6, 8, 10] },
+};
 
 export interface Board {
   lastUpdate: number; // YYYYMMDD from the page's "Last update:" (the true as-of date)
@@ -49,12 +62,14 @@ export function parseBoard(html: string): Board | null {
   const m = html.match(/Last update:\s*(\d{4})-(\d{2})-(\d{2})/i);
   if (!m) return null;
   const players: BoardPlayer[] = [];
+  const surfaces = (c: string[], at?: number[]) => at && (at.map((i) => num(c[i])) as Surfaces);
   for (const c of tableRows(html)) {
     if (c.length < 4) continue;
     const name = c[1];
     const overall = num(c[3]);
     if (!name || !/[A-Za-z]/.test(name) || !okElo(overall)) continue;
-    players.push({ name, overall });
+    const era = SURFACE_CELLS[c.length];
+    players.push({ name, overall, surfaceRaw: surfaces(c, era?.raw), surfaceBlended: surfaces(c, era?.blended) });
   }
   if (players.length < 30) return null;
   return { lastUpdate: Number(`${m[1]}${m[2]}${m[3]}`), players };

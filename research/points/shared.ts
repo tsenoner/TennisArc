@@ -5,8 +5,8 @@
 //
 // NOT shared here, deliberately: the per-tour tier classifier. engine's atpCls/wtaCls (generalized, every era,
 // year-guarded specials, RoundMap tables resolved by draw) and validate's atpTier/wtaTier (Era-A only, flat
-// string-key tables) intentionally differ in code while agreeing on 2019/2023 — that divergence IS the
-// cross-check, so unifying them would erase the oracle and risk byte-drift. Only the order-independent mechanics
+// string-key tables) were transcribed independently, and where they disagree one of them is wrong (README.md lists
+// the ATP 2023 cases), so don't unify them. Only the order-independent mechanics
 // below (exit-round, BYE rule, best-N cap) and the tiny string helpers are genuinely identical and safe to share.
 import { roundRank, type Match } from "../elo/lib";
 

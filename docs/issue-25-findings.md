@@ -9,7 +9,7 @@
 
 This issue reverse-engineered the four published Tennis Abstract (TA) products — the career **Elo** board, the season **yElo** board, ranking-**points**-earned, and **W/L** counts — from the public Sackmann match CSVs and archived TA boards. The methods are now recovered to the point that:
 
-- **Elo (full board):** update rule fully recovered — `D=400`, single K-law `K = 250/(n+5)^0.4`, surface rating = exactly `0.5·overall + 0.5·surface_raw`, single low-1200s entrant seed, RET/WO **not** counted. A from-scratch engine reproduces today's board to ~**3 Elo (ATP) / ~1.4 Elo (WTA)**; **board-to-board replay** (seed from TA's own Wayback board, replay one window) is **byte-exact in clean windows** (per-transition median 0.04–0.10 Elo).
+- **Elo (full board):** update rule fully recovered — `D=400`, single K-law `K = 250/(n+5)^0.4`, surface rating = exactly `0.5·overall + 0.5·surface_raw`, single low-1200s entrant seed, walkovers **not** counted and retirements counted only since a recompute around April 2025. The shipped from-scratch engine is an approximation (see *Accuracy achieved*); **board-to-board replay** (seed from TA's own Wayback board, replay one window) is **byte-exact in clean windows** (per-transition median 0.04–0.10 Elo).
 - **yElo (season):** Sackmann's 2021 method fully recovered. Reproduced to **med-of-medians ATP ~5.4 / WTA ~5.9 Elo**. Byte-exact is **proven impossible** from public data (two independent proofs).
 - **Ranking points:** per-tournament tier+round points reproduce **EXACTLY** (Djokovic 2023 = 11245 exact). Year-end **TOTAL** coverage is **306/833 top-30 rows exact** (up from 151). Remaining gaps are **structural**, not bugs.
 - **W/L counts:** **cannot** reach 100% — proven irreducible from TA's own data. Ceiling **ATP ~94.9% / WTA ~68.3%**; the one real fix shipped was adding level `W` to the WTA tour set (+181 W/L).
@@ -28,7 +28,7 @@ The recurring theme: **you cannot out-compute the source.** TA publishes weekly,
 | K-factor | **`K = 250/(n+5)^0.4`**, single law both tours, `n` = player's prior counted-match count, no cap | Confirmed — 250 maximizes byte-exact replay windows; implied-272 read rejected as single-window leakage; exponent 0.4 (not 0.72) |
 | Surface rating | **exactly `0.5·overall + 0.5·surface_raw`**, every surface, every sample size; null if 0 matches on that surface | Confirmed — free OLS → a=0.5000, b=0.5000, R²=1.0000 over ~75k obs; archive-confirmed on 2019-12-02 board |
 | Entrant seed | **single ~1155 (ATP) / ~1200 (WTA)**, NO level/qualifying split (TA's published "low 1200s") | Confirmed by board-replay; the low seed cancels the inflation from adding Challengers/qualifying |
-| Walkovers / RET | **NOT counted** in Elo updates | Confirmed — single-match WO/RET players move only 12% (ATP)/24% (WTA) vs 78–79% for completed matches |
+| Walkovers / RET | **Walkovers never count. Retirements count only on boards since a recompute around April 2025**, which then include them for all of history | Confirmed — on the older boards, WO/RET players move only 12% (ATP)/24% (WTA) vs 78–79% for completed matches; the switch is dated from W/L counts in [`yelo-reproduction.md`](yelo-reproduction.md) |
 | Margin of victory | **Not used** (binary S = 1 / 0) | Confirmed — TA 2025-11-28 "Elo looks at match results — period" |
 | Idle players | **Frozen** between adjustments, no decay | Confirmed — median Δ = 0 even across the 175-day COVID gap |
 | Absence dock | discrete ~**−100** round (multiple-of-5) **DISPLAY** dock on currently-absent players rated **≥1900** after ~8 wk idle; dropped on return; range −90…−115; occasionally extended a step toward −150; rarely refunded by a round +100/+105 around return | Confirmed mechanism (a semi-manual display overlay, NOT a history-baked curve) |
@@ -41,7 +41,8 @@ The recurring theme: **you cannot out-compute the source.** TA publishes weekly,
 **Player-ID fragmentation:** duplicate Sackmann player_ids (a multi-feed data-entry artifact, ATP issue #154 / WTA #41) are resolved by a **dominant-id join** in `computeRatingsAsOfSorted` (shared fullKey → id with ≥4× runner-up's match count). 19 of 8207 ATP fullKeys collide; Mensik & Landaluce appeared in 2026 draws. **Always join on id, never bare surname.**
 
 ### Accuracy achieved
-- **From-scratch engine:** reproduces today's live board to **~3 Elo (ATP) / ~1.4 Elo (WTA)**.
+- **From-scratch engine (shipped):** against the 2026-05-04 board, top 50, over the season files cached in June 2026: mean |Δ| **30 (ATP) / 25 (WTA)**, nearly all of it a constant offset (median +29 / +21). Entrant seeds of 1350/1170 (ATP) and 1300/1130 (WTA) instead of the shipped ones bring that to 4.8 / 7.4. They are not applied, because that would change every published historical rating.
+- **Monthly board replay** (the first, sparser set of boards): per-transition median 3.0 (ATP) / 1.4 (WTA).
 - **Board-to-board replay** (`board(T)` is truth, replay one window → `board(T+1)`): per-transition **median-of-medians 0.10 (ATP) / 0.04 (WTA)** all-players; **271/332 (ATP) & 181/230 (WTA)** transitions ≤1 Elo. Restricted to players who actually played a window match: ~**1.4 (ATP) / ~1.0 (WTA)**. Many windows are byte-exact (one quiet window froze 441/444 players within 0.1). Matches processed in true round order (Sackmann lists finals first; `lib.ts:roundRank`). Dense Wayback captures = 338 ATP / 240 WTA board dates (median gap 7 days).
 
 ### Proven irreducible (and why)
@@ -145,8 +146,8 @@ Raw CSV pattern: `https://raw.githubusercontent.com/JeffSackmann/tennis_{atp,wta
 | `research/elo/{parse-boards,parse-yelo,yelo-fit}.ts`, `lib.ts` | Parse archived boards; fit yElo; shared helpers (`roundRank`, the retirement era gate, dominant-id join). |
 | `research/elo/{serve.ts, dashboard.html, dashboard-data.ts}` | Dashboard server + UI + data generator (NEW — commit in this PR). |
 | `research/points/engine.ts` (NEW) | Generalized points engine over all repo-scope seasons; `--emit` / `--check`. Spec: `POINTS-TABLES.md`, `TIER-LISTS.md`, `ground-truth.json`. |
-| `research/points/validate.ts` | 2019/2023 baseline validator. (`round-extraction.ts`, the early mechanics check, was deleted 2026-07 — superseded by `engine.ts` + `shared.ts`.) |
-| `ingest/{historical-elo,elo-rows,elo-config}.ts`, `research/elo/calibrate.ts` | Production from-scratch engine + params + calibration (NOTE: still ships the *superseded* split-seed + smooth injury model — migration pending, see What's next). |
+| `research/points/validate.ts` | The older 2019/2023-only engine, with its own tables. It differs from `engine.ts` for some players; see `research/points/README.md`. |
+| `ingest/{historical-elo,elo-rows,elo-config}.ts`, `research/elo/calibrate.ts` | Production from-scratch engine + params + calibration (still ships a split entrant seed and the smooth injury model, which differ from the rules above — see What's next). |
 | `data/wayback/ta-elo-boards-2016-2026.tar.gz` | Committed canonical Wayback board reference (3.7M). |
 
 ---
@@ -157,5 +158,5 @@ The methodology is solved; the remaining work is to stop being limited by the *s
 
 1. **Own data-acquisition pipeline** — fetch all Elo-feeding matches directly from official ATP/WTA JSON (results + W/L + per-tournament points), Sackmann CSV as backbone/fallback, continuous + incremental + append-only.
 2. **Perfect ranking-points engine** — own complete data → exact year-end totals by sourcing team-event points and the Race/rolling-window data that block exact reproduction today.
-3. **Own Elo engine** — built on the confirmed `D=400` / K-law / 50-50 surface / single-seed / no-RET rules over our own match universe; retire the superseded split-seed + smooth-injury model.
+3. **Own Elo engine** — built on the confirmed `D=400` / K-law / 50-50 surface / single-seed / era-gated-retirement rules over our own match universe; retire the superseded split-seed + smooth-injury model.
 4. **Data restructuring** — move from static per-slam JSON to a DB / derived-artifact pipeline (the open storage half of #25).

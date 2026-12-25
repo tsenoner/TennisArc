@@ -182,12 +182,6 @@ Total for a qualifier = (main-draw round points) **+** (Q-column points). **Two 
 
 ---
 
-## Files referenced
-- Engine/validator: `/Users/tsenoner/TennisArc/.scratch/points/validate.ts`
-- Spec to update (§1 Q-rows, §3 best-N era split, WTA qualifier carve-outs): `/Users/tsenoner/TennisArc/.scratch/points/SPEC.md`
-- Docs: `/Users/tsenoner/TennisArc/docs/points-reproduction.md`
-- Source CSVs (all join keys verified against): `/Users/tsenoner/TennisArc/.scratch/sackmann/{atp,wta}_<year>.csv`
-
 ## Key sources (cited)
 - ATP 500 transitions: https://en.wikipedia.org/wiki/Rio_Open , https://en.wikipedia.org/wiki/Valencia_Open_500 , https://en.wikipedia.org/wiki/Vienna_Open , https://en.wikipedia.org/wiki/Halle_Open , https://en.wikipedia.org/wiki/Queen%27s_Club_Championships , https://en.wikipedia.org/wiki/St._Petersburg_Open , https://en.wikipedia.org/wiki/Astana_Open , https://www.atptour.com/en/news/atp-500-upgrades-from-2025
 - Masters mandatory/Monte-Carlo-optional: https://en.wikipedia.org/wiki/ATP_Masters_1000

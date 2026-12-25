@@ -42,12 +42,17 @@ seasons (curated 2019/2023 + 24 sourced & adversarially verified via a research 
 (2023+) carry the documented floor; WTA's best-others cap reproduces only approximately. Each season's diagnostic
 note ships in `points-data.json`.
 
+**Open lead.** For ATP 2023 the two engines disagree on seven of the top 30: Paul, Shelton, Humbert, Mannarino,
+Griekspoor, Struff and Etcheverry. For all but Struff `validate.ts` is closer to the official total (Griekspoor:
+official 1640, `validate.ts` 1740, `engine.ts` 1490), which may point at a wrong tier in `TIER-LISTS.md`.
+`engine.ts` has more exact totals overall.
+
 ## Files
 
 | File | Role |
 |---|---|
 | `engine.ts` | **generalized** points engine — all seasons, spec-driven tables/tiers, `--emit`/`--check`/per-player |
-| `validate.ts` | original hardcoded-2019/2023 validator (kept; the known-answer baseline) |
+| `validate.ts` | the original 2019/2023-only engine with its own hardcoded tables; kept as a second opinion (below) |
 | `ground-truth.json` | published year-end top-30 — ATP 2009-2025 + WTA 2015-2025 (28 seasons); `_meta.provenance` flags source |
 | `POINTS-TABLES.md` | era-correct per-round point tables (both tours), counting rules, ground truth |
 | `TIER-LISTS.md` | CSV-verified per-year ATP-500 / WTA-tier name lists, qualifying tables, diagnosed residuals |

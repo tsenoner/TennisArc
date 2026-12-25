@@ -3,7 +3,7 @@
 // tables, the ordered tier-classification ruleset, the per-year tier lists, and the best-N cap rules are all
 // loaded from the authoritative spec docs (POINTS-TABLES.md + TIER-LISTS.md) — single source of truth — and
 // resolved by season. Mechanics (play-order exit, BYE rule, qualifying bonus, best-N) are ported verbatim
-// from validate.ts, which reproduces 2019 & 2023 exactly (the known-answer gate this must keep passing).
+// from validate.ts, the 2019/2023-only original.
 //   npx tsx research/points/engine.ts ATP 2015        # one season, top-30 table
 //   npx tsx research/points/engine.ts --emit          # write points-data.json for the dashboard
 //   npx tsx research/points/engine.ts --check         # known-answer gate (ATP 2019/2023)
@@ -286,11 +286,11 @@ if (arg[0] === "--emit") {
   console.log(`\nwrote ${POINTS_JSON}  ·  total exact ${ex}/${j} joined (${tot} rows), within ±10 ${w10}/${j}`);
 } else if (arg[0] === "--check") {
   // Known-answer gate. The exact-vs-year-end count is capped by the irreducible 52-wk-window + rank-scaled
-  // team-event (ATP Cup/United Cup) floor, so the documented anchors are: ATP 2019 ≥12/30 exact (validate.ts
-  // baseline) and the per-tournament proof Djokovic 2023 = 11245 exact.
+  // team-event (ATP Cup/United Cup) floor, so the documented anchors are: ATP 2019 ≥12/30 exact (what
+  // validate.ts reaches) and the per-tournament proof Djokovic 2023 = 11245 exact.
   let ok = true;
   const r19 = computeSeason("ATP", 2019)!; const ex19 = r19.rows.filter((x) => x.joined && x.d === 0).length;
-  console.log(`ATP 2019: exact ${ex19}/30 (need ≥12, validate.ts baseline 12)`);
+  console.log(`ATP 2019: exact ${ex19}/30 (need ≥12)`);
   if (ex19 < 12) ok = false;
   const djo = computeSeason("ATP", 2023)!.rows.find((x) => /djokovic/i.test(x.player))!;
   console.log(`ATP 2023: Djokovic comp=${djo.computed} official=${djo.official} Δ${djo.d} (need Δ0)`);

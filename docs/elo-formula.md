@@ -20,7 +20,7 @@ rSelf += K · (S − E)                              # S = 1 win / 0 loss
 Both players update from their *own* K. (Board replay confirms 250, not the ~272 an implied-K read suggested,
 and exponent 0.4 — do not "correct" it.) Applied to the **overall** rating, and — if the surface is known —
 again to a separate same-surface rating (own surface count). Replay is deterministic: sort by
-`(tourneyDate, input index)`.
+`(tourneyDate, round, input index)`.
 
 ## Surface rating (displayed) — CONFIRMED
 
@@ -36,15 +36,16 @@ surface-raw stream moves only on its own surface.
 - **ATP:** slams (G), Masters (M), 250/500 (A), Finals (F), Davis/team (D), Challengers (C), tour-level qualifying.
 - **WTA:** slams (G), WTA1000/Premier (PM/P), International/250 (I), Finals (F), BJK/team (D), qualifying, and
   **ITF ≥ $50K only** (sub-$50K NOT counted).
-- **Completed matches only — walkovers & retirements are NOT counted** (board evidence: RET/WO players move
-  12% ATP / 24% WTA vs 78–79% for completed matches). Olympics (level O) also appear uncounted.
-  **⚠ engine differs:** the shipped engine still counts walkovers/retirements.
+- **Walkovers are never counted. Retirements are, but only since a recompute around April 2025** (on older
+  boards RET/WO players move 12% ATP / 24% WTA vs 78–79% for completed matches). The shipped engine follows
+  this (`RET_ELO_ERA_START` in `ingest/elo-rows.ts`). Olympics (level O) also appear uncounted.
 
 ## Entrant seed (first appearance) — CONFIRMED
 
 TA seeds a debut at a **single value per tour, no Challenger/qualifying split**: **ATP ≈ 1155, WTA ≈ 1200**
-(its published "low 1200s"). **⚠ engine differs:** the shipped engine uses fitted *burn-in calibration
-artifacts* (ATP 1550/1170, WTA 1400/1090, with a split) — a side-effect of reconstructing from 1968, NOT TA's seed.
+(its published "low 1200s"). **⚠ engine differs:** the shipped engine uses a fitted pair per tour
+(`ingest/elo-config.ts`), lower for a debut at a Challenger or in qualifying — a side-effect of reconstructing
+from 1968, NOT TA's seed.
 
 ## Injury / absence dock — concept confirmed, mechanism corrected
 
@@ -72,7 +73,7 @@ injury-returnees ~+100 too low; TA simply removes the round dock at display.
 ## Reproduction vs Tennis Abstract
 
 **Board-replay (board[prev] + window matches → board[cur]):** per-transition median |err| = median-of-medians
-**3.0 (ATP) / 1.4 (WTA)**, **byte-exact in clean windows** (WTA 24/65 transitions ≤1 Elo). The older
-from-scratch engine reaches only meanAbs ~11 (ATP) / ~7 (WTA) vs today's board — that is the weaker path, not
-the achievable ceiling. Re-run: `npx tsx research/elo/replay.ts {ATP|WTA} --clean` (tooling +
+**0.10 (ATP) / 0.04 (WTA)** on the dense captures (3.0 / 1.4 on the first, monthly set), **byte-exact in clean
+windows**. The shipped from-scratch engine is the weaker path; its accuracy is in
+[`issue-25-findings.md`](issue-25-findings.md). Re-run: `npx tsx research/elo/replay.ts {ATP|WTA} --clean` (tooling +
 interactive dashboard in [`research/elo/`](../research/elo/); `pnpm elo:scatter` builds and serves it).

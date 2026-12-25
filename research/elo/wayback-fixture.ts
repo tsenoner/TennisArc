@@ -15,7 +15,7 @@ import { captureTimestamps, pool, saveCapture } from "./wayback";
 const TOP_N = 40;
 
 /** The fixture: each tour's archived boards by "Last update" date, top 40 only. */
-export type TaHistory = Record<Tour, { date: number; players: BoardPlayer[] }[]>;
+export type TaHistory = Record<Tour, { date: number; players: Pick<BoardPlayer, "name" | "overall">[] }[]>;
 
 /** Download every distinct monthly capture of both boards (idempotent). */
 async function fetchCaptures(): Promise<void> {
@@ -37,7 +37,7 @@ function buildFixture(): void {
     const parsed: TaHistory[Tour] = [];
     for (const f of readdirSync(WAYBACK_MONTHLY).filter((f) => f.startsWith(t.toLowerCase()) && f.endsWith(".html"))) {
       const b = parseBoard(readFileSync(resolve(WAYBACK_MONTHLY, f), "utf8"));
-      if (b) parsed.push({ date: b.lastUpdate, players: b.players.slice(0, TOP_N) });
+      if (b) parsed.push({ date: b.lastUpdate, players: b.players.slice(0, TOP_N).map(({ name, overall }) => ({ name, overall })) });
     }
     out[t] = dedupeByDateKeepDeepest(parsed, (b) => b.date, (b) => b.players.length);
     const years = [...new Set(out[t].map((b) => Math.floor(b.date / 10000)))].sort();

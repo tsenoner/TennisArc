@@ -1,7 +1,7 @@
 name: CI
-# Typecheck + test on every PR commit and every push to main. This is the ONLY workflow that runs
-# the test suite: durations.yml is a scheduled data job, and the Vercel
-# check on a PR only proves the app compiles. Until this existed, a PR could go green with a
+# Build (which typechecks first) + test on every PR commit and every push to main. This is the ONLY
+# workflow that runs the test suite: durations.yml is a scheduled data job, and the Vercel check on a
+# PR only proves the app compiles. Until this existed, a PR could go green with a
 # failing suite — which is how a silently no-op'ing `pnpm reindex` shipped and dropped a slam from
 # the manifest for seven weeks (see docs/data-refresh-ops.md).
 on:
@@ -28,7 +28,7 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm typecheck
+      - run: pnpm build
       # Covers the shell guards too: scripts/check-manifest.test.ts runs the script through its
       # shebang (so the executable bit is exercised) and asserts the committed public/data seed's
       # manifest lists exactly the snapshots on disk.

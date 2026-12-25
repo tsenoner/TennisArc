@@ -553,6 +553,19 @@ describe("retry and refresh", () => {
     expect($(".status-label")!.textContent).toMatch(/^updated/);
     expect(document.activeElement).toBe($(".status-refresh"));
   });
+  it("a refresh brings the header up to date with the manifest, even when the draw itself is unchanged", async () => {
+    let slams = [entry("ATP", 2026, "roland-garros", "live")];
+    net({ index: () => indexOf(slams) });
+    await mount();
+    const slam = (name: string) => $<HTMLButtonElement>(`[data-slam="${name}"]`)!;
+    expect(slam("roland-garros").classList.contains("live")).toBe(true);
+    expect(slam("wimbledon").disabled).toBe(true);
+    slams = [entry("ATP", 2026, "roland-garros"), entry("ATP", 2026, "wimbledon", "upcoming")];
+    click(".status-refresh");
+    await tick(20);
+    expect(slam("roland-garros").classList.contains("live")).toBe(false);
+    expect(slam("wimbledon").disabled).toBe(false);
+  });
   it("a failed refresh keeps the bracket and says so until data arrives", async () => {
     let ok = true;
     net({ snap: (t, y, s) => (ok ? snapFor(t, y, s) : null) });

@@ -44,9 +44,6 @@
    otherwise data-for has no visible consumer and a viewer can't tell whose MP it is. */
 .ms-chip[data-for="p1"] { order: -1; margin-left: 0; margin-right: 4px; }
 .ms-serve { width: 6px; height: 6px; border-radius: 50%; background: var(--teal); display: inline-block; margin: 0 4px; flex: none; }
-/* An author display beats the UA's [hidden] rule — without this the tiebreak serve-dot hide
-   (controllers/points.ts sets .hidden) is a no-op in real browsers (jsdom has no layout to catch it). */
-.ms-serve[hidden] { display: none; }
 
 /* full name vs surname is a pure CSS switch (≤960px media block) — both spans always render, no resize JS */
 .ms-name .nm-short { display: none; }
