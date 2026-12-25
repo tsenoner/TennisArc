@@ -4,20 +4,20 @@
 // loaded from the authoritative spec docs (POINTS-TABLES.md + TIER-LISTS.md) — single source of truth — and
 // resolved by season. Mechanics (play-order exit, BYE rule, qualifying bonus, best-N) are ported verbatim
 // from validate.ts, which reproduces 2019 & 2023 exactly (the known-answer gate this must keep passing).
-//   npx tsx ingest/points/engine.ts ATP 2015        # one season, top-30 table
-//   npx tsx ingest/points/engine.ts --emit          # write points-data.json for the dashboard
-//   npx tsx ingest/points/engine.ts --check         # known-answer gate (ATP 2019/2023)
-import { loadMatches, type Match } from "../elo-reverse/lib";
+//   npx tsx research/points/engine.ts ATP 2015        # one season, top-30 table
+//   npx tsx research/points/engine.ts --emit          # write points-data.json for the dashboard
+//   npx tsx research/points/engine.ts --check         # known-answer gate (ATP 2019/2023)
+import { loadMatches, type Match } from "../elo/lib";
 import { norm as normBase, sig, firstMainRound, mainDrawExit, bestN as bestNShared, type BestNCfg } from "./shared";
 import { readFileSync, writeFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { POINTS_GROUND_TRUTH, POINTS_JSON, POINTS_TABLES, TIER_LISTS } from "../paths";
 
 // ---------------- spec loading ----------------
 function jsonBlocks(path: string): any[] {
-  const txt = readFileSync(resolve(process.cwd(), path), "utf8");
+  const txt = readFileSync(path, "utf8");
   return [...txt.matchAll(/```json\n([\s\S]*?)\n```/g)].map((m) => JSON.parse(m[1]));
 }
-const PT = jsonBlocks("ingest/points/POINTS-TABLES.md");
+const PT = jsonBlocks(POINTS_TABLES);
 const ATP_TBL = PT[0], WTA_TBL = PT[1]; // PT[4] = best-N spec (encoded in bestNCfg below)
 
 /** A tournament belongs to the season encoded in its tourneyId prefix (e.g. "2019-M020" Brisbane is dated
@@ -39,16 +39,15 @@ function seasonMatches(tour: "ATP" | "WTA", year: number): Match[] {
   if (!corpus) { corpus = loadMatches(tour, TOUR_FROM_YEAR[tour]); corpusCache.set(tour, corpus); }
   return corpus.filter((m) => seasonOf(m) === year);
 }
-const TL = jsonBlocks("ingest/points/TIER-LISTS.md");
+const TL = jsonBlocks(TIER_LISTS);
 const ATP500_BY_YEAR: Record<string, string[]> = TL[0];
 const WTA_TIERS_BY_YEAR: Record<string, any> = TL[1];
 
-const GT = JSON.parse(readFileSync(resolve(process.cwd(), "ingest/points/ground-truth.json"), "utf8"));
+const GT = JSON.parse(readFileSync(POINTS_GROUND_TRUTH, "utf8"));
 
 // ---------------- helpers (mechanics shared with validate.ts via ./shared) ----------------
 type RoundMap = Record<string, number>;
 const norm = (s: string) => normBase(s, true); // engine strips a trailing " 1"/" 2" from spec-table keys
-// sig imported from ./shared (used in the ground-truth join).
 
 /** Year range a spec era-key covers, parsed from its embedded 4-digit years. "from_2023" → open-ended;
  *  keys with no year → all years. Draw tokens (96D, 48_56D) carry no 4-digit years so are ignored here. */
@@ -238,7 +237,7 @@ function bestN(tour: "ATP" | "WTA", year: number, events: PE[]): number {
 }
 
 // ---------------- compute a season ----------------
-export interface Row { rank: number; player: string; official: number; computed: number; d: number; joined: boolean }
+interface Row { rank: number; player: string; official: number; computed: number; d: number; joined: boolean }
 
 /** Why a season's computed best-N can diverge from the published year-end ranking — these are structural
  *  (not engine bugs): the per-tournament tier+round points themselves reproduce exactly (ATP Djokovic 2023). */
@@ -251,7 +250,7 @@ function seasonNote(tour: "ATP" | "WTA", year: number): string {
   return tour === "WTA" ? base + " WTA best-others cap is reproduced approximately." : base;
 }
 
-export function computeSeason(tour: "ATP" | "WTA", year: number): { rows: Row[]; era: string; note: string } | null {
+function computeSeason(tour: "ATP" | "WTA", year: number): { rows: Row[]; era: string; note: string } | null {
   const gt = GT[`${tour}_${year}`] as { rank: number; player: string; points: number }[] | undefined;
   if (!gt) return null;
   const all = seasonMatches(tour, year);
@@ -277,15 +276,14 @@ const arg = process.argv.slice(2);
 if (arg[0] === "--emit") {
   const out: Record<string, Record<string, { rows: Row[]; era: string; note: string }>> = { ATP: {}, WTA: {} };
   for (const [tour, year] of ALL_PAIRS) { const r = computeSeason(tour, year); if (r) out[tour][year] = r; }
-  const OUT = resolve(process.cwd(), "ingest/elo-reverse/points-data.json");
-  writeFileSync(OUT, JSON.stringify(out));
+  writeFileSync(POINTS_JSON, JSON.stringify(out));
   let tot = 0, ex = 0, w10 = 0, j = 0;
   for (const t of ["ATP", "WTA"] as const) for (const y of Object.keys(out[t])) {
     const rs = out[t][y].rows; const nj = rs.filter((r) => r.joined);
     tot += rs.length; j += nj.length; ex += nj.filter((r) => r.d === 0).length; w10 += nj.filter((r) => Math.abs(r.d) <= 10).length;
     console.log(`${t} ${y}: exact ${nj.filter((r) => r.d === 0).length}/${nj.length}  ±10 ${nj.filter((r) => Math.abs(r.d) <= 10).length}/${nj.length}`);
   }
-  console.log(`\nwrote ${OUT}  ·  total exact ${ex}/${j} joined (${tot} rows), within ±10 ${w10}/${j}`);
+  console.log(`\nwrote ${POINTS_JSON}  ·  total exact ${ex}/${j} joined (${tot} rows), within ±10 ${w10}/${j}`);
 } else if (arg[0] === "--check") {
   // Known-answer gate. The exact-vs-year-end count is capped by the irreducible 52-wk-window + rank-scaled
   // team-event (ATP Cup/United Cup) floor, so the documented anchors are: ATP 2019 ≥12/30 exact (validate.ts
@@ -296,7 +294,7 @@ if (arg[0] === "--emit") {
   if (ex19 < 12) ok = false;
   const djo = computeSeason("ATP", 2023)!.rows.find((x) => /djokovic/i.test(x.player))!;
   console.log(`ATP 2023: Djokovic comp=${djo.computed} official=${djo.official} Δ${djo.d} (need Δ0)`);
-  if (djo.d !== 0) ok = false;
+  if (!djo.joined || djo.d !== 0) ok = false; // an unjoined row reports d=0
   console.log(ok ? "\nKNOWN-ANSWER GATE: PASS" : "\nKNOWN-ANSWER GATE: FAIL");
   process.exit(ok ? 0 : 1);
 } else if (arg.find((a) => a.startsWith("--p="))) {

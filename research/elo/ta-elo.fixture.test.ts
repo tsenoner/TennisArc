@@ -1,22 +1,22 @@
 import { describe, test, expect } from "vitest";
-import type { Tour } from "../src/model";
-import { computeRatingsAsOfSorted } from "./historical-elo";
-import { ELO_CONFIG } from "./elo-config";
-import { fullKey } from "../src/names";
-import { loadCachedRows, median } from "./elo-reverse/lib";
-import ref from "./fixtures/ta-elo-reference.json";
+import type { Tour } from "../../src/model";
+import { computeRatingsAsOfSorted } from "../../ingest/historical-elo";
+import { ELO_CONFIG } from "../../ingest/elo-config";
+import { fullKey } from "../../src/names";
+import { loadCachedRows, median } from "./lib";
+import ref from "../fixtures/ta-elo-reference.json";
 
 // Regression guard: re-deriving Elo to "today" must still reproduce the pinned live Tennis Abstract
 // board at the CALIBRATED quality. We assert AGGREGATE median |error| per metric (robust to per-player
 // outliers and TA's ~weekly drift), not tight per-player bounds. A real regression — reverting the 50/50
 // surface blend, or dropping the qual/challenger scope, or losing the fitted seed — blows these medians
-// far past the bands (overall jumps ~250, surfaces ~200). Byte-exact is impossible (see RESEARCH.md).
+// far past the bands (overall jumps ~250, surfaces ~200). Byte-exact is impossible (see docs/issue-25-findings.md).
 //
 // NETWORK + full-history replay, so it's OPT-IN: run `ELO_FIXTURE=1 npx vitest run
-// ingest/historical-elo.fixture.test.ts` (UTC is pinned in vite.config.ts). CSVs are served from
+// research/elo/ta-elo.fixture.test.ts` (UTC is pinned in vite.config.ts). CSVs are served from
 // ingest/.cache/elo when present.
-// TA drifts weekly: when these bands fail for non-bug reasons, re-capture the fixture deliberately
-// (.scratch/capture-ta-reference.ts) and re-run the calibration.
+// TA drifts weekly: when these bands fail for non-bug reasons, re-capture the reference deliberately
+// (TA's current top 18 per tour, see research/fixtures/ta-elo-reference.json) and re-run the calibration.
 
 // Bands sit ~3x the observed top-18 median |error| (ATP overall 8 / WTA 5; ATP grass ~71 is the known
 // thin-sample weak spot), leaving room for TA's weekly drift while still tripping on a gross regression
@@ -26,7 +26,6 @@ const BANDS: Record<Tour, { overall: number; hard: number; clay: number; grass: 
   WTA: { overall: 20, hard: 35, clay: 35, grass: 70, minJoin: 16 },
 };
 
-// Median of the absolute values; `median` (shared from elo-reverse/lib) averages the two middles on even length.
 const medianAbs = (a: number[]): number => median(a.map(Math.abs));
 
 const run = process.env.ELO_FIXTURE === "1" ? describe : describe.skip;

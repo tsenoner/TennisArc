@@ -61,7 +61,9 @@ const SURFACES: Record<string, EloSurface> = { Hard: "Hard", Clay: "Clay", Grass
  *  frozen on/after this date counts RET for the WHOLE history; an earlier board excludes it. Walkovers are never
  *  counted. So RET inclusion is decided by the SNAPSHOT (cutoff) date, not the match date. */
 export const RET_ELO_ERA_START = 20250418;
-export const isRetirementRow = (r: EloMatchRow): boolean => !!r.score && /\d/.test(r.score) && /\b(RET|DEF|ABD)\b/i.test(r.score);
+/** Contested but not finished: a retirement, default or abandonment (never a walkover). */
+export const isRetirement = ({ score }: { score?: string }): boolean =>
+  !!score && /\d/.test(score) && /\b(RET|DEF|ABD)\b/i.test(score);
 
 /** TA's inclusion scope, reverse-engineered from its own boards (docs/yelo-reproduction.md,
  *  docs/elo-investigation-findings.md) and shared with the research tools: drop a pure WALKOVER (no games

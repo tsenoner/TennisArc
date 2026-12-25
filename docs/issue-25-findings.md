@@ -76,7 +76,7 @@ A **full-precision yElo engine was built and tested** (`.scratch/elo-reverse/yel
 ## 3. Ranking POINTS — points-earned reproduction
 
 ### Solved method
-Engine is **spec-driven** (`ingest/points/engine.ts` + `POINTS-TABLES.md` + `TIER-LISTS.md` JSON blocks as single source of truth): loads era-correct per-round point tables, an ordered tier ruleset, per-year tier lists, and best-N rules, resolving by season. Round-reached extraction is exact (champion→W, runner-up→F, …) plus ATP/WTA Finals round-robin accumulation (per-RR-win + SF/F bonuses).
+Engine is **spec-driven** (`research/points/engine.ts` + `POINTS-TABLES.md` + `TIER-LISTS.md` JSON blocks as single source of truth): loads era-correct per-round point tables, an ordered tier ruleset, per-year tier lists, and best-N rules, resolving by season. Round-reached extraction is exact (champion→W, runner-up→F, …) plus ATP/WTA Finals round-robin accumulation (per-RR-win + SF/F bonuses).
 
 Key rules recovered:
 - **BYE RULE** (ATP rulebook §9.03 G.2, identical 2019 & 2023): a seeded player who reaches R2 on a bye and then loses is scored as a **first-round** loser, not at his actual exit round. This was the final fix — took ATP-2019 from 0 → 12/30 exact and made Alcaraz 2023 exact.
@@ -139,15 +139,14 @@ Raw CSV pattern: `https://raw.githubusercontent.com/JeffSackmann/tennis_{atp,wta
 | Command / file | Produces |
 |---|---|
 | `pnpm elo:scatter` | Full chain: `parse-boards.ts` → `parse-yelo.ts` → `yelo-fit.ts ATP/WTA --scatter` → `dashboard-data.ts` → `points/engine.ts --emit` → `serve.ts`. Serves the 3-view dashboard at localhost:5188 (Elo/yElo accuracy timeline + linked scatter + Points view). |
-| `pnpm elo:scatter-legacy` | Legacy single static scatter (`scatter.ts` → `elo-scatter.html`). |
 | `pnpm elo:check-points` | Known-answer gate (`points/engine.ts --check`): ATP 2019 ≥12/30, Djokovic 2023 exact. |
-| `npx tsx ingest/elo-reverse/replay.ts {ATP\|WTA} --clean` | Board-to-board replay; reports per-transition Elo deltas. |
-| `ingest/elo-reverse/fetch-wayback.ts` | Pulls dense Wayback Elo/yElo board captures (338 ATP / 240 WTA dates). |
-| `ingest/elo-reverse/{parse-boards,parse-yelo,yelo-fit}.ts`, `lib.ts` | Parse archived boards; fit yElo; shared helpers (`roundRank`, `RET_ERA_START`, dominant-id join). |
-| `ingest/elo-reverse/{serve.ts, dashboard.html, dashboard-data.ts}` | Dashboard server + UI + data generator (NEW — commit in this PR). |
-| `ingest/points/engine.ts` (NEW) | Generalized points engine over all repo-scope seasons; `--emit` / `--check`. Spec: `POINTS-TABLES.md`, `TIER-LISTS.md`, `ground-truth.json`. |
-| `ingest/points/validate.ts` | 2019/2023 baseline validator. (`round-extraction.ts`, the early mechanics check, was deleted 2026-07 — superseded by `engine.ts` + `shared.ts`.) |
-| `ingest/historical-elo.ts`, `elo-config.ts`, `calibrate-elo.ts` | Production from-scratch engine + params + calibration (NOTE: still ships the *superseded* split-seed + smooth injury model — migration pending, see What's next). |
+| `npx tsx research/elo/replay.ts {ATP\|WTA} --clean` | Board-to-board replay; reports per-transition Elo deltas. |
+| `research/elo/fetch-wayback.ts` | Pulls dense Wayback Elo/yElo board captures (338 ATP / 240 WTA dates). |
+| `research/elo/{parse-boards,parse-yelo,yelo-fit}.ts`, `lib.ts` | Parse archived boards; fit yElo; shared helpers (`roundRank`, the retirement era gate, dominant-id join). |
+| `research/elo/{serve.ts, dashboard.html, dashboard-data.ts}` | Dashboard server + UI + data generator (NEW — commit in this PR). |
+| `research/points/engine.ts` (NEW) | Generalized points engine over all repo-scope seasons; `--emit` / `--check`. Spec: `POINTS-TABLES.md`, `TIER-LISTS.md`, `ground-truth.json`. |
+| `research/points/validate.ts` | 2019/2023 baseline validator. (`round-extraction.ts`, the early mechanics check, was deleted 2026-07 — superseded by `engine.ts` + `shared.ts`.) |
+| `ingest/{historical-elo,elo-rows,elo-config}.ts`, `research/elo/calibrate.ts` | Production from-scratch engine + params + calibration (NOTE: still ships the *superseded* split-seed + smooth injury model — migration pending, see What's next). |
 | `data/wayback/ta-elo-boards-2016-2026.tar.gz` | Committed canonical Wayback board reference (3.7M). |
 
 ---

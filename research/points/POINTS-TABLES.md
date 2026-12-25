@@ -405,4 +405,4 @@ Value = points for REACHING (i.e. losing in) that round; `W` = champion. `Q` = q
 - **WTA 2023 snapshot date (2023-11-13)** is the year-end Monday but the exact official freeze date should be confirmed; **ranks 14/15/16 tie cluster (2660/2660/2650)** ordering needs the official numeric list.
 - **Name normalization** required before joining ESPN/Wikipedia display forms to Sackmann (existing ATP 98% / WTA 96% join).
 
-Relevant repo files: cached Sackmann CSVs at `/Users/tsenoner/TennisArc/ingest/.cache/elo/{ATP,WTA}_YYYY.csv` (header verified: `tourney_name,surface,draw_size,tourney_level,tourney_date,...,round,...`); existing Elo tooling at `/Users/tsenoner/TennisArc/ingest/elo-reverse/`.
+Relevant repo files: cached Sackmann CSVs at `/Users/tsenoner/TennisArc/ingest/.cache/elo/{ATP,WTA}_YYYY.csv` (header verified: `tourney_name,surface,draw_size,tourney_level,tourney_date,...,round,...`); existing Elo tooling at `/Users/tsenoner/TennisArc/research/elo/`.

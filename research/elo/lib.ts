@@ -1,20 +1,19 @@
 // Shared building blocks for reverse-engineering TA's Elo from the boards themselves.
 // Loads the parsed boards (parse-boards.ts) + the FULL Sackmann match history (richer than the
-// engine's EloMatchRow: keeps tourney_id, draw_size, best_of for window/inclusion experiments),
-// and provides name<->id joins so a board player can be tied to their Sackmann matches.
+// engine's EloMatchRow: keeps tourney_id and draw_size for window/inclusion experiments),
+// and provides name->id joins so a board player can be tied to their Sackmann matches.
 //
-// Re-exports winProbability / kFactor from the production engine so every analysis uses one source.
+// The rules that also ship (win probability, K, scope, round order) come from ingest/, never a copy.
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fullKey } from "../../src/names";
 import type { Tour } from "../../src/model";
-import { winProbability, kFactor, dayNumber } from "../historical-elo";
-import { fetchSeason, keepForEloScope, loadEloRows, RET_ELO_ERA_START, roundRank, type EloMatchRow, type SeasonReader } from "../elo-rows";
+import { winProbability, kFactor, dayNumber } from "../../ingest/historical-elo";
+import { fetchSeason, isRetirement, keepForEloScope, loadEloRows, RET_ELO_ERA_START, roundRank, type EloMatchRow, type SeasonReader } from "../../ingest/elo-rows";
+import { BOARDS_JSON, CSV_CACHE } from "../paths";
 import type { Board, BoardPlayer } from "./parse-boards";
 
-export { winProbability, kFactor, fullKey, roundRank };
-// Re-export the engine's day-number helper under lib's public name (consumers import `dayNum` unchanged).
-export { dayNumber as dayNum };
+export { winProbability, kFactor, fullKey, roundRank, dayNumber as dayNum };
 export type { Board, BoardPlayer };
 
 // Parametric Elo helpers for the reverse-engineering grids (replay.ts / yelo-fit.ts sweep D and the K shape,
@@ -24,19 +23,17 @@ export const winProbabilityD = (rA: number, rB: number, D: number): number => 1 
 export const kFactorP = (n: number, c: { kNum: number; kOff: number; kShape: number }): number =>
   c.kNum / (n + c.kOff) ** c.kShape;
 
-// Fixed board-replay params shared by replay.ts / scatter.ts / dashboard-data.ts so the three views can't
-// drift: the entrant seed for a never-seen player, and the max board-pair day-gap to replay.
+// Fixed board-replay params shared by replay.ts / dashboard-data.ts so the two views can't drift: the entrant
+// seed for a never-seen player, and the max board-pair day-gap to replay.
 export const BOARD_REPLAY = { seed: 1200, maxGap: 45 } as const;
-
-const CACHE = resolve(process.cwd(), "ingest/.cache/elo");
 
 /** Season files, read from disk when we have them. An unpublished season (404) is cached as an empty file so
  *  it isn't refetched every run; any other failure propagates out of fetchSeason and caches nothing. */
 const cachedSeason: SeasonReader = async (tour, year, feed) => {
-  const path = resolve(CACHE, `${tour}_${feed === "qual" ? "qc_" : ""}${year}.csv`);
+  const path = resolve(CSV_CACHE, `${tour}_${feed === "qual" ? "qc_" : ""}${year}.csv`);
   if (existsSync(path)) return readFileSync(path, "utf8") || null;
   const csv = await fetchSeason(tour, year, feed);
-  mkdirSync(CACHE, { recursive: true });
+  mkdirSync(CSV_CACHE, { recursive: true });
   writeFileSync(path, csv ?? "");
   return csv;
 };
@@ -53,9 +50,7 @@ export interface Match {
   playDate: number; // estimated date THIS match was played (see playDate) — for board-cutoff gating
   drawSize: number;
   level: string; // G grand slam, M masters, A atp/wta, F finals, D davis/team, C challenger, etc.
-  surface: "Hard" | "Clay" | "Grass" | null;
   round: string; // R128..F, plus Q* for qualifying, RR round-robin
-  bestOf: number;
   score: string; // raw score; "RET"/"W/O"/"DEF" markers => not counted by TA (see keepForElo)
   winnerId: string;
   winnerName: string;
@@ -64,40 +59,24 @@ export interface Match {
   idx: number; // stable input order, for deterministic intra-date sort
 }
 
-/** TA's verified inclusion scope (reverse-engineered from the boards, see FINDINGS.md §7–§8):
+/** TA's verified inclusion scope (reverse-engineered from the boards, see docs/elo-investigation-findings.md §7–§8):
  *  count every CONTESTED result EXCEPT pure walkovers, and (WTA) ITF below $50K. WTA tags ITF events by
  *  numeric prize tier (15/25/35/40/50/60/75/80/100); only >=50 counts. ATP levels are all real.
  *
  *  This keeps everything CONTESTED: a pure WALKOVER ("W/O"/"Walkover"/empty — zero games played) is always
  *  dropped; a retirement ("6-3 4-6 2-1 RET") or default/abandonment ("… DEF"/"… ABD") was contested and HAS a
  *  winner, so it stays in the corpus. Whether retirements actually COUNT toward a rating is ERA-dependent (see
- *  RET_ERA_START) — that gate lives in the consumers (yelo-fit / replay), keyed by board/window date, because
- *  TA's spring-2025 recompute was retroactive. The discriminator here is just "were any games played?". */
+ *  retInEra). The discriminator here is just "were any games played?". */
 export function keepForElo(m: Match): boolean {
-  // Shared scope primitive (with historical-elo.ts `keepForEloRow`); a Match always has a string score, so
-  // "games played?" is just /\d/ — no undefined case (unlike the row form, where a missing score = played).
   return keepForEloScope(m.level, /\d/.test(m.score));
 }
 
-/** TA began counting RETIREMENTS in season yElo (and full Elo) at a one-time RECOMPUTE in spring 2025: every
- *  board captured from ~April 2025 on counts RET for the WHOLE season, while boards captured before — all
- *  2021-2024 boards AND the Jan–Mar 2025 boards — exclude it. Proven by the razor-sharp, both-tours-identical
- *  flip in W/L-exact: RET-off wins every board through 2025-03-17, RET-on wins every board from 2025-05-26
- *  (e.g. ATP 20241104 494/507 RET-off vs 201 on; ATP 20260223 265/265 RET-on vs 188 off). So RET inclusion is
- *  decided per board by CAPTURE date, NOT match date (the recompute was retroactive). Exact cutover unknown —
- *  no Wayback capture exists between 2025-03-17 and 2025-05-26 — so we gate at a midpoint in that window. */
-export { RET_ELO_ERA_START as RET_ERA_START };
-export const isRetirement = (m: Match): boolean => /\d/.test(m.score) && /\b(RET|DEF|ABD)\b/i.test(m.score);
-
-/** Per-match RET-era inclusion gate shared by replay.ts and yelo-fit.ts: a board/window as-of `date` counts a
- *  retirement only from TA's spring-2025 recompute on (RET_ELO_ERA_START); before that, retirements are
- *  excluded. Non-retirement matches always count. One definition of the era rule for both tools. */
+/** Per-match RET-era gate, shared by replay.ts and yelo-fit.ts: a board as-of `date` counts retirements only
+ *  from TA's spring-2025 recompute on. The recompute was retroactive, so the BOARD's date decides, not the
+ *  match date. Evidence: every board through 2025-03-17 fits better without retirements and every board from
+ *  2025-05-26 fits better with them, on both tours (ATP 20241104 494/507 W/L-exact without vs 201 with; ATP
+ *  20260223 265/265 with vs 188 without). No capture exists in between, so RET_ELO_ERA_START is a midpoint. */
 export const retInEra = (m: Match, date: number): boolean => date >= RET_ELO_ERA_START || !isRetirement(m);
-
-const SURF: Record<string, "Hard" | "Clay" | "Grass"> = { Hard: "Hard", Clay: "Clay", Grass: "Grass" };
-
-// `roundRank` (chronological rank of a round WITHIN a tournament — the primary intra-date PLAY-order sort
-// key) is re-exported above from historical-elo.ts, the single source shared with the production engine.
 
 /** YYYYMMDD + n days → YYYYMMDD (UTC). */
 export function addDays(date: number, n: number): number {
@@ -109,10 +88,7 @@ export function addDays(date: number, n: number): number {
 /** Round to one decimal — TA publishes board ratings to 0.1, so reproduction stats match at that precision. */
 export const round1 = (x: number): number => Math.round(x * 10) / 10;
 
-// Two median variants used across the Elo tooling (they DIVERGE on even-length input, so both exist):
-//  • `median`      — even length averages the two middle elements (calibrate-elo / elo-burnin / fixture).
-//  • `medianUpper` — even length takes the UPPER-middle element, arr[len>>1] (replay / yelo-fit own copies).
-// Both NaN on empty. (replay.ts/yelo-fit.ts keep their own inline `med` — they're owned by other agents.)
+// Two median variants, because published figures were produced with each and they DIVERGE on even length.
 /** Median; even length = average of the two middle elements. NaN on empty. */
 export const median = (a: number[]): number => {
   const s = [...a].sort((x, y) => x - y);
@@ -147,7 +123,7 @@ function eventSpan(level: string, draw: number): number {
 
 /** Estimated PLAY date of one match (the day that round concluded). Qualifying is the weekend BEFORE the
  *  main draw; main-draw rounds are spread linearly from day 0 (first round) to the final. */
-export function playDate(date: number, drawSize: number, level: string, round: string): number {
+function playDate(date: number, drawSize: number, level: string, round: string): number {
   const qual: Record<string, number> = { Q1: -3, Q2: -2, Q3: -1, Q4: -1 };
   if (round in qual) return addDays(date, qual[round]);
   const span = eventSpan(level, drawSize);
@@ -166,28 +142,28 @@ export function playDate(date: number, drawSize: number, level: string, round: s
 }
 
 /** Estimated final-match (event END) date — used to attribute a whole tournament to a season/board. */
-export function estEnd(date: number, drawSize: number, level: string): number {
+function estEnd(date: number, drawSize: number, level: string): number {
   return addDays(date, eventSpan(level, drawSize));
 }
 
 /** Load + parse every Sackmann yearly CSV for a tour, sorted by (date, input index). Keeps extra columns
  *  the engine's parser drops. `fromYear` lets callers skip deep history they don't need (faster). */
 export function loadMatches(tour: "ATP" | "WTA", fromYear = 2014): Match[] {
-  if (!existsSync(CACHE))
-    throw new Error(`${CACHE} missing — populate the Sackmann CSV cache first: npx tsx ingest/calibrate-elo.ts`);
-  const files = readdirSync(CACHE)
+  if (!existsSync(CSV_CACHE))
+    throw new Error(`${CSV_CACHE} missing — populate the season CSV cache first: npx tsx research/elo/calibrate.ts`);
+  const files = readdirSync(CSV_CACHE)
     .filter((f) => f.startsWith(`${tour}_`) && f.endsWith(".csv"))
     .filter((f) => Number(f.match(/_(\d{4})\.csv$/)?.[1] ?? 0) >= fromYear)
     .sort();
   const out: Match[] = [];
   let idx = 0;
   for (const f of files) {
-    const lines = readFileSync(resolve(CACHE, f), "utf8").split(/\r?\n/);
+    const lines = readFileSync(resolve(CSV_CACHE, f), "utf8").split(/\r?\n/);
     const h = lines[0].split(",");
     const c = (n: string) => h.indexOf(n);
     const iId = c("tourney_id"), iName = c("tourney_name"), iDate = c("tourney_date"),
-      iDraw = c("draw_size"), iLvl = c("tourney_level"), iSurf = c("surface"), iRound = c("round"),
-      iBo = c("best_of"), iSc = c("score"), iWid = c("winner_id"), iWn = c("winner_name"), iLid = c("loser_id"), iLn = c("loser_name");
+      iDraw = c("draw_size"), iLvl = c("tourney_level"), iRound = c("round"),
+      iSc = c("score"), iWid = c("winner_id"), iWn = c("winner_name"), iLid = c("loser_id"), iLn = c("loser_name");
     for (let i = 1; i < lines.length; i++) {
       const r = lines[i];
       if (!r) continue;
@@ -201,7 +177,7 @@ export function loadMatches(tour: "ATP" | "WTA", fromYear = 2014): Match[] {
         tourneyId: f2[iId] ?? "", tourneyName: f2[iName] ?? "", date,
         endDate: estEnd(date, drawSize, level), playDate: playDate(date, drawSize, level, f2[iRound] ?? ""),
         drawSize, level,
-        surface: SURF[f2[iSurf] ?? ""] ?? null, round: f2[iRound] ?? "", bestOf: Number(f2[iBo]) || 3, score: f2[iSc] ?? "",
+        round: f2[iRound] ?? "", score: f2[iSc] ?? "",
         winnerId: wId, winnerName: f2[iWn] ?? "", loserId: lId, loserName: f2[iLn] ?? "", idx: idx++,
       });
     }
@@ -223,11 +199,11 @@ export function loadMatches(tour: "ATP" | "WTA", fromYear = 2014): Match[] {
 }
 
 export function loadBoards(): { ATP: Board[]; WTA: Board[] } {
-  return JSON.parse(readFileSync(resolve(process.cwd(), "ingest/elo-reverse/boards.json"), "utf8"));
+  return JSON.parse(readFileSync(BOARDS_JSON, "utf8"));
 }
 
 /** Dedup a board list by as-of date, keeping the DEEPEST capture (most players) per date, sorted ascending.
- *  Shared by parse-boards.ts / parse-yelo.ts / elo-wayback.ts (same rule, different board shapes/date fields). */
+ *  Shared by parse-boards.ts / parse-yelo.ts / wayback-fixture.ts (same rule, different board shapes/date fields). */
 export function dedupeByDateKeepDeepest<T>(items: T[], dateOf: (t: T) => number, sizeOf: (t: T) => number): T[] {
   const byDate = new Map<number, T>();
   for (const it of items) {
@@ -237,57 +213,45 @@ export function dedupeByDateKeepDeepest<T>(items: T[], dateOf: (t: T) => number,
   return [...byDate.values()].sort((a, b) => dateOf(a) - dateOf(b));
 }
 
-/** id -> canonical display name (most frequent), and fullKey(name) -> dominant id (>=4x runner-up,
- *  matching the engine's AMBIGUITY_DOMINANCE). Lets a board player (name only) be tied to a Sackmann id. */
-export function nameIndex(matches: Match[]): { idName: Map<string, string>; keyToId: Map<string, string>; idCount: Map<string, number> } {
-  const idCount = new Map<string, number>();
-  const idNames = new Map<string, Map<string, number>>();
+/** fullKey(name) -> the dominant Sackmann id for that name (>=4x the runner-up's matches, matching the engine's
+ *  AMBIGUITY_DOMINANCE), so a board player (name only) can be tied to their matches. An id that was spelled
+ *  several ways goes by its most frequent spelling. */
+export function idsByName(matches: Match[]): Map<string, string> {
+  const spellings = new Map<string, Map<string, number>>();
   const bump = (id: string, name: string) => {
-    idCount.set(id, (idCount.get(id) ?? 0) + 1);
-    const m = idNames.get(id) ?? new Map<string, number>();
-    m.set(name, (m.get(name) ?? 0) + 1);
-    idNames.set(id, m);
+    const names = spellings.get(id) ?? new Map<string, number>();
+    names.set(name, (names.get(name) ?? 0) + 1);
+    spellings.set(id, names);
   };
   for (const m of matches) { bump(m.winnerId, m.winnerName); bump(m.loserId, m.loserName); }
-  const idName = new Map<string, string>();
-  for (const [id, names] of idNames) {
-    idName.set(id, [...names].sort((a, b) => b[1] - a[1])[0][0]);
-  }
-  // fullKey -> candidate ids with counts
-  const keyIds = new Map<string, Map<string, number>>();
-  for (const [id, n] of idCount) {
-    const k = fullKey(idName.get(id) ?? "");
-    if (!k) continue;
-    const m = keyIds.get(k) ?? new Map<string, number>();
-    m.set(id, n);
-    keyIds.set(k, m);
+
+  const candidates = new Map<string, [id: string, played: number][]>();
+  for (const [id, names] of spellings) {
+    const key = fullKey([...names].sort((a, b) => b[1] - a[1])[0][0]);
+    if (!key) continue;
+    const played = [...names.values()].reduce((sum, n) => sum + n, 0);
+    candidates.set(key, [...(candidates.get(key) ?? []), [id, played]]);
   }
   const keyToId = new Map<string, string>();
-  for (const [k, ids] of keyIds) {
-    const sorted = [...ids].sort((a, b) => b[1] - a[1]);
-    const [topId, topN] = sorted[0];
-    const runner = sorted[1]?.[1] ?? 0;
-    if (runner === 0 || topN >= runner * 4) keyToId.set(k, topId);
+  for (const [key, ids] of candidates) {
+    const [[topId, topN], runnerUp] = ids.sort((a, b) => b[1] - a[1]);
+    if (!runnerUp || topN >= runnerUp[1] * 4) keyToId.set(key, topId);
   }
-  return { idName, keyToId, idCount };
+  return keyToId;
 }
 
 /** Matches that BELONG to the window between two board as-of dates, by estimated tournament END date:
  *  prev.lastUpdate < endDate <= cur.lastUpdate. (A tournament shows up on the first board after it ends.) */
-export function windowMatches(matches: Match[], prevDate: number, curDate: number): Match[] {
+function windowMatches(matches: Match[], prevDate: number, curDate: number): Match[] {
   return matches.filter((m) => m.endDate > prevDate && m.endDate <= curDate);
 }
 
-// ---- shared board-replay window machinery (scatter.ts / dashboard-data.ts / replay.ts) ----
-// The same per-board-pair replay was copy-pasted in three callers: build a per-id sorted career-date index,
-// binary-search the prior-match count, lazily carry-forward each player's state, run the window's Elo update,
-// and (for the timeline) flag "recompute boundary" transitions. The mechanics below are byte-identical across
-// callers; only the OUTPUT shape (scatter pts / dashboard pts / replay residuals) diverges, so each caller
-// keeps its own post-window loop and consumes these primitives.
+// ---- board-replay window machinery (dashboard-data.ts / replay.ts) ----
+// Per board pair: count each player's prior matches, carry their published rating forward, run the window's
+// Elo update, and flag "recompute boundary" transitions. Each caller scores the result in its own loop.
 
 /** Per-id career match-date index + a binary-search prior-count closure. `prior(id, before)` = how many of
- *  that id's matches started strictly BEFORE `before` (the K-factor's experience count `n`). Built from the
- *  SAME `keepForElo`-filtered match set every caller passes, so the closure is identical across them. */
+ *  that id's matches started strictly BEFORE `before` (the K-factor's experience count `n`). */
 export function priorMatchCounter(matches: Match[]): (id: string, before: number) => number {
   const cd = new Map<string, number[]>();
   for (const m of matches) for (const id of [m.winnerId, m.loserId]) { const a = cd.get(id) ?? []; a.push(m.date); cd.set(id, a); }
@@ -300,7 +264,7 @@ export function priorMatchCounter(matches: Match[]): (id: string, before: number
   };
 }
 
-/** "Recompute boundary" heuristic, shared by all three callers: a board-wide rescale shows up as the IDLE
+/** "Recompute boundary" heuristic: a board-wide rescale shows up as the IDLE
  *  players (those with a prior rating but NO window match) shifting EN MASSE — flagged when there are >=5 of
  *  them and their UPPER-median delta exceeds 25. `idleDeltas` = (predicted/carried − published) per idle player. */
 export const isRecomputeBoundary = (idleDeltas: number[]): boolean =>
@@ -361,6 +325,3 @@ export function* replayWindow(
     for (const [id, p] of boardIds[i]) latest.set(id, p.overall);
   }
 }
-
-// `dayNum` (YYYYMMDD -> integer UTC day number, for gap/age arithmetic) is re-exported above as the engine's
-// `dayNumber` — one shared definition with the production engine.

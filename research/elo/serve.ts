@@ -1,12 +1,12 @@
-// Tiny static server for the reproduction dashboard. Serves ingest/elo-reverse/ (dashboard.html + the
+// Tiny static server for the reproduction dashboard. Serves research/elo/ (dashboard.html + the
 // generated *-data.json sidecars) so the 5 MB dataset is fetched over HTTP rather than inlined, then opens
-// the browser. Stays alive until Ctrl-C.   npx tsx ingest/elo-reverse/serve.ts
+// the browser. Stays alive until Ctrl-C.   npx tsx research/elo/serve.ts
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { resolve, extname, sep } from "node:path";
 import { exec } from "node:child_process";
+import { DASHBOARD_DIR as DIR } from "../paths";
 
-const DIR = resolve(process.cwd(), "ingest/elo-reverse");
 const PORT = Number(process.env.PORT) || 5188;
 const MIME: Record<string, string> = { ".html": "text/html", ".json": "application/json", ".js": "text/javascript", ".css": "text/css" };
 
@@ -15,7 +15,7 @@ const server = createServer(async (req, res) => {
   const rel = url === "/" ? "dashboard.html" : decodeURIComponent(url.replace(/^\/+/, ""));
   const file = resolve(DIR, rel);
   // Boundary-aware containment check: a bare startsWith(DIR) also admits sibling dirs whose name has DIR as a
-  // prefix (e.g. ".../elo-reverse-private"), so require an exact match or a path-separator boundary after DIR.
+  // prefix (e.g. ".../elo-private"), so require an exact match or a path-separator boundary after DIR.
   if (file !== DIR && !file.startsWith(DIR + sep)) { res.writeHead(403).end("forbidden"); return; }
   try {
     const body = await readFile(file);

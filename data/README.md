@@ -10,29 +10,31 @@ pages (`tennisabstract.com/reports/{atp,wta}_elo_ratings.html`) from the Interne
 back to **Feb 2016** (none predate it). 175 captures, ~3.7 MB. Committed because the Wayback Machine is not
 a guaranteed-permanent source and these underpin the historical validation.
 
-Derived, committed artifact: **`ingest/fixtures/ta-elo-historical.json`** — the top-40 `(name, overall)`
+Derived, committed artifact: **`research/fixtures/ta-elo-historical.json`** — the top-40 `(name, overall)`
 per board "Last update" date, extracted from those captures (factual rating data).
 
 Regenerate / refresh:
 ```bash
 tar -xzf data/wayback/ta-elo-boards-2016-2026.tar.gz -C data/wayback/raw  # unpack (raw/ is gitignored)
-npx tsx ingest/elo-wayback.ts            # rebuild ingest/fixtures/ta-elo-historical.json from raw/
-npx tsx ingest/elo-wayback.ts --fetch    # re-download every monthly capture from Wayback first (network)
-npx tsx ingest/elo-burnin.ts             # validate the production engine against the fixture (per-year offset)
-npx tsx ingest/elo-reconstruct.ts ATP "Novak Djokovic"   # month-by-month per-player reconstruction
+npx tsx research/elo/wayback-fixture.ts            # rebuild research/fixtures/ta-elo-historical.json from raw/
+npx tsx research/elo/wayback-fixture.ts --fetch    # re-download every monthly capture from Wayback first (network)
+npx tsx research/elo/burnin.ts             # validate the production engine against the fixture (per-year offset)
+npx tsx research/elo/reconstruct.ts ATP "Novak Djokovic"   # month-by-month per-player reconstruction
 ```
 
-## 2. Jeff Sackmann match CSVs — **not vendored (re-fetched from the canonical source)**
+## 2. Jeff Sackmann match CSVs — **not vendored, and not all replaceable**
 
 The engine is built from `JeffSackmann/tennis_atp` + `tennis_wta` yearly match CSVs (main draw 1968+,
-`*_qual_chall_*` / `*_qual_itf_*` 2008+/2011+). These are **~217 MB** and already live, versioned, at their
-canonical GitHub home, so we do **not** duplicate them in this repo. They are fetched automatically by the
-committed ingest code (`ingest/durations.ts` → `fetchMatchesCsv` / `fetchQualChallCsv`, used by
-`ingest/backfill-elo.ts` and `ingest/calibrate-elo.ts`) and cached under `ingest/.cache/elo/` (gitignored).
-To warm the cache for 1968–present:
-```bash
-npx tsx ingest/calibrate-elo.ts   # fetches + caches all years, then fits the entrant seeds
-```
+`*_qual_chall_*` / `*_qual_itf_*` 2008+/2011+), ~217 MB, cached under `ingest/.cache/elo/` (gitignored).
+
+> **Back the cache up; don't delete it.** Both repos went 404 in July 2026. ATP seasons now come from the TML
+> mirror ([`ingest/sources.ts`](../ingest/sources.ts)), which is a different edition: it has no separate
+> qualifying rows. WTA has no mirror, so the cached WTA files can't be downloaded again.
+>
+> For the same reason don't re-run `pnpm backfill-elo` for past years without checking the diff: it reads
+> today's upstream, not this cache.
+
+`npx tsx research/elo/calibrate.ts` fills the cache with whatever upstream still serves, then fits the seeds.
 
 License: Sackmann's data is CC BY-NC-SA 4.0; TA board content is © Tennis Abstract. Both are third-party —
 we keep only the small factual fixture in-tree and re-fetch the bulk inputs from their owners' sources.

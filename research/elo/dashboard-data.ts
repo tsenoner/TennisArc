@@ -1,11 +1,10 @@
-// Emit the Elo + yElo timeline dataset for the dashboard (ingest/elo-reverse/render.ts consumes it).
-// Unlike scatter.ts (last-8 transitions only), this emits EVERY snapshot we have — all full-Elo board
-// transitions (ATP 338 / WTA 240) and all season-yElo boards — each with a per-|Δ|-bucket breakdown so the
+// Emit the Elo + yElo timeline dataset that dashboard.html loads: EVERY snapshot we have — all full-Elo board
+// transitions and all season-yElo boards — each with a per-|Δ|-bucket breakdown so the
 // dashboard can draw a stacked-bar timeline, plus the full per-player points for the linked scatter.
-//   npx tsx ingest/elo-reverse/dashboard-data.ts   →  ingest/elo-reverse/dashboard-data.json
+//   npx tsx research/elo/dashboard-data.ts   →  research/elo/dashboard-data.json
 import { writeFileSync, readFileSync, existsSync } from "node:fs";
-import { resolve } from "node:path";
-import { loadBoards, loadMatches, nameIndex, fullKey, keepForElo, winProbability as winP, kFactor as kOf, round1, priorMatchCounter, replayWindow, isRecomputeBoundary, BOARD_REPLAY } from "./lib";
+import { DASHBOARD_JSON, yeloScatterJson } from "../paths";
+import { loadBoards, loadMatches, idsByName, fullKey, keepForElo, winProbability as winP, kFactor as kOf, round1, priorMatchCounter, replayWindow, isRecomputeBoundary, BOARD_REPLAY } from "./lib";
 
 const SEED = BOARD_REPLAY.seed;
 
@@ -67,7 +66,7 @@ function buildElo(tour: "ATP" | "WTA"): Dataset {
   const { names, compact } = makeInterner();
   const boards = loadBoards()[tour];
   const all = loadMatches(tour, 2010);
-  const { keyToId } = nameIndex(all);
+  const keyToId = idsByName(all);
   const matches = all.filter(keepForElo);
   const boardIds = boards.map((b) =>
     new Map(b.players.map((p) => [keyToId.get(fullKey(p.name)) ?? "", p] as const).filter(([id]) => id)));
@@ -96,7 +95,7 @@ function buildElo(tour: "ATP" | "WTA"): Dataset {
 // ---------------- yElo: load the per-board scatter JSON (yelo-fit.ts --scatter), all boards ----------------
 function buildYelo(tour: "ATP" | "WTA"): Dataset {
   const { names, compact } = makeInterner();
-  const p = resolve(process.cwd(), `ingest/elo-reverse/yelo-scatter-${tour}.json`);
+  const p = yeloScatterJson(tour);
   if (!existsSync(p)) return { names, snaps: [] };
   const boards = (JSON.parse(readFileSync(p, "utf8")) as { date: number; prevDate: number; gap: number; pts: RawPt[] }[])
     .slice().sort((a, b) => a.date - b.date); // chronological for the timeline (the scatter JSON is newest-first)
@@ -112,13 +111,12 @@ const data = {
   yelo: { ATP: buildYelo("ATP"), WTA: buildYelo("WTA") },
 };
 
-const OUT = resolve(process.cwd(), "ingest/elo-reverse/dashboard-data.json");
 const json = JSON.stringify(data);
-writeFileSync(OUT, json);
+writeFileSync(DASHBOARD_JSON, json);
 const kb = (s: unknown) => Math.round(JSON.stringify(s).length / 1024);
 for (const m of ["elo", "yelo"] as const)
   for (const t of ["ATP", "WTA"] as const) {
     const ds = data[m][t];
     console.log(`${m} ${t}: ${ds.snaps.length} snapshots, ${ds.snaps.reduce((s, x) => s + x.pts.length, 0)} pts, ${ds.names.length} names, ${kb(ds)} KB`);
   }
-console.log(`wrote ${OUT} (${Math.round(json.length / 1024)} KB total)`);
+console.log(`wrote ${DASHBOARD_JSON} (${Math.round(json.length / 1024)} KB total)`);

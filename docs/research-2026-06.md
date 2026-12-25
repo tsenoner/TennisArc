@@ -1,5 +1,9 @@
 # TennisArc — Research Findings
 
+> **Historical (June 2026).** The research that started the project, kept for its sources. The app has moved on:
+> it is no longer an offline PWA, and live scores come from Flashscore. For today's state read the
+> [README](../README.md) and [`data-refresh-ops.md`](data-refresh-ops.md).
+
 > Live, radial-bracket PWA for Grand Slam tennis (ATP + WTA). Two rounds of
 > fan-out web research, every load-bearing claim adversarially re-verified
 > against live endpoints during the **2026 Roland Garros final (2026-06-07)**.

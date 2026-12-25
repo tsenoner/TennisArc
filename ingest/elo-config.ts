@@ -37,7 +37,7 @@ export const seedConfig = (seedTour: number, seedSub: number): EloConfig => ({
 });
 
 /**
- * Entrant seeds, fitted by ingest/calibrate-elo.ts: a player debuting at a Challenger (level "C") or in
+ * Entrant seeds, fitted by research/elo/calibrate.ts: a player debuting at a Challenger (level "C") or in
  * qualifying (round "Q*") starts at the lower one (TA's "low 1200s"), everyone else at the higher. The split
  * matters: a single seed fits far worse.
  */

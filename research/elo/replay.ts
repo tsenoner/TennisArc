@@ -5,10 +5,10 @@
 // predicted overall to the ACTUAL cur board for listed players. Aggregates residuals across all
 // transitions. No burn-in, no 1968 history — board(T) IS the starting truth.
 //
-//   npx tsx ingest/elo-reverse/replay.ts ATP            # baseline (prior params, freeze)
-//   npx tsx ingest/elo-reverse/replay.ts ATP --clean    # exclude recompute boundaries
-//   npx tsx ingest/elo-reverse/replay.ts ATP --grid     # small grid over K numerator/seed
-import { loadBoards, loadMatches, nameIndex, fullKey, keepForElo, retInEra, priorMatchCounter, replayWindow, isRecomputeBoundary, medianUpper, winProbabilityD, kFactorP, BOARD_REPLAY } from "./lib";
+//   npx tsx research/elo/replay.ts ATP            # baseline (prior params, freeze)
+//   npx tsx research/elo/replay.ts ATP --clean    # exclude recompute boundaries
+//   npx tsx research/elo/replay.ts ATP --grid     # small grid over K numerator/seed
+import { loadBoards, loadMatches, idsByName, fullKey, keepForElo, retInEra, priorMatchCounter, replayWindow, isRecomputeBoundary, medianUpper, winProbabilityD, kFactorP, BOARD_REPLAY } from "./lib";
 
 type Tour = "ATP" | "WTA";
 const tour = (process.argv[2] as Tour) ?? "ATP";
@@ -20,7 +20,7 @@ const CLEAN = process.argv.includes("--clean"); // exclude recompute-boundary tr
 
 const boards = loadBoards()[tour];
 const allMatches = loadMatches(tour, 2010);
-const { keyToId } = nameIndex(allMatches); // name->id index from the FULL set (RET/WO players still need ids)
+const keyToId = idsByName(allMatches); // name->id index from the FULL set (RET/WO players still need ids)
 const matches = allMatches.filter(keepForElo); // TA's verified inclusion scope: drop walkovers + sub-$50K ITF
 // Retirements are era-dependent: TA only counts them from the spring-2025 recompute. A board pair (prev→cur)
 // is scored against cur's published values, so a window counts RET iff cur is post-recompute (shared retInEra).

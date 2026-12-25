@@ -89,13 +89,12 @@ const ARGV_ENTRY = /process\.argv\[1\]/;
 describe("no source file reintroduces the string-comparison main-guard", () => {
   it("finds the idiom only in the module that replaced it", () => {
     const offenders: string[] = [];
-    for (const root of ["ingest", "src", "scripts", "api", "tests"]) {
-      let entries: string[];
-      try { entries = readdirSync(join(REPO_ROOT, root), { recursive: true }) as string[]; }
-      catch { continue; }
-      for (const e of entries) {
+    let scanned = 0;
+    for (const root of ["ingest", "research", "src", "scripts", "api", "tests"]) {
+      for (const e of readdirSync(join(REPO_ROOT, root), { recursive: true }) as string[]) {
         const file = join(REPO_ROOT, root, e);
         if (!SRC_EXT.test(file) || EXEMPT.has(file)) continue;
+        scanned++;
         const text = readFileSync(file, "utf8");
         const isTest = /\.test\.[cm]?[jt]sx?$/.test(file);
         if (URL_COMPARE.test(text) || (!isTest && ARGV_ENTRY.test(text))) {
@@ -103,6 +102,7 @@ describe("no source file reintroduces the string-comparison main-guard", () => {
         }
       }
     }
+    expect(scanned).toBeGreaterThan(50); // a scan that finds no files would pass forever
     expect(offenders).toEqual([]);
   });
 });

@@ -51,7 +51,7 @@ strength is the whole point.
   board before — all 2021–2024 boards *and* the Jan–Mar 2025 boards — excludes it. The flip is razor-sharp and
   identical on both tours (W/L-exact: RET-off wins every board ≤ 2025-03-17, RET-on wins every board ≥
   2025-05-26; e.g. ATP `20241104` is **494/507 with RET off** vs 201 on, ATP `20260223` is **265/265 with RET
-  on** vs 188 off). So RET inclusion is gated **per board by capture date** (`lib.ts:RET_ERA_START`, midpoint
+  on** vs 188 off). So RET inclusion is gated **per board by capture date** (`RET_ELO_ERA_START` in `ingest/elo-rows.ts`, midpoint
   of the un-captured 2025-03-17 → 2025-05-26 window), *not* by match date — the recompute was retroactive. This
   one finding lifted ATP W/L-exact from 65% to **95%** across all years and reconciles the earlier full-board
   note ("RET/WO not counted", derived from 2016–2024 data) with the 2026 boards.
@@ -66,7 +66,7 @@ strength is the whole point.
 
 ## How we reproduce it
 
-`ingest/elo-reverse/yelo-fit.ts` (`npx tsx … ATP|WTA`):
+`research/elo/yelo-fit.ts` (`npx tsx … ATP|WTA`):
 
 1. **Opponent rating = TA's published full-Elo, interpolated to match date.** The opponent's "actual rating at
    the time" (Sackmann's phrase) is read straight off TA's own dense ~weekly full-Elo board captures —
@@ -164,12 +164,12 @@ Both the yElo and full-board replays now sort by `(date, roundRank, idx)` (quali
 ## Tooling & data
 
 ```bash
-npx tsx ingest/elo-reverse/fetch-wayback.ts           # (re)download every distinct Wayback capture (network)
-npx tsx ingest/elo-reverse/parse-yelo.ts              # raw-full → yelo-boards.json
-npx tsx ingest/elo-reverse/yelo-fit.ts ATP            # reproduce + score (per board)
-npx tsx ingest/elo-reverse/yelo-fit.ts ATP --board 20260112   # one board, detailed W/L + Δ
-npx tsx ingest/elo-reverse/yelo-fit.ts ATP --pgrid    # confirm D/K
-npx tsx ingest/elo-reverse/yelo-fit.ts ATP --cutfit   # per-board best data-cutoff (boundary ceiling)
+npx tsx research/elo/fetch-wayback.ts           # (re)download every distinct Wayback capture (network)
+npx tsx research/elo/parse-yelo.ts              # raw-full → yelo-boards.json
+npx tsx research/elo/yelo-fit.ts ATP            # reproduce + score (per board)
+npx tsx research/elo/yelo-fit.ts ATP --board 20260112   # one board, detailed W/L + Δ
+npx tsx research/elo/yelo-fit.ts ATP --pgrid    # confirm D/K
+npx tsx research/elo/yelo-fit.ts ATP --cutfit   # per-board best data-cutoff (boundary ceiling)
 pnpm elo:scatter                                       # Elo + yElo computed-vs-retrieved scatter (toggle)
 ```
 

@@ -4,13 +4,13 @@
 // the median |Elo error| against TA's top players. Prints the best fit + a residual table per tour.
 // Byte-exact reproduction is impossible (TA's seed/penalty/code are unpublished — see the Elo plan);
 // this finds the closest documented-methodology approximation. Transcribe the winning seeds into
-// ingest/elo-config.ts. Network + sandbox-off:  npx tsx ingest/calibrate-elo.ts
-import type { Tour } from "../src/model";
-import { computeRatingsAsOfSorted } from "./historical-elo";
-import { seedConfig } from "./elo-config";
-import { fullKey } from "../src/names";
-import { fetchElo } from "./elo";
-import { loadCachedRows, median } from "./elo-reverse/lib";
+// ingest/elo-config.ts. Network:  npx tsx research/elo/calibrate.ts
+import type { Tour } from "../../src/model";
+import { computeRatingsAsOfSorted } from "../../ingest/historical-elo";
+import { seedConfig } from "../../ingest/elo-config";
+import { fullKey } from "../../src/names";
+import { fetchElo } from "../../ingest/elo";
+import { loadCachedRows, median } from "./lib";
 
 // Full 1968+ history (the deeper the burn-in, the lower the seed needed). The injury/absence dock is ON
 // during calibration (seedConfig carries it), so the seed is no longer pulled down to mask docked

@@ -27,11 +27,11 @@ boundary), and Challenger sub-category (CH50–175; we approximate as CH125).
 ## Run
 
 ```bash
-npx tsx ingest/points/engine.ts ATP 2016             # any season top-30 computed vs official (generalized)
-npx tsx ingest/points/engine.ts WTA 2019 --p="Ashleigh Barty"   # one player's event breakdown
-npx tsx ingest/points/engine.ts --emit               # write points-data.json for the dashboard (all seasons)
-npx tsx ingest/points/engine.ts --check              # known-answer gate (ATP 2019 ≥12/30, Djokovic 2023 exact)
-npx tsx ingest/points/validate.ts ATP 2023           # (original) hardcoded-2019/2023 validator
+npx tsx research/points/engine.ts ATP 2016             # any season top-30 computed vs official (generalized)
+npx tsx research/points/engine.ts WTA 2019 --p="Ashleigh Barty"   # one player's event breakdown
+npx tsx research/points/engine.ts --emit               # write points-data.json for the dashboard (all seasons)
+npx tsx research/points/engine.ts --check              # known-answer gate (ATP 2019 ≥12/30, Djokovic 2023 exact)
+npx tsx research/points/validate.ts ATP 2023           # (original) hardcoded-2019/2023 validator
 ```
 
 `engine.ts` generalizes `validate.ts` to EVERY repo-scope season (ATP 2009-2025, WTA 2015-2025): it loads the

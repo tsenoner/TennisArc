@@ -21,10 +21,8 @@ import { fileURLToPath } from "node:url";
  * exist, EACCES/ELOOP on a parent) — a failure there means "not the entry script".
  *
  * Convention: guard a script only when something also imports it — that is what makes the guard
- * load-bearing rather than ceremony. Entry scripts nothing imports (`ingest/index.ts`,
- * `backfill-durations.ts`, `elo-burnin.ts`, `elo-reconstruct.ts`, most of
- * `elo-reverse/` and `points/`) just run their work unconditionally, which is immune to this bug by
- * construction.
+ * load-bearing rather than ceremony. Entry scripts nothing imports (`backfill-durations.ts`, most of
+ * `research/`) just run their work unconditionally, which is immune to this bug by construction.
  */
 export function isMain(moduleUrl: string, entry: string | undefined = process.argv[1]): boolean {
   if (!entry) return false; // REPL / `node -e` — there is no entry script

@@ -3,22 +3,22 @@
 // dock (combine-and-differential) and the boosted-K recovery window — then compares our frozen value to
 // TA's at every archived board date in the fixture. This is the tool to "fully understand how a single
 // player's score updates each month" and to see exactly where/why we diverge from TA.
-//   npx tsx ingest/elo-reconstruct.ts ATP "Novak Djokovic"
+//   npx tsx research/elo/reconstruct.ts ATP "Novak Djokovic"
 import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
-import { EloEngine, activeLayoffDays, openGapDock } from "./historical-elo";
-import { ELO_CONFIG, TA_LAYOFF_DOCK } from "./elo-config";
-import { fullKey } from "../src/names";
-import { loadCachedRows } from "./elo-reverse/lib";
-import type { Tour } from "../src/model";
+import { EloEngine, activeLayoffDays, openGapDock } from "../../ingest/historical-elo";
+import { ELO_CONFIG, TA_LAYOFF_DOCK } from "../../ingest/elo-config";
+import { fullKey } from "../../src/names";
+import { TA_HISTORY } from "../paths";
+import type { TaHistory } from "./wayback-fixture";
+import { loadCachedRows } from "./lib";
+import type { Tour } from "../../src/model";
 
 const tour = (process.argv[2] as Tour) || "ATP";
 const name = process.argv[3] || "Novak Djokovic";
 const config = ELO_CONFIG[tour];
 const key = fullKey(name);
 
-interface Board { date: number; players: { name: string; overall: number }[] }
-const fixture: Record<string, Board[]> = JSON.parse(readFileSync(resolve(process.cwd(), "ingest/fixtures/ta-elo-historical.json"), "utf8"));
+const fixture: TaHistory = JSON.parse(readFileSync(TA_HISTORY, "utf8"));
 
 (async () => {
   const sorted = await loadCachedRows(tour, 2026);

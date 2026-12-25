@@ -5,7 +5,7 @@
 
 > **Just want the math?** See the one-page [`elo-formula.md`](elo-formula.md).
 
-TennisArc ships surface-aware Elo on every player, recomputed from [Jeff Sackmann's](https://github.com/JeffSackmann) match CSVs and **frozen at each slam's start date** (a 2016 draw shows 2016 Elo, not today's). The engine lives in `ingest/historical-elo.ts`; the per-tour fitted parameters in `ingest/elo-config.ts`; the calibration harness in `ingest/calibrate-elo.ts`; the regression guard in `ingest/historical-elo.fixture.test.ts`.
+TennisArc ships surface-aware Elo on every player, recomputed from [Jeff Sackmann's](https://github.com/JeffSackmann) match CSVs and **frozen at each slam's start date** (a 2016 draw shows 2016 Elo, not today's). The engine lives in `ingest/historical-elo.ts`; the per-tour fitted parameters in `ingest/elo-config.ts`; the calibration harness in `research/elo/calibrate.ts`; the regression guard in `research/elo/ta-elo.fixture.test.ts`.
 
 The goal is to reproduce [Tennis Abstract's published board](https://tennisabstract.com/reports/atp_elo_ratings.html) as closely as public data allows. This investigation (issue #25, 2026-06-14) verified TA's methodology against Sackmann's own blog/code and **measured** the result against the live board.
 
@@ -42,7 +42,7 @@ For the **current** slam, the exact published numbers remain available by scrapi
 
 ## Calibration & achieved accuracy
 
-`ingest/calibrate-elo.ts` runs the engine forward to "today" (full 1968+ history, **dock ON**), scrapes the live TA board, joins by the **dominant-id** key (same as production), grid-searches the entrant seed to minimize median |overall error| over the top-50 TA players, and — the metric you actually need — **reports the single largest |deviation| and the worst-12 offenders**, not just the mean (a few injury-history players dominate the tail, so the mean hides them). Fitted 2026-06-15 vs TA as-of 2026-06-14:
+`research/elo/calibrate.ts` runs the engine forward to "today" (full 1968+ history, **dock ON**), scrapes the live TA board, joins by the **dominant-id** key (same as production), grid-searches the entrant seed to minimize median |overall error| over the top-50 TA players, and — the metric you actually need — **reports the single largest |deviation| and the worst-12 offenders**, not just the mean (a few injury-history players dominate the tail, so the mean hides them). Fitted 2026-06-15 vs TA as-of 2026-06-14:
 
 | Tour | seedTour | seedSub | overall (median / meanAbs) | hard | clay | grass | within ±40 | worst |
 |---|---|---|---|---|---|---|---|---|
@@ -72,13 +72,13 @@ Per-individual analysis shows the field is well-fit (most players ~5–10 Elo; A
 ## Re-deriving
 
 ```bash
-npx tsx ingest/calibrate-elo.ts                 # re-fit the seed vs the live board (network)
+npx tsx research/elo/calibrate.ts                 # re-fit the seed vs the live board (network)
 # transcribe the winning seeds into ingest/elo-config.ts
 pnpm backfill-elo && pnpm reindex               # recompute all snapshots (network), rebuild the index
-ELO_FIXTURE=1 npx vitest run ingest/historical-elo.fixture.test.ts   # opt-in regression guard (UTC pinned in vite.config.ts)
+ELO_FIXTURE=1 npx vitest run research/elo/ta-elo.fixture.test.ts   # opt-in regression guard (UTC pinned in vite.config.ts)
 ```
 
-TA updates ~weekly, so the fixture reference (`ingest/fixtures/ta-elo-reference.json`) is pinned with its `asOf` date and re-captured deliberately via `.scratch/capture-ta-reference.ts`. Acceptance sanity check (issue #20): RG 2016 frozen → Djokovic #1 overall **and** #1 clay, Nadal #2 clay.
+TA updates ~weekly, so the fixture reference (`research/fixtures/ta-elo-reference.json`) is pinned with its `asOf` date and re-captured deliberately via `.scratch/capture-ta-reference.ts`. Acceptance sanity check (issue #20): RG 2016 frozen → Djokovic #1 overall **and** #1 clay, Nadal #2 clay.
 
 ## Storage note
 

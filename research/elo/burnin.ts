@@ -1,19 +1,18 @@
 // Historical burn-in validation (committed tooling). Replays the PRODUCTION engine (1968 history +
 // injury model + fitted seeds) frozen at each archived Tennis-Abstract board date in the committed
-// fixture (ingest/fixtures/ta-elo-historical.json), and reports the scale offset (ours − TA) per board,
+// fixture (research/fixtures/ta-elo-historical.json), and reports the scale offset (ours − TA) per board,
 // aggregated by year. Quantifies the documented time-varying offset: 2016-17 run ~−90 (peak-era
-// compression / burn-in), 2018+ settles to within ~±20. Build the fixture first via ingest/elo-wayback.ts.
-//   npx tsx ingest/elo-burnin.ts
+// compression / burn-in), 2018+ settles to within ~±20. Build the fixture first via research/elo/wayback-fixture.ts.
+//   npx tsx research/elo/burnin.ts
 import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
-import { computeRatingsAsOfSorted } from "./historical-elo";
-import { ELO_CONFIG } from "./elo-config";
-import { fullKey } from "../src/names";
-import { loadCachedRows, median } from "./elo-reverse/lib";
+import { computeRatingsAsOfSorted } from "../../ingest/historical-elo";
+import { ELO_CONFIG } from "../../ingest/elo-config";
+import { fullKey } from "../../src/names";
+import { TA_HISTORY } from "../paths";
+import type { TaHistory } from "./wayback-fixture";
+import { loadCachedRows, median } from "./lib";
 
-interface Board { date: number; players: { name: string; overall: number }[] }
-const fixture: Record<string, Board[]> = JSON.parse(
-  readFileSync(resolve(process.cwd(), "ingest/fixtures/ta-elo-historical.json"), "utf8"));
+const fixture: TaHistory = JSON.parse(readFileSync(TA_HISTORY, "utf8"));
 
 (async () => {
   for (const tour of ["ATP", "WTA"] as const) {

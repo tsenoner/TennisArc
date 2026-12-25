@@ -2,18 +2,18 @@
 // Per-tournament tier+round points are EXACT (Djokovic 2023=11245, Alcaraz 2023, Nadal/Federer 2019, +12
 // of ATP-2019 top-30). Residual vs year-end RANKING is the 52-week rolling window + rank-scaled team events
 // (United Cup/ATP Cup) — both irreducible from calendar-year match rounds. Era-correct tables in
-// POINTS-TABLES.md; CSV-verified tier lists in TIER-LISTS.md.   npx tsx ingest/points/validate.ts ATP 2023
-import { loadMatches, type Match } from "../elo-reverse/lib";
+// POINTS-TABLES.md; CSV-verified tier lists in TIER-LISTS.md.   npx tsx research/points/validate.ts ATP 2023
+import { loadMatches, type Match } from "../elo/lib";
 import { fullKey } from "../../src/names";
 import { norm, firstMainRound, mainDrawExit, bestN as bestNShared } from "./shared";
 import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { POINTS_GROUND_TRUTH } from "../paths";
 
 const tour = (process.argv[2] as "ATP" | "WTA") ?? "ATP";
 const year = Number(process.argv[3] ?? 2023);
 const SHOW = Number(process.argv[4] ?? 30);
 
-const GT = JSON.parse(readFileSync(resolve(process.cwd(), "ingest/points/ground-truth.json"), "utf8"));
+const GT = JSON.parse(readFileSync(POINTS_GROUND_TRUTH, "utf8"));
 
 const all = loadMatches(tour, year - 1).filter((m) => Math.floor(m.date / 10000) === year);
 // norm (no trailing-num strip) shared via ./shared; the LOGIC below is shared, the TABLES stay hardcoded

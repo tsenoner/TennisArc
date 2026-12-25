@@ -119,7 +119,7 @@ export function renderCountryPanel(rows: NationRow[], selected: string | undefin
       const expand = r.players
         .map((p) =>
           `<div class="ct-pl" data-hl-path data-occupant="${escapeHtml(p.id)}"><b>${escapeHtml(p.name)}</b>` +
-          `<span class="ct-rd${p.alive ? " alive" : ""}">${p.alive ? "in · " : ""}${roundAbbrev(p.roundReached, rounds)}</span></div>`)
+          `<span class="ct-rd${p.alive ? " alive" : ""}">${p.alive ? "in · " : ""}${escapeHtml(roundAbbrev(p.roundReached, rounds))}</span></div>`)
         .join("");
       return head + `<li class="ct-expand">${expand}</li>`;
     })

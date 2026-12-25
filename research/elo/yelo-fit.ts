@@ -10,13 +10,14 @@
 //      recording each player's pre-match overall rating. This is the "actual rating at the time" field.
 //   2. yElo — per listed player, reset to 1500/n=0 and replay their season vs the recorded opponent rating.
 //
-//   npx tsx ingest/elo-reverse/yelo-fit.ts ATP            # summary over all boards
-//   npx tsx ingest/elo-reverse/yelo-fit.ts ATP --board 20260112
-//   npx tsx ingest/elo-reverse/yelo-fit.ts ATP --pgrid    # K/D/seed grid
+//   npx tsx research/elo/yelo-fit.ts ATP            # summary over all boards
+//   npx tsx research/elo/yelo-fit.ts ATP --board 20260112
+//   npx tsx research/elo/yelo-fit.ts ATP --pgrid    # K/D/seed grid
 import { readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { loadMatches, nameIndex, fullKey, keepForElo, roundRank, dayNum, addDays, retInEra, medianUpper, round1, winProbabilityD, kFactorP, type Match } from "./lib";
-import { parseBoard } from "./parse-boards";
+import { WAYBACK_DENSE, YELO_BOARDS_JSON, yeloScatterJson } from "../paths";
+import { loadMatches, idsByName, fullKey, keepForElo, roundRank, dayNum, addDays, retInEra, medianUpper, round1, winProbabilityD, kFactorP, type Match } from "./lib";
+import { parseBoard, type BoardPlayer } from "./parse-boards";
 import type { YeloBoard } from "./parse-yelo";
 
 const ANCHOR = !process.argv.includes("--noanchor"); // anchor opponent timeline to TA's full-Elo boards
@@ -30,11 +31,9 @@ const TRACE = (process.argv.includes("--trace") ? process.argv[process.argv.inde
 interface Cfg { D: number; kNum: number; kOff: number; kShape: number; seed: number; tlSeed: number; tlStart: number }
 const BASE: Cfg = { D: 400, kNum: 250, kOff: 5, kShape: 0.4, seed: 1500, tlSeed: 1500, tlStart: 2008 };
 
-const boards: YeloBoard[] = JSON.parse(
-  readFileSync(resolve(process.cwd(), "ingest/elo-reverse/yelo-boards.json"), "utf8"),
-)[tour];
+const boards: YeloBoard[] = JSON.parse(readFileSync(YELO_BOARDS_JSON, "utf8"))[tour];
 const allMatches = loadMatches(tour, 2006);
-const { keyToId } = nameIndex(allMatches);
+const keyToId = idsByName(allMatches);
 // TA's yElo scope (page prose): tour-level + TOUR-LEVEL qualifying + challenger MAIN DRAW + ITF $50K+.
 // So challenger/ITF QUALIFYING is NOT counted (only G/M/A/F qualifying is). --allqual disables this test.
 // "Tour level" (where qualifying counts): ATP G/M/A/F, WTA G/PM/P/I/F. Challenger (C) + ITF (numeric)
@@ -60,19 +59,18 @@ const counted = allMatches
 /** TA's own published full-Elo boards (dense weekly captures in data/wayback/raw-full), as the opponent
  *  "actual rating at the time" reference. name→id via keyToId; dedup by lastUpdate (deepest). */
 function loadFullEloBoards(): { lastUpdate: number; overall: Map<string, number> }[] {
-  const dir = resolve(process.cwd(), "data/wayback/raw-full");
-  const byDate = new Map<number, { players: { name: string; overall: number }[]; depth: number }>();
-  for (const f of readdirSync(dir).filter((f) => new RegExp(`^${tour.toLowerCase()}_elo_ratings_\\d{14}\\.html$`).test(f))) {
-    const b = parseBoard(readFileSync(resolve(dir, f), "utf8"), tour, 0);
+  const byDate = new Map<number, BoardPlayer[]>();
+  for (const f of readdirSync(WAYBACK_DENSE).filter((f) => new RegExp(`^${tour.toLowerCase()}_elo_ratings_\\d{14}\\.html$`).test(f))) {
+    const b = parseBoard(readFileSync(resolve(WAYBACK_DENSE, f), "utf8"));
     if (!b) continue;
     const cur = byDate.get(b.lastUpdate);
-    if (!cur || b.players.length > cur.depth) byDate.set(b.lastUpdate, { players: b.players.map((p) => ({ name: p.name, overall: p.overall })), depth: b.players.length });
+    if (!cur || b.players.length > cur.length) byDate.set(b.lastUpdate, b.players);
   }
   return [...byDate.entries()]
     .sort((a, b) => a[0] - b[0])
-    .map(([lastUpdate, v]) => {
+    .map(([lastUpdate, players]) => {
       const overall = new Map<string, number>();
-      for (const p of v.players) { const id = keyToId.get(fullKey(p.name)); if (id) overall.set(id, p.overall); }
+      for (const p of players) { const id = keyToId.get(fullKey(p.name)); if (id) overall.set(id, p.overall); }
       return { lastUpdate, overall };
     });
 }
@@ -260,35 +258,24 @@ if (TRACE && ONE) {
   const res: { s: string; c: number; e: number }[] = [];
   for (const D of [350, 400, 450]) for (const kNum of [200, 250, 300]) for (const kShape of [0.4, 0.5]) {
     const cfg = { ...BASE, D, kNum, kShape };
-    const pc: number[] = []; let ex = 0, jn = 0;
+    const pc: number[] = []; let ex = 0;
     for (const b of boards) {
       const ok = scoreBoard(b, cfg).resids.filter((r) => r.wlOk);
       const off = med(ok.map((r) => r.dY));
-      pc.push(med(ok.map((r) => Math.abs(r.dY - off)))); ex += ok.filter((r) => Math.abs(r.dY) <= 0.05).length; jn += ok.length;
+      pc.push(med(ok.map((r) => Math.abs(r.dY - off)))); ex += ok.filter((r) => Math.abs(r.dY) <= 0.05).length;
     }
     res.push({ s: `D=${D} kNum=${kNum} kShape=${kShape}`, c: med(pc), e: ex });
   }
   res.sort((a, b) => a.c - b.c);
   for (const r of res) console.log(`  ${r.s}: centered ${r.c.toFixed(2)}, byte-exact ${r.e}`);
 } else if (process.argv.includes("--scatter")) {
-  // Export per-board computed-vs-retrieved yElo for the scatter viz, into yelo-scatter-<tour>.json. The module
-  // is per-tour, so emit only the CLI tour from the already-loaded `boards` (the dashboard merges the two files).
+  // Export per-board computed-vs-retrieved yElo for the dashboard, one file per tour (dashboard-data.ts merges them).
   const scatter = boards.map((b) => {
     const { resids } = scoreBoard(b, BASE);
-    const ok = resids.filter((r) => r.wlOk);
-    const abs = ok.map((r) => Math.abs(r.dY)).sort((a, b) => a - b);
     const pts = resids.map((r) => ({ name: r.name, ret: r.rY, comp: r.cY, d: r.dY, m: r.cW + r.cL, status: r.wlOk ? "played" : "wl" }));
-    return {
-      date: b.lastUpdate, prevDate: b.year * 10000 + 101, gap: 0, pts,
-      stats: {
-        n: ok.length, exact: abs.filter((x) => x <= 0.1).length, medAbs: round1(abs[abs.length >> 1] ?? 0), // <=0.1 to match the scatter legend
-        w5: ok.length ? Math.round((100 * abs.filter((x) => x <= 5).length) / ok.length) : 0,
-        w10: ok.length ? Math.round((100 * abs.filter((x) => x <= 10).length) / ok.length) : 0,
-        debuts: resids.length - ok.length,
-      },
-    };
+    return { date: b.lastUpdate, prevDate: b.year * 10000 + 101, gap: 0, pts };
   }).reverse();
-  const path = resolve(process.cwd(), `ingest/elo-reverse/yelo-scatter-${tour}.json`);
+  const path = yeloScatterJson(tour);
   writeFileSync(path, JSON.stringify(scatter));
   console.log(`wrote ${path} (${scatter.length} boards)`);
 } else if (process.argv.includes("--cutfit")) {

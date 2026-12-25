@@ -1,6 +1,6 @@
 import type { Player, PlayerElo } from "../src/model";
 import { fullKey, sigKey } from "../src/names";
-import { isRetirementRow, sortEloRows, type EloMatchRow } from "./elo-rows";
+import { isRetirement, sortEloRows, type EloMatchRow } from "./elo-rows";
 
 // Surface-aware Elo computed from Jeff Sackmann's FULL match history (every event per tour, not just
 // slams). Ratings are frozen at each slam's start date, then joined into the snapshot players' `elo`
@@ -351,7 +351,7 @@ export function computeRatingsAsOfSorted(
   const countRet = config.retEraStart === undefined || cutoffDate >= config.retEraStart;
   for (const row of sortedRows) {
     if (row.tourneyDate >= cutoffDate) continue;
-    if (!countRet && isRetirementRow(row)) continue;
+    if (!countRet && isRetirement(row)) continue;
     engine.update(row);
   }
 

@@ -12,20 +12,24 @@ export interface EloEntry {
   elo: PlayerElo;
 }
 
-const stripTags = (s: string): string => s.replace(/<[^>]+>/g, "").replace(/&nbsp;/g, " ").trim();
 const numOrNull = (s: string): number | null => {
-  const v = Number.parseFloat(stripTags(s));
+  const v = Number.parseFloat(s);
   return Number.isFinite(v) ? v : null;
 };
+
+/** The text of every `<td>`, row by row, of a Tennis Abstract report page (header rows have none). */
+export function tableRows(html: string): string[][] {
+  return (html.match(/<tr[^>]*>[\s\S]*?<\/tr>/g) ?? []).map((row) =>
+    [...row.matchAll(/<td[^>]*>([\s\S]*?)<\/td>/g)].map((m) =>
+      m[1].replace(/<[^>]+>/g, "").replace(/&nbsp;|\u00a0/g, " ").trim()));
+}
 
 /** Parse a Tennis Abstract Elo ratings HTML table into a name→ratings map. */
 export function parseEloTable(html: string): Map<string, EloEntry> {
   const out = new Map<string, EloEntry>();
-  const rows = html.match(/<tr[^>]*>[\s\S]*?<\/tr>/g) ?? [];
-  for (const row of rows) {
-    const cells = [...row.matchAll(/<td[^>]*>([\s\S]*?)<\/td>/g)].map((m) => m[1]);
-    if (cells.length < 11) continue; // header / malformed rows have no <td>s
-    const name = stripTags(cells[1]);
+  for (const cells of tableRows(html)) {
+    if (cells.length < 11) continue;
+    const name = cells[1];
     if (!name) continue;
     out.set(fullKey(name), {
       name,

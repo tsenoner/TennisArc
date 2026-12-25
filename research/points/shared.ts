@@ -8,7 +8,7 @@
 // string-key tables) intentionally differ in code while agreeing on 2019/2023 — that divergence IS the
 // cross-check, so unifying them would erase the oracle and risk byte-drift. Only the order-independent mechanics
 // below (exit-round, BYE rule, best-N cap) and the tiny string helpers are genuinely identical and safe to share.
-import { roundRank, type Match } from "../elo-reverse/lib";
+import { roundRank, type Match } from "../elo/lib";
 
 // ---------------- tiny string helpers ----------------
 /** Qualifying round? (Q1..Q4) */

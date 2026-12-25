@@ -74,7 +74,7 @@ export function renderControls(opts: {
     switcher + slamDD +
     lensInline + lensDD +
     `<button class="ctrl theme" data-action="theme" aria-label="Toggle theme">${opts.theme === "dark" ? "☀" : "☾"}</button>` +
-    // aria-expanded mirrors the dialog's open state (kept in sync live by setHelp on toggle),
+    // aria-expanded mirrors the dialog's open state (help-overlay.ts keeps it in sync on toggle),
     // matching the slam/lens dd-trig disclosure pattern above so SR users hear the state change.
     `<button class="ctrl help" data-action="toggle-help" aria-haspopup="dialog" aria-expanded="${!!opts.helpOpen}" aria-label="Help">?</button>` +
     // Octicon "issue-opened"; the text label hides on phones (icon-only) to free header width
