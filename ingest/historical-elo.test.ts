@@ -7,11 +7,10 @@ import {
   kFactor,
   resolveSurfaceElo,
   EloEngine,
-  computeRatingsAsOf,
   computeRatingsAsOfSorted,
+  openGapDock,
   applyHistoricalElo,
   activeLayoffDays,
-  layoffPenalty,
   DEFAULT_ELO_CONFIG,
   type EloConfig,
   type LayoffDock,
@@ -28,6 +27,13 @@ const row = (over: Partial<EloMatchRow>): EloMatchRow => ({
   winnerId: "w", loserId: "l", winnerName: "Win Ner", loserName: "Lo Ser",
   round: "F", level: "A", ...over,
 });
+
+/** The replay on rows in any order; the real callers load theirs sorted. */
+const ratingsAsOf = (r: EloMatchRow[], cutoff: number, config?: EloConfig) =>
+  computeRatingsAsOfSorted(sortEloRows(r), cutoff, config);
+
+/** The dock for one layoff, with no earlier one to combine it with. */
+const firstDock = (dock: LayoffDock, days: number, rating: number) => openGapDock(dock, days, 0, 0, rating);
 
 describe("kFactor", () => {
   it("strictly decreases as prior matches accumulate", () => {
@@ -105,11 +111,11 @@ describe("resolveSurfaceElo", () => {
   });
 });
 
-describe("computeRatingsAsOf — freeze cutoff", () => {
+describe("ratings as of a date — freeze cutoff", () => {
   it("strict < excludes same-date rows (an in-tournament match never feeds its own freeze)", () => {
     // The fixture's hard match is dated 20160201. With cutoff exactly 20160201 it must be excluded,
     // so the only match in scope is the 20160101 clay win -> Nadal up, Djokovic down.
-    const before = computeRatingsAsOf(rows, 20160201);
+    const before = ratingsAsOf(rows, 20160201);
     const nadal = before.byId.get("100")!;
     const djok = before.byId.get("200")!;
     expect(nadal.overall).toBeCloseTo(1565.66320, 3); // exactly one clay match applied
@@ -118,7 +124,7 @@ describe("computeRatingsAsOf — freeze cutoff", () => {
   });
 
   it("includes everything strictly before the cutoff", () => {
-    const at = computeRatingsAsOf(rows, 20160500); // the four Nadal/Djokovic meetings
+    const at = ratingsAsOf(rows, 20160500); // the four Nadal/Djokovic meetings
     const nadal = at.byId.get("100")!;
     const djok = at.byId.get("200")!;
     expect(nadal.overall).toBeCloseTo(1477.30770, 3);
@@ -130,22 +136,9 @@ describe("computeRatingsAsOf — freeze cutoff", () => {
   });
 });
 
-describe("computeRatingsAsOfSorted", () => {
-  it("pre-sorting once and replaying matches computeRatingsAsOf for multiple cutoffs", () => {
-    const sorted = sortEloRows(rows);
-    for (const cutoff of [20160500, 99999999]) {
-      const fromSorted = computeRatingsAsOfSorted(sorted, cutoff);
-      const inline = computeRatingsAsOf(rows, cutoff);
-      expect([...fromSorted.byId.entries()]).toEqual([...inline.byId.entries()]);
-      expect([...fromSorted.byName.entries()]).toEqual([...inline.byName.entries()]);
-    }
-  });
-
-});
-
-describe("computeRatingsAsOf — name join", () => {
+describe("ratings as of a date — name join", () => {
   it("keys byName on fullKey and drops an ambiguous fullKey (two ids, one name)", () => {
-    const all = computeRatingsAsOf(rows, 99999999);
+    const all = ratingsAsOf(rows, 99999999);
     expect(all.byId.has("600")).toBe(true);
     expect(all.byId.has("601")).toBe(true);
     expect(all.byName.has("samsmith")).toBe(false); // ambiguous -> omitted
@@ -154,8 +147,8 @@ describe("computeRatingsAsOf — name join", () => {
 
   it("is order-independent: a shuffled input yields identical ratings", () => {
     const shuffled = [...rows.slice(3), ...rows.slice(0, 3)].reverse();
-    const a = computeRatingsAsOf(rows, 99999999);
-    const b = computeRatingsAsOf(shuffled, 99999999);
+    const a = ratingsAsOf(rows, 99999999);
+    const b = ratingsAsOf(shuffled, 99999999);
     for (const id of a.byId.keys()) {
       const ea = a.byId.get(id)!;
       const eb = b.byId.get(id)!;
@@ -169,7 +162,7 @@ describe("computeRatingsAsOf — name join", () => {
 
 describe("applyHistoricalElo", () => {
   it("joins on fullKey, then sigKey, and leaves unmatched players' elo untouched", () => {
-    const all = computeRatingsAsOf(rows, 20160500);
+    const all = ratingsAsOf(rows, 20160500);
     const players: Record<string, Player> = {
       p1: player("p1", "Rafael Nadal"), // exact fullKey
       p2: player("p2", "N. Djokovic"), // sigKey fallback (surname + initial)
@@ -185,7 +178,7 @@ describe("applyHistoricalElo", () => {
   });
 
   it("does not join an ambiguous fullKey even by sigKey (never a wrong rating)", () => {
-    const all = computeRatingsAsOf(rows, 99999999);
+    const all = ratingsAsOf(rows, 99999999);
     const players: Record<string, Player> = { p: player("p", "Sam Smith") };
     const res = applyHistoricalElo(players, all.byName);
     expect(res.matched).toBe(0);
@@ -196,7 +189,7 @@ describe("applyHistoricalElo", () => {
     // "rafaelnadal" is unambiguous on the CSV side (bySig.get('nadal:r') is non-null), but two snapshot
     // players collide on sigKey 'nadal:r' and neither exact-matches 'rafaelnadal'. We can't tell which
     // one is Rafael, so NEITHER may inherit his rating — both stay null with matched === 0.
-    const all = computeRatingsAsOf(rows, 20160500);
+    const all = ratingsAsOf(rows, 20160500);
     const players: Record<string, Player> = {
       p1: player("p1", "R. Nadal"),        // sigKey nadal:r, no direct fullKey hit
       p2: player("p2", "Ricardo Nadal"),   // sigKey nadal:r, no direct fullKey hit
@@ -209,7 +202,7 @@ describe("applyHistoricalElo", () => {
   });
 
   it("writes a plain PlayerElo (no leaked source-name field)", () => {
-    const all = computeRatingsAsOf(rows, 20160500);
+    const all = ratingsAsOf(rows, 20160500);
     const players: Record<string, Player> = { p: player("p", "Rafael Nadal") };
     applyHistoricalElo(players, all.byName);
     expect(Object.keys(players.p.elo!).sort()).toEqual(["clay", "grass", "hard", "overall"]);
@@ -225,11 +218,11 @@ test("seedFor controls the entrant rating; default is 1500", () => {
   expect(DEFAULT_ELO_CONFIG.seedFor("A", "R32")).toBe(1500);
   // A debut loser starts at the seed and drops kFactor(0)*0.5 ≈ 65.66 after one loss, so they end
   // just below the seed. Shifting the seed shifts that whole window by the same amount.
-  const def = computeRatingsAsOf([seedRow()], 20240102);
+  const def = ratingsAsOf([seedRow()], 20240102);
   expect(def.byId.get("2")!.overall).toBeLessThan(1500);
   expect(def.byId.get("2")!.overall).toBeGreaterThan(1400); // 1500 - 65.66 ≈ 1434.34
   const cfg: EloConfig = { seedFor: (level) => (level === "C" ? 1230 : 1500) };
-  const cust = computeRatingsAsOf([seedRow({ level: "C" })], 20240102, cfg);
+  const cust = ratingsAsOf([seedRow({ level: "C" })], 20240102, cfg);
   expect(cust.byId.get("2")!.overall).toBeLessThan(1230);
   expect(cust.byId.get("2")!.overall).toBeGreaterThan(1130); // 1230 - 65.66 ≈ 1164.34
   // The two configs differ by exactly the seed gap (1500 - 1230 = 270): same dynamics, shifted floor.
@@ -237,7 +230,7 @@ test("seedFor controls the entrant rating; default is 1500", () => {
   // `round` is part of the seed signature too: a qualifying-round (Q*) debutant can be seeded apart
   // from a main-draw one. Guards against the round arg being dropped from the seedFor(level, round) call.
   const roundCfg: EloConfig = { seedFor: (_level, round) => (round.startsWith("Q") ? 1200 : 1500) };
-  const q = computeRatingsAsOf([seedRow({ round: "Q1" })], 20240102, roundCfg);
+  const q = ratingsAsOf([seedRow({ round: "Q1" })], 20240102, roundCfg);
   expect(q.byId.get("2")!.overall).toBeLessThan(1200);
   expect(q.byId.get("2")!.overall).toBeGreaterThan(1100); // 1200 - 65.66 ≈ 1134.34
 });
@@ -252,7 +245,7 @@ test("byName prefers the dominant Sackmann id over a same-name low-match phantom
     seedRow({ winnerId: "9d", winnerName: "Opp D", loserId: "1", loserName: "Star Player", tourneyDate: 20240122 }),
     seedRow({ winnerId: "2", winnerName: "Star Player", loserId: "9e", loserName: "Opp E", tourneyDate: 20240129 }),
   ];
-  const { byId, byName } = computeRatingsAsOf(rows, 20240201);
+  const { byId, byName } = ratingsAsOf(rows, 20240201);
   expect(byName.get("starplayer")).toBe(byId.get("1")); // dominant id (4 matches) wins over phantom (1)
 });
 
@@ -263,7 +256,7 @@ test("byName still drops genuinely ambiguous same-name ids with comparable match
     seedRow({ winnerId: "11", winnerName: "Twin Name", loserId: "8c", loserName: "X C", tourneyDate: 20240115 }),
     seedRow({ winnerId: "11", winnerName: "Twin Name", loserId: "8d", loserName: "X D", tourneyDate: 20240122 }),
   ];
-  const { byName } = computeRatingsAsOf(rows, 20240201);
+  const { byName } = ratingsAsOf(rows, 20240201);
   expect(byName.get("twinname")).toBeUndefined(); // 2 vs 2 matches -> ambiguous -> dropped
 });
 
@@ -283,21 +276,21 @@ describe("activeLayoffDays (TA injury/absence: off-season is not counted)", () =
   });
 });
 
-describe("layoffPenalty (100 @ 8wk -> 150 @ ~1yr, gated at >=1900)", () => {
+describe("openGapDock (100 @ 8wk -> 150 @ ~1yr, gated at >=1900)", () => {
   const dock: LayoffDock = { triggerDays: 56, minPenalty: 100, maxPenalty: 150, maxDays: 365, ratingFloor: 1900, recoveryMatches: 20, recoveryMult: 1.5, comebackResetYears: 2 };
   it("is 0 below the 8-week trigger", () => {
-    expect(layoffPenalty(dock, 55, 2200)).toBe(0);
-    expect(layoffPenalty(dock, 56, 2200)).toBe(100); // exactly at the trigger
+    expect(firstDock(dock, 55, 2200)).toBe(0);
+    expect(firstDock(dock, 56, 2200)).toBe(100); // exactly at the trigger
   });
   it("is 0 below the rating floor, regardless of layoff length", () => {
-    expect(layoffPenalty(dock, 300, 1899)).toBe(0);
-    expect(layoffPenalty(dock, 300, 1900)).toBeGreaterThan(100); // exactly at the floor -> docked
+    expect(firstDock(dock, 300, 1899)).toBe(0);
+    expect(firstDock(dock, 300, 1900)).toBeGreaterThan(100); // exactly at the floor -> docked
   });
   it("rises linearly to the 150 plateau and clamps there", () => {
-    const mid = layoffPenalty(dock, Math.round((56 + 365) / 2), 2000);
+    const mid = firstDock(dock, Math.round((56 + 365) / 2), 2000);
     expect(mid).toBeCloseTo(125, 0); // halfway between 100 and 150
-    expect(layoffPenalty(dock, 365, 2000)).toBeCloseTo(150, 6);
-    expect(layoffPenalty(dock, 10_000, 2000)).toBeCloseTo(150, 6); // clamped, never exceeds maxPenalty
+    expect(firstDock(dock, 365, 2000)).toBeCloseTo(150, 6);
+    expect(firstDock(dock, 10_000, 2000)).toBeCloseTo(150, 6); // clamped, never exceeds maxPenalty
   });
 });
 
@@ -309,19 +302,19 @@ test("the dock is applied at extraction only to absent players >= the rating flo
   const r = [seedRow({ winnerId: "1", winnerName: "Abs Ent", loserId: "2", loserName: "Op P", tourneyDate: 20200201 })];
   const cutoff = 20210101; // long after the Feb-2020 match -> absent
 
-  const undockedRec = computeRatingsAsOf(r, cutoff, noDock).byId.get("1")!;
+  const undockedRec = ratingsAsOf(r, cutoff, noDock).byId.get("1")!;
   const undocked = undockedRec.overall;
-  const docked = computeRatingsAsOf(r, cutoff, cfg).byId.get("1")!;
-  const expected = layoffPenalty(dock, activeLayoffDays(20200201, cutoff), undocked);
+  const docked = ratingsAsOf(r, cutoff, cfg).byId.get("1")!;
+  const expected = firstDock(dock, activeLayoffDays(20200201, cutoff), undocked);
   expect(expected).toBeGreaterThan(100); // a real dock got applied
   expect(docked.overall).toBeCloseTo(undocked - expected, 6); // overall docked by exactly the penalty
   expect(docked.hard!).toBeCloseTo(undockedRec.hard! - expected, 6); // surface docked by the same penalty
 
   // Gate: a floor above the player's rating -> no dock. Active player (recent match) -> no dock.
   const highFloor: EloConfig = { seedFor: () => 1500, dock: { ...dock, ratingFloor: 9999 } };
-  expect(computeRatingsAsOf(r, cutoff, highFloor).byId.get("1")!.overall).toBeCloseTo(undocked, 6);
-  const recent = computeRatingsAsOf(r, 20200301, cfg).byId.get("1")!.overall; // only ~4 weeks out
-  const recentNo = computeRatingsAsOf(r, 20200301, noDock).byId.get("1")!.overall;
+  expect(ratingsAsOf(r, cutoff, highFloor).byId.get("1")!.overall).toBeCloseTo(undocked, 6);
+  const recent = ratingsAsOf(r, 20200301, cfg).byId.get("1")!.overall; // only ~4 weeks out
+  const recentNo = ratingsAsOf(r, 20200301, noDock).byId.get("1")!.overall;
   expect(recent).toBeCloseTo(recentNo, 6); // below the 8-week trigger -> no dock
 });
 

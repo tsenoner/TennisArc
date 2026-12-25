@@ -5,13 +5,13 @@ import { createHover } from "./controllers/hover";
 import { createMenus } from "./controllers/menus";
 import { createNavigation } from "./controllers/navigation";
 import { createPointTicker } from "./controllers/points";
-import { closeMatch, currentSnap, drawKey, initialState, shownSnap, type Menu } from "./controllers/state";
+import { currentSnap, drawKey, initialState, shownSnap, type Menu } from "./controllers/state";
 import { whileVisible } from "./controllers/timers";
 import { buildSunburst, parentId, sectionId } from "./derive/bracket";
 import { nationOf } from "./derive/player";
 import { msToNextSchedChange } from "./derive/schedule";
 import type { SeedSort } from "./derive/standings";
-import type { Tour } from "./model";
+import type { Snapshot, Tour } from "./model";
 import { parseRoute } from "./route";
 import { pickSlam, slamsForYear } from "./slams";
 import { applyTheme, loadTheme, nextTheme, saveTheme } from "./theme";
@@ -42,7 +42,6 @@ export function createApp(root: HTMLElement): () => void {
   let lastDrawMs = 0;
   function draw(): void {
     if (signal.aborted) return; // a fetch that outlived the app
-    if (!state.panelOpen) state.panelExpanded = false; // invariant: a closed drawer always reopens at peek
     const snap = shownSnap(state);
     const view = snap && renderView(state, snap, Date.now());
     const title = view?.title ?? "TennisArc"; // don't keep naming a tournament the screen no longer shows
@@ -53,7 +52,7 @@ export function createApp(root: HTMLElement): () => void {
       lastDrawMs = Date.now();
       points.apply();
     }
-    armSchedTimer();
+    armSchedTimer(snap);
   }
 
   /** Repaint the top bar alone — all a dropdown needs; the wheel, panel scroll and hover stay put. */
@@ -77,9 +76,10 @@ export function createApp(root: HTMLElement): () => void {
   // comes from the CURRENT data: a newly suspended match (or a rewritten resume slot) must retime it.
   // It fires even while hidden: one rebuild a day is free, and keeps the tab honest when next seen.
   let schedTimer = 0;
-  function armSchedTimer(): void {
+  function armSchedTimer(snap: Snapshot | undefined): void {
     clearTimeout(schedTimer);
-    schedTimer = window.setTimeout(draw, msToNextSchedChange(currentSnap(state), state.slam, Date.now()) + 1000);
+    const ms = snap && msToNextSchedChange(snap, Date.now());
+    if (ms != null) schedTimer = window.setTimeout(draw, ms + 1000);
   }
   signal.addEventListener("abort", () => clearTimeout(schedTimer));
 
@@ -121,7 +121,7 @@ export function createApp(root: HTMLElement): () => void {
       state.colorDim = el.dataset.dim as ColorDim;
       state.openMenu = undefined;
       if (state.colorDim !== "country") state.selectedCountry = undefined;
-      closeMatch(state);
+      state.selected = undefined;
       nav.lensChanged();
       draw();
     },
@@ -137,8 +137,8 @@ export function createApp(root: HTMLElement): () => void {
       draw();
     },
 
-    panel() { state.panelOpen = !state.panelOpen; draw(); },
-    "panel-expand"() { state.panelExpanded = !state.panelExpanded; draw(); },
+    panel() { state.panel = state.panel === "closed" ? "peek" : "closed"; draw(); },
+    "panel-expand"() { if (state.panel !== "closed") state.panel = state.panel === "tall" ? "peek" : "tall"; draw(); },
 
     inspect: (el) => inspectArc(el),
     focus(el) { // data-id is "" on the "‹ Full draw" chip and the strip's "Reset zoom"
@@ -147,7 +147,7 @@ export function createApp(root: HTMLElement): () => void {
     },
     "detail-expand": () => toggleDetail(),
     "close-detail"() {
-      closeMatch(state);
+      state.selected = undefined;
       draw();
       focusOn(".chart"); // the ✕ left with the strip
     },
@@ -183,9 +183,10 @@ export function createApp(root: HTMLElement): () => void {
   }
 
   function toggleDetail(): void {
-    state.detailExpanded = !state.detailExpanded;
+    if (!state.selected) return;
+    state.selected.expanded = !state.selected.expanded;
     draw();
-    if (!state.detailExpanded) { focusOn('.match-strip [data-action="detail-expand"]'); return; }
+    if (!state.selected.expanded) { focusOn('.match-strip [data-action="detail-expand"]'); return; }
     // Into the just-opened tier — its ✕ when actually visible (the phone sheet; offsetParent is null
     // under display:none), else the region itself (desktop hides .sheet-bar, and a focus() on a
     // hidden ✕ silently no-ops to <body>).
@@ -195,8 +196,8 @@ export function createApp(root: HTMLElement): () => void {
 
   /** A tap on an arc — one grammar on every input. */
   function inspectArc(el: HTMLElement): void {
-    const { id, match, occupant } = el.dataset;
-    const before = state.selectedMatchId;
+    const { id = "", match = "", occupant } = el.dataset;
+    const before = state.selected;
     if (id && id === state.focusId) {
       // The focused section's own arc is the hub: tapping it zooms OUT one level. Checked before any
       // lens semantics — while focused, the hub is navigation chrome on every lens.
@@ -207,7 +208,7 @@ export function createApp(root: HTMLElement): () => void {
       // with no known country toggles their "—" row.
       const p = currentSnap(state)?.players[occupant ?? ""];
       if (p) toggleCountry(nationOf(p.country));
-    } else if (id && id === state.selectedNodeId) {
+    } else if (id && id === before?.nodeId) {
       // Tap-again-to-zoom: re-tapping the selected arc focuses its own section. State-based, not
       // timing-based — no double-tap window to race. Selection and pin survive, so the strip stays open
       // and flips to "Reset zoom".
@@ -217,14 +218,13 @@ export function createApp(root: HTMLElement): () => void {
       // pin-first second-tap dance — unpin via chart-background tap or Esc (the centre hub is the
       // final's own arc, so tapping it inspects the final).
       if (occupant) state.pinnedId = occupant;
-      if (before !== match) state.detailExpanded = false; // a new match starts collapsed
-      state.selectedMatchId = match;
-      state.selectedNodeId = id;
+      // a new match starts collapsed
+      state.selected = { matchId: match, nodeId: id, expanded: before?.matchId === match && before.expanded };
     }
     draw();
     // Don't make the user wait for the next tick to see the current game — but only when this tap
     // actually changed the selection: zoom taps and re-taps must not force an extra fetch.
-    if (state.selectedMatchId !== before) void points.tick();
+    if (state.selected?.matchId !== before?.matchId) void points.tick();
   }
 
   root.addEventListener("click", (e) => {
@@ -236,7 +236,7 @@ export function createApp(root: HTMLElement): () => void {
     const row = target.closest<HTMLElement>("[data-hl-path]");
     if (row?.dataset.occupant && !(el && el !== row && row.contains(el))) {
       state.pinnedId = state.pinnedId === row.dataset.occupant ? undefined : row.dataset.occupant;
-      if (state.pinnedId) state.panelExpanded = false; // drop the sheet to peek so the lit path is visible
+      if (state.pinnedId && state.panel === "tall") state.panel = "peek"; // so the lit path is visible
       draw();
       return;
     }
@@ -263,9 +263,9 @@ export function createApp(root: HTMLElement): () => void {
     if (e.key !== "Escape") return;
     if (state.helpOpen) help.set(false);
     else if (state.openMenu) menus.dismiss();
-    else if (state.detailExpanded) toggleDetail();
-    else if (state.selectedMatchId) { closeMatch(state); draw(); }
-    else if (state.panelOpen) { state.panelOpen = false; draw(); }
+    else if (state.selected?.expanded) toggleDetail();
+    else if (state.selected) { state.selected = undefined; draw(); }
+    else if (state.panel !== "closed") { state.panel = "closed"; draw(); }
     else if (state.pinnedId) { state.pinnedId = undefined; draw(); }
     else if (state.focusId) { nav.setFocus(undefined); draw(); }
   }, { signal });

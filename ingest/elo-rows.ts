@@ -1,5 +1,5 @@
 import type { Tour } from "../src/model";
-import { fetchText, matchesUrl, qualChallUrl } from "./sources";
+import { fetchText, HttpError, matchesUrl, qualChallUrl } from "./sources";
 
 // The match corpus the Elo engine replays: read season files, keep what Tennis Abstract (TA) counts, put it
 // in play order.
@@ -21,7 +21,7 @@ export const fetchSeason: SeasonReader = async (tour, year, feed) => {
   try {
     return await fetchText(url, `${feed} matches CSV`, `${tour} ${year}`);
   } catch (err) {
-    if (!(err instanceof Error && /HTTP 404/.test(err.message))) throw err;
+    if (!(err instanceof HttpError && err.status === 404)) throw err;
     if (feed === "main") console.warn(`${tour} ${year} main: not published (404) — skipping`);
     return null;
   }

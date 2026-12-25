@@ -67,7 +67,7 @@ function gameBlock(ins: MatchInsight): string {
 /** Slim match context strip — an in-flow summary at the top of the wheel column on EVERY
  *  viewport (the same dock pattern the readout already uses ≤960px). The wheel is never
  *  covered; the heavy tail lives one tap away behind "Details ▾" (renderMatchDetail). */
-export function renderMatchStrip(ins: MatchInsight, nodeId: string, opts: { expanded: boolean; focused: boolean; noZoom?: boolean; nowSec: number }): string {
+export function renderMatchStrip(ins: MatchInsight, zoomTo: string | null, opts: { expanded: boolean; nowSec: number }): string {
   const statusTag = ins.status === "live"
     ? ` · <span class="ms-live"><span class="ms-dot" aria-hidden="true"></span>live</span>`
     : ins.status === "suspended"
@@ -77,17 +77,11 @@ export function renderMatchStrip(ins: MatchInsight, nodeId: string, opts: { expa
   // SUSPENDED match gets one too — scheduledInfo serves it only a future slot, its resume time.
   const schedTag = ins.scheduled
     ? ` · <span class="ms-sched">🗓 ${escapeHtml(formatScheduled(ins.scheduled.start, ins.scheduled.court, { nowSec: opts.nowSec }))}</span>` : "";
-  // Zoom is the strip's permanent, accented action (the old ghost "Focus" button, promoted).
-  // Only when the view already sits AT this match's own section does it flip to "Reset
-  // zoom" — an empty data-id routed through the same focus branch (setFocus(undefined)),
-  // never the nuclear reset: pin + match survive. Focused anywhere ELSE it stays "⊕ Zoom"
-  // so the strip can still drill into the selected match's section. `noZoom` drops it
-  // entirely for a leaf selected INSIDE its already-focused section: there is nothing deeper
-  // to zoom into, and a "Reset zoom" there would silently eject to the full draw.
-  const zoom = opts.noZoom ? ""
-    : opts.focused
-    ? `<button class="ms-zoom" data-action="focus" data-id="">Reset zoom</button>`
-    : `<button class="ms-zoom" data-action="focus" data-id="${escapeHtml(nodeId)}">⊕ Zoom</button>`;
+  // `zoomTo`: the section to drill into, "" to zoom back out, null for no button (the caller decides:
+  // matchStrip in view.ts). An empty data-id goes through the same focus action, never the full reset,
+  // so pin + match survive.
+  const zoom = zoomTo === null ? ""
+    : `<button class="ms-zoom" data-action="focus" data-id="${escapeHtml(zoomTo)}">${zoomTo ? "⊕ Zoom" : "Reset zoom"}</button>`;
   return (
     `<div class="match-strip" role="region" aria-label="Match insight">` +
     `<div class="ms-hd"><span class="ms-rnd">${escapeHtml(ins.roundName)} · ${escapeHtml(ins.surface)}${statusTag}${schedTag}</span>` +
@@ -109,9 +103,7 @@ export function renderMatchStrip(ins: MatchInsight, nodeId: string, opts: { expa
  *  desktop; a fixed bottom sheet with the standard grip/✕ chrome on phones. Every piece
  *  of its chrome (scrim, grip, ✕) collapses ONLY this tier — the strip stays. */
 export function renderMatchDetail(ins: MatchInsight, sofaUrl: string | null, rounds: Round[], nowSec: number): string {
-  // The "Upset" pill would triple-signal with the ELO line's accent — one signal only.
   const badges = ins.badges
-    .filter((b) => b !== "Upset")
     .map((b) => `<span class="mi-bdg">${escapeHtml(b)}</span>`)
     .join("");
   // Provisional duration: "(live)" while a match is in progress, "(est.)" for a finished match whose

@@ -1,6 +1,6 @@
 // Everything the api/* functions know about Flashscore: how to fetch a feed and how to read the two we
 // use. The leading underscore keeps Vercel from deploying this file as a route.
-import type { CurrentGame, LiveRecord, Tour } from "../src/model";
+import type { CurrentGame, LiveRecord, Tour } from "../src/model.js";
 import { TOURNEY } from "../src/names.js"; // .js REQUIRED on runtime imports: see api/live.ts
 
 const FEED_HOST = "https://global.flashscore.ninja/2/x/feed";
@@ -24,17 +24,7 @@ const num = (v: string): number => { const n = Number(v); return Number.isFinite
  *  from a guess: mapping the wrong code would silently pause a match that actually ended. */
 const HELD_OVER_SUB_STAGES = new Set([36]);
 
-/** Value of a `¬`-joined `key÷value` pair, or "" when absent. */
-function field(rec: string, key: string): string {
-  for (const p of rec.split("¬")) {
-    const i = p.indexOf("÷");
-    if (i > 0 && p.slice(0, i) === key) return p.slice(i + 1);
-  }
-  return "";
-}
-
-/** Parse a whole `¬`-joined record into a key→value map in one pass. Used for match records (which
- *  read many fields) so the record isn't re-split once per lookup. */
+/** Parse a whole `¬`-joined record into a key→value map in one pass. */
 function fields(rec: string): Map<string, string> {
   const m = new Map<string, string>();
   for (const p of rec.split("¬")) {
@@ -60,14 +50,14 @@ export function parseLiveFeed(text: string, opts: { tour: Tour; slam: string }):
   let inBlock = false;
 
   for (const rec of text.split("~")) {
-    const za = field(rec, "ZA");
+    const f = fields(rec);
+    const za = f.get("ZA");
     if (za) {
       const label = za.toLowerCase();
       inBlock = label.startsWith(prefix) && wantNames.some((n) => label.slice(prefix.length).startsWith(n));
       continue; // a header record is never a match record
     }
     if (!inBlock || !rec.startsWith("AA÷")) continue;
-    const f = fields(rec); // a match record reads many fields — parse it once
 
     const stage = num(f.get("AB") ?? "");
     if (stage !== 1 && stage !== 2 && stage !== 3) continue;
@@ -110,6 +100,8 @@ export function parseLiveFeed(text: string, opts: { tour: Tour; slam: string }):
   return out;
 }
 
+const POINT_VALUE = /^(?:A|\d{1,2})$/;
+
 /**
  * Parse a `df_mhs_1_<mid>` current-game feed into the two sides' point values, or null when
  * no current game is present (match finished / not started / malformed). Values are the raw
@@ -125,7 +117,6 @@ export function parseLiveFeed(text: string, opts: { tour: Tour; slam: string }):
  * like point values (A or 1–2 digits); anything else means the shape drifted → null, never
  * wrong-loud.
  */
-const POINT_VALUE = /^(?:A|\d{1,2})$/;
 export function parseCurrentGame(text: string): CurrentGame | null {
   let player: string | null = null;
   let pending: "player" | "value" | null = null;

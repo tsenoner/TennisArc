@@ -92,8 +92,7 @@ export function overlayLive(
       const last = r.sets[r.sets.length - 1];
       const inTb = last != null && isTiebreak(last[0], last[1]);
       if (r.srv && !inTb) {
-        const homeServes = r.srv === 1;
-        patch.serving = homeServes ? (homeIsP1 ? "p1" : "p2") : (homeIsP1 ? "p2" : "p1");
+        patch.serving = (r.srv === 1) === homeIsP1 ? "p1" : "p2";
       }
     }
     if (status === "finished") {

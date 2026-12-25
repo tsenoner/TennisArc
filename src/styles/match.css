@@ -16,7 +16,7 @@
 .ms-sched { color: var(--teal-text); font-weight: 600; text-transform: none; }
 .ms-more, .ms-close { background: none; border: 0; color: var(--dim); font: inherit; font-size: 12px;
   cursor: pointer; padding: 4px 8px; border-radius: 8px; white-space: nowrap; }
-/* the zoom action is deliberately accented — it replaces the old buried ghost Focus button */
+/* the zoom action is the strip's one accented button */
 .ms-zoom { position: relative; background: transparent; border: 1px solid var(--teal); color: var(--teal-text);
   font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; padding: 4px 10px;
   border-radius: 8px; white-space: nowrap; }
@@ -64,7 +64,7 @@
    so the teal|slate boundary never rests on hue alone */
 .mi-bar i:first-child { background: var(--teal); margin-right: auto; border-right: 2px solid var(--inset); }
 .mi-elo { font-size: 12px; color: var(--dim); background: var(--inset); border-radius: 8px; padding: 8px 10px; }
-/* the single upset signal (the redundant badge and "— upset" suffix are gone) */
+/* the single upset signal: no badge or "upset" text beside it */
 .mi-elo.upset { color: var(--upset); box-shadow: inset 2px 0 0 var(--upset); }
 .mi-dur { font-size: 12px; color: var(--dim); }
 /* upcoming match: the scheduled order-of-play line — a teal-accented info panel like .mi-elo */
@@ -101,7 +101,7 @@
      that "Details ▾" raises over the bracket, and Help, whose DESKTOP form is a centred card (help.css)
      that this has to override — so it stays after that file. */
   .mi-scrim { display: block; position: fixed; inset: 0; z-index: 40; background: rgba(4, 8, 12, .55); }
-  .side > .leaderboard, .side > .panel, .stage .mi-detail, .help-sheet {
+  .side > .panel, .stage .mi-detail, .help-sheet {
     position: fixed; left: 0; right: 0; bottom: 0; max-width: none; margin: 0;
     border: 1px solid var(--line); border-bottom: 0; border-radius: 18px 18px 0 0;
     background: var(--panel); box-shadow: 0 -12px 40px rgba(0, 0, 0, .5); /* upward — it docks at the bottom edge */ }

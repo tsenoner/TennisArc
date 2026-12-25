@@ -1,9 +1,9 @@
-import type { Tour } from "../src/model";
-import type { ApiRequest, ApiResponse } from "./_http";
+import type { Tour } from "../src/model.js";
+import type { ApiRequest, ApiResponse } from "./_http.js";
 // .js extension REQUIRED: with package.json "type":"module", Vercel transpiles this function to ESM
 // without bundling, and Node ESM needs explicit extensions on relative imports (tsc bundler-resolution,
 // Vite, tsx and vitest all resolve ".js" → ".ts", so it's safe across the whole toolchain). Applies
-// down the whole runtime import chain (_flashscore.ts → src/names.ts); tests/api-esm.test.ts checks it.
+// down the whole import chain (_flashscore.ts → src/names.ts); tsconfig.api.json checks it on every build.
 import { fetchFeed, parseLiveFeed } from "./_flashscore.js";
 
 export default async function handler(req: ApiRequest, res: ApiResponse): Promise<void> {

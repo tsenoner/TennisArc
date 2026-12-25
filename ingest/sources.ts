@@ -46,10 +46,14 @@ export function qualChallUrl(tour: Tour, year: number): string {
   return `${sackmannBase(tour)}/${tour.toLowerCase()}_matches_${stem}_${year}.csv`;
 }
 
-/** GET a text file, throwing `<what> HTTP <status> for <who>` on any non-2xx answer. */
+export class HttpError extends Error {
+  constructor(readonly status: number, message: string) { super(message); }
+}
+
+/** GET a text file, throwing an HttpError (`<what> HTTP <status> for <who>`) on any non-2xx answer. */
 export async function fetchText(url: string, what: string, who: string): Promise<string> {
   const res = await fetch(url, { headers: { "User-Agent": "Mozilla/5.0 TennisArc/1.0" } });
-  if (!res.ok) throw new Error(`${what} HTTP ${res.status} for ${who}`);
+  if (!res.ok) throw new HttpError(res.status, `${what} HTTP ${res.status} for ${who}`);
   return res.text();
 }
 

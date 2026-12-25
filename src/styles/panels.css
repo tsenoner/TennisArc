@@ -2,7 +2,7 @@
    wheel instead); it hugs its content instead of stretching to the full stage height */
 .side { display: flex; flex-direction: column; gap: 12px; width: 280px; max-width: 38vw;
   align-self: flex-start; max-height: 100%; min-height: 0; }
-.side > .leaderboard, .side > .panel { min-height: 0; }
+.side > .panel { min-height: 0; }
 
 .leaderboard { overflow-y: auto; background: var(--panel);
   border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; }
@@ -32,7 +32,7 @@
 .seeds-top b { color: var(--seed); }
 .seeds-track { height: 7px; background: var(--inset-2); border-radius: 4px; overflow: hidden; }
 .seeds-track span { display: block; height: 100%; background: var(--seed); }
-/* seed progress: each seed and how far they got (deepest first) */
+/* seed progress: each seed and how far they got (in the chosen sort order) */
 .sp-list { list-style: none; margin: 0; padding: 0; }
 .sp-row { display: grid; grid-template-columns: 24px 1fr auto; gap: 8px; align-items: center;
   padding: 5px 4px; border-bottom: 1px solid var(--hairline); font-size: 13px; }
@@ -47,9 +47,9 @@
   box-shadow: inset 2px 0 0 var(--accent); }
 .sp-name { display: flex; align-items: center; gap: 5px; min-width: 0; }
 .sp-name .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.sp-tag { font-size: 9.5px; text-transform: uppercase; letter-spacing: .03em; color: var(--dim);
-  border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; flex: none; }
-.sp-tag.uns { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 45%, transparent); }
+.sp-tag { font-size: 9.5px; text-transform: uppercase; letter-spacing: .03em; color: var(--accent);
+  border: 1px solid var(--line); border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+  border-radius: 4px; padding: 0 4px; flex: none; }
 .sp-meta { display: inline-flex; align-items: center; gap: 7px; justify-content: flex-end; white-space: nowrap; }
 .sp-elo { color: var(--teal); font-size: 10.5px; font-variant-numeric: tabular-nums; }
 .sp-bolt { color: var(--accent); }
@@ -89,12 +89,12 @@
   .lens-scrim.open { display: block; position: fixed; inset: 0; z-index: 38; background: rgba(4, 8, 12, .55); }
   /* every lens panel (leaderboard/seed/country) is a bottom drawer: it slides in from below, on the
      bottom-sheet dock that match.css defines for all sheets */
-  .side > .leaderboard, .side > .panel {
+  .side > .panel {
     z-index: 39; max-height: 40dvh; overscroll-behavior: contain;
     padding: 8px 16px calc(16px + env(safe-area-inset-bottom));
     transform: translateY(100%); transition: transform .22s ease-out, max-height .22s ease-out; }
-  .side > .leaderboard.open, .side > .panel.open { transform: translateY(0); }
-  .side > .leaderboard.expanded, .side > .panel.expanded { max-height: 78dvh; }
+  .side.open > .panel { transform: translateY(0); }
+  .side.expanded > .panel { max-height: 78dvh; }
 
   /* bottom-sheet chrome: grip pill toggles peek/expanded, ✕ closes */
   .sheet-bar { display: flex; align-items: center; }

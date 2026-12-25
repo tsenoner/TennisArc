@@ -51,84 +51,58 @@ function zoneOffsetSec(sec: number, zone: string): number {
 /** Epoch seconds of the venue-local midnight FOLLOWING `sec` — when `sec`'s venue day ends. The
  *  second offset query corrects for a DST transition between `sec` and that midnight (none falls
  *  inside a slam fortnight at the four venues today, but the maths shouldn't rely on it). */
-function venueDayEnd(sec: number, zone: string): number {
+function venueDayEnd(sec: number, slam: string): number {
+  const zone = SLAM_TZ[slam] ?? "UTC";
   const off = zoneOffsetSec(sec, zone);
   const nextLocalMidnight = (Math.floor((sec + off) / 86400) + 1) * 86400; // venue wall-clock as pseudo-UTC
   return nextLocalMidnight - zoneOffsetSec(nextLocalMidnight - off, zone);
 }
 
-/** Ms from `nowMs` to the venue's next midnight, when the nominal hide gate flips — or null when the
- *  slam has no zone entry (the UTC fallback applies). */
-export function msToVenueMidnight(nowMs: number, slam: string): number | null {
-  const zone = SLAM_TZ[slam];
-  return zone ? venueDayEnd(Math.floor(nowMs / 1000), zone) * 1000 - nowMs : null;
-}
-
-/** A PUBLISHED slot — a real order-of-play time rather than a round-day default: a
- *  `scheduledPrecise` start, or a SUSPENDED match's stamp, which is its resume slot. Both hide by
- *  the same rule (6h past); the nominal tier hides at its venue day-end instead. One predicate, two
- *  readers — scheduledInfo's hide rule and msToNextSchedFlip, whose whole contract is to fire when
- *  that rule flips. Written twice they drift silently: the arc keeps a retired tag and no test fails.
- *  A suspended stamp must NOT vanish the moment it passes — a rain hold slips routinely and the arc
- *  has nothing else to say, so blanking it there recreates the "reads as a withdrawal" cell this
- *  path exists to prevent; what it MEANS travels on ScheduledInfo.resume instead. */
-const isPublishedSlot = (m: Match): boolean => m.status === "suspended" || m.scheduledPrecise === true;
-
-/** Ms from `nowMs` until the next PUBLISHED slot (precise or resume) goes stale — the moment
- *  `scheduledInfo` starts returning null for it, 6h past its start. Null when none is pending.
- *  The nominal tier needs no entry here: it flips at the venue midnight (msToVenueMidnight).
- *  Without this the flip has nothing to redraw it — the live poll skips an unchanged patch, and a
- *  still-paused match produces an identical one every tick — so a long-lived tab keeps showing a
- *  slot the hide rule has already retired. */
-export function msToNextSchedFlip(snap: Snapshot, nowMs: number): number | null {
-  const nowSec = Math.floor(nowMs / 1000);
-  let earliest = Infinity;
-  for (const m of Object.values(snap.matches)) {
-    // nominal slots are skipped: the venue-midnight timer owns their flip
-    if (m.scheduledStart == null || !showsScheduledSlot(m.status) || !isPublishedSlot(m)) continue;
-    const stale = m.scheduledStart + SCHED_STALE_BEHIND_SEC;
-    if (stale > nowSec) earliest = Math.min(earliest, stale);
-  }
-  return earliest === Infinity ? null : earliest * 1000 - nowMs;
-}
+/** When a slot retires, in epoch seconds: the one hide rule, read by scheduledInfo and by the timer that
+ *  has to redraw when it flips. A PUBLISHED slot lingers 6h past its start; that is a `scheduledPrecise`
+ *  start, or a suspended match's stamp, which is its resume slot (a rain hold slips routinely, and the arc
+ *  has nothing else to say, so blanking it there would read as a withdrawal). A nominal round-day default
+ *  lasts until its venue day is over. */
+const slotEnd = (m: Match, start: number, slam: string): number =>
+  m.status === "suspended" || m.scheduledPrecise ? start + SCHED_STALE_BEHIND_SEC + 1 : venueDayEnd(start, slam);
 
 /** The order-of-play info to display for a not-yet-played match, or null when there is nothing
  *  trustworthy to show. `nowSec` is the WALL-CLOCK reference (Unix seconds) — never derive it from
  *  the snapshot's generatedAt, which can lag hours when the refresh wedges. `slam` (the snapshot's
  *  slam key) selects the venue zone for the nominal tier's day-end; omitted/unknown → UTC proxy. */
-export function scheduledInfo(m: Match, nowSec: number, slam?: string): ScheduledInfo | null {
-  if (!showsScheduledSlot(m.status) || m.scheduledStart == null) return null; // walkover/retired never leak a time
-  if (isPublishedSlot(m)) {
-    if (m.scheduledStart < nowSec - SCHED_STALE_BEHIND_SEC) return null; // lingers 6h past, then stale
-  } else if (nowSec >= m.scheduledStart) { // a slot still ahead can't have outlived its venue day
-    const zone = slam ? SLAM_TZ[slam] : undefined;
-    const dayEnd = zone ? venueDayEnd(m.scheduledStart, zone)
-      : (Math.floor(m.scheduledStart / 86400) + 1) * 86400;
-    if (nowSec >= dayEnd) return null; // nominal: its venue day is over
-  }
-  const info: ScheduledInfo = { start: m.scheduledStart, court: m.scheduledCourt ?? null };
+export function scheduledInfo(m: Match, nowSec: number, slam = ""): ScheduledInfo | null {
+  const start = m.scheduledStart;
+  if (!showsScheduledSlot(m.status) || start == null) return null; // walkover/retired never leak a time
+  if (nowSec >= start && nowSec >= slotEnd(m, start, slam)) return null; // a slot still ahead needs no zone maths
+  const info: ScheduledInfo = { start, court: m.scheduledCourt ?? null };
   if (m.status === "suspended") info.resume = true;
   return info;
 }
 
-/** Ms from `nowMs` until any displayed slot can next change on the clock alone, so a long-lived tab
- *  knows when to redraw: the viewer's LOCAL midnight rolls "Today"/"Tmrw" over, the VENUE's midnight
- *  retires nominal slots, and a published slot goes stale at its own time. */
-export function msToNextSchedChange(snap: Snapshot | undefined, slam: string, nowMs: number): number {
-  const utcMidnight = (Math.floor(nowMs / 86_400_000) + 1) * 86_400_000;
-  return Math.min(
-    startOfLocalDay(new Date(nowMs), 1) - nowMs,
-    msToVenueMidnight(nowMs, slam) ?? utcMidnight - nowMs, // unknown slam: UTC fallback
-    (snap && msToNextSchedFlip(snap, nowMs)) ?? Infinity,
-  );
+/** Ms from `nowMs` until a displayed slot next changes on the clock alone, so a long-lived tab knows when
+ *  to redraw: one retires, or the viewer's LOCAL midnight rolls "Today"/"Tmrw" over. Null when no slot is
+ *  on display. */
+export function msToNextSchedChange(snap: Snapshot, nowMs: number): number | null {
+  let next = Infinity;
+  for (const m of Object.values(snap.matches)) {
+    if (m.scheduledStart == null || !showsScheduledSlot(m.status)) continue;
+    const end = slotEnd(m, m.scheduledStart, snap.tournament.slam) * 1000;
+    if (end > nowMs) next = Math.min(next, end);
+  }
+  return next === Infinity ? null : Math.min(next, startOfLocalDay(new Date(nowMs), 1)) - nowMs;
 }
 
-// Order-of-play formatters, built once at module load (Intl.DateTimeFormat construction is costly;
-// the zone is fixed per session, and each date's UTC offset — incl. DST — is still resolved at
-// format() time). All viewer-local: see formatScheduled for the one-coherent-timestamp rationale.
-const SCHED_TIME = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", hour12: false });
-const SCHED_DAY = new Intl.DateTimeFormat("en-GB", { weekday: "short" });
-const SCHED_DATE = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short" });
+// Order-of-play formatters, built once, on first use: the first Intl.DateTimeFormat of a page loads the
+// browser's locale data, which would hold up every start, and a finished draw shows no scheduled time.
+// (The zone is fixed per session, and each date's UTC offset — incl. DST — is still resolved at format()
+// time.) All viewer-local: see formatScheduled for the one-coherent-timestamp rationale.
+const lazyFormat = (options: Intl.DateTimeFormatOptions): { format(d: Date): string } => {
+  let fmt: Intl.DateTimeFormat | undefined;
+  return { format: (d) => (fmt ??= new Intl.DateTimeFormat("en-GB", options)).format(d) };
+};
+const SCHED_TIME = lazyFormat({ hour: "2-digit", minute: "2-digit", hour12: false });
+const SCHED_DAY = lazyFormat({ weekday: "short" });
+const SCHED_DATE = lazyFormat({ day: "numeric", month: "short" });
 
 /** Local-midnight epoch ms for `d`, shifted by `dayOffset` calendar days. The Date constructor
  *  normalises the day overflow, so the result is DST-correct where naive ±86 400 000 arithmetic

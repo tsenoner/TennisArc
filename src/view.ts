@@ -1,7 +1,7 @@
 // One draw, start to finish: app state + snapshot → the page's HTML, plus what the hover layer needs to
 // name people on it. Pure — createApp swaps the result in and owns every side effect.
 import { colorScale } from "./color";
-import type { AppState } from "./controllers/state";
+import type { AppState, Selection } from "./controllers/state";
 import { drawKey } from "./controllers/state";
 import {
   buildSunburst, labelAnchors, nodeAt, parentId, quarterOwners, roundAbbrev, sectionId, sectionTitle, type SunNode,
@@ -40,7 +40,7 @@ export function renderView(state: AppState, snap: Snapshot, nowMs: number): View
   const arcs = layout(tree, SIZE / 2 - 8, state.focusId);
   const color = colorScale(state.colorDim, snap, state.selectedCountry, state.seedSort, state.theme);
   const nations = state.colorDim === "country" ? countryBreakdown(snap) : null;
-  const match = (state.selectedMatchId && snap.matches[state.selectedMatchId]) || null;
+  const match = (state.selected && snap.matches[state.selected.matchId]) || null;
   const focus = state.focusId ? nodeAt(tree, state.focusId) : undefined;
   const pinned = state.pinnedId && snap.players[state.pinnedId] ? state.pinnedId : null;
   const card: CardModel = {
@@ -66,14 +66,14 @@ export function renderView(state: AppState, snap: Snapshot, nowMs: number): View
     `<div class="stage">` +
       `<div class="sunburst">` +
         crumbs(state, snap, tree) +
-        (match ? matchStrip(state, snap, tree, match, time, nowSec) : "") +
+        (match ? matchStrip(state.selected!, state.focusId, snap, tree, match, time, nowSec) : "") +
         `<div class="chart" tabindex="-1">${wheel}${centrePill(state, snap, tree, focus)}</div>` +
         (quarters ? renderQuarterFocusButtons(quarters) : "") +
         renderFloatCard(card, null) +
       `</div>` +
-      `<div class="side">${lensDrawer(state, snap, time, nations)}</div>` +
+      `<div class="side${{ closed: "", peek: " open", tall: " open expanded" }[state.panel]}">${lensDrawer(state, snap, time, nations)}</div>` +
     `</div>` +
-    renderLegend(state.colorDim, state.seedSort, arcs.some((a) => color.pending?.(a) ?? false)) +
+    renderLegend(state.colorDim, state.seedSort, arcs.some(color.pending)) +
     statusBar(state, snap, nowMs);
   return { title: `${snap.tournament.name} — TennisArc`, html, card };
 }
@@ -157,39 +157,31 @@ const quarterLabels = (snap: Snapshot, tree: SunNode): QuarterLabel[] | undefine
 function lensDrawer(
   state: AppState, snap: Snapshot, time: Map<string, PlayerTime>, nations: NationRow[] | null,
 ): string {
-  const { panelOpen: open, panelExpanded: expanded } = state;
   const panel = state.colorDim === "seed" ? renderSeedPanel(seedProgress(snap, state.seedSort), snap.rounds)
     : nations ? renderCountryPanel(nations, state.selectedCountry, snap.rounds)
     : renderLeaderboard(timeLeaderboard(snap, time));
-  return `<div class="lens-scrim${open && expanded ? " open" : ""}" data-action="panel" aria-hidden="true"></div>` +
-    (open
-      ? panel.replace('class="', `class="open${expanded ? " expanded" : ""} `)
-      : panel + renderPanelFab(state.colorDim, state.seedSort));
+  return `<div class="lens-scrim${state.panel === "tall" ? " open" : ""}" data-action="panel" aria-hidden="true"></div>` +
+    panel + (state.panel === "closed" ? renderPanelFab(state.colorDim, state.seedSort) : "");
 }
 
 /** The selected match: a slim strip ABOVE the wheel (all viewports) — never over it. Its detail tier
  *  expands in-flow on desktop and as a bottom sheet on phones. */
 function matchStrip(
-  state: AppState, snap: Snapshot, tree: SunNode, match: Match, time: Map<string, PlayerTime>, nowSec: number,
+  { nodeId, expanded }: Selection, focusId: string | undefined,
+  snap: Snapshot, tree: SunNode, match: Match, time: Map<string, PlayerTime>, nowSec: number,
 ): string {
   const insight = matchInsight(snap, match.id, time, nowSec);
   if (!insight) return "";
   // ⊕ Zoom targets the selected node's own section — looked up in the full tree, because a focused
   // wheel may not draw it. Three button states, keyed off whether the view already sits there:
+  //  • unfocused, or focused elsewhere → "⊕ Zoom" drills into the section.
   //  • focused EXACTLY on the selected node → "Reset zoom" (un-zoom here).
-  //  • selected node is a LEAF inside its already-focused parent section → nothing to zoom into, and
-  //    "Reset zoom" would eject to the full draw — so drop the button (noZoom).
-  //  • otherwise (unfocused, or focused elsewhere) → "⊕ Zoom" drills into the section.
-  const nodeId = state.selectedNodeId ?? "r";
-  const zoomId = sectionId(tree, nodeId);
-  const atSection = state.focusId !== undefined && state.focusId === zoomId;
-  const strip = renderMatchStrip(insight, zoomId, {
-    expanded: state.detailExpanded,
-    focused: atSection && nodeId === state.focusId,
-    noZoom: atSection && nodeId !== state.focusId,
-    nowSec,
-  });
-  if (!state.detailExpanded) return strip;
+  //  • selected node is a LEAF inside its already-focused parent section → no button: there is nothing
+  //    to zoom into, and "Reset zoom" would eject to the full draw.
+  const section = sectionId(tree, nodeId);
+  const zoomTo = focusId !== section ? section : nodeId === section ? "" : null;
+  const strip = renderMatchStrip(insight, zoomTo, { expanded, nowSec });
+  if (!expanded) return strip;
   const player = (id: string | null) => (id && snap.players[id]) || null;
   const url = sofascoreMatchUrl(match, player(match.p1), player(match.p2));
   return strip + renderMatchDetail(insight, url, snap.rounds, nowSec);

@@ -1,40 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { formatScheduled, msToNextSchedChange, msToNextSchedFlip, msToVenueMidnight, scheduledInfo } from "./schedule";
+import { formatScheduled, msToNextSchedChange, scheduledInfo } from "./schedule";
 import { match } from "../fixtures/entities";
 import type { Match, Snapshot } from "../model";
 
 const schedMatch = (o: Partial<Match> = {}): Match => match({ id: "1-0", roundIndex: 1, sofaEventId: 1, ...o });
-
-describe("msToNextSchedFlip", () => {
-  const NOW_MS = 1_800_000_000_000;
-  const nowSec = NOW_MS / 1000;
-  const STALE = 6 * 3600; // SCHED_STALE_BEHIND_SEC
-  const snapWith = (matches: Match[]) =>
-    ({ matches: Object.fromEntries(matches.map((m, i) => [`${i}`, m])) }) as unknown as Parameters<typeof msToNextSchedFlip>[0];
-
-  it("returns the EARLIEST moment a published slot goes stale (start + 6h)", () => {
-    const s = snapWith([
-      schedMatch({ scheduledStart: nowSec + 7200, scheduledPrecise: true }),
-      schedMatch({ status: "suspended", scheduledStart: nowSec + 600 }),
-    ]);
-    expect(msToNextSchedFlip(s, NOW_MS)).toBe((600 + STALE) * 1000);
-  });
-  it("times a suspended slot that has already passed — it still shows, so it still has a flip ahead", () => {
-    // The whole point of the linger: a resume time 9 min in the past is still on the arc, and the
-    // moment it stops being is what needs the redraw.
-    expect(msToNextSchedFlip(snapWith([schedMatch({ status: "suspended", scheduledStart: nowSec - 540 })]), NOW_MS))
-      .toBe((STALE - 540) * 1000);
-  });
-  it("ignores a slot already stale — the gate has flipped, there is nothing left to time", () => {
-    expect(msToNextSchedFlip(snapWith([schedMatch({ status: "suspended", scheduledStart: nowSec - STALE - 60 })]), NOW_MS)).toBeNull();
-  });
-  it("ignores NOMINAL slots: their gate is the venue midnight the day timer already owns", () => {
-    expect(msToNextSchedFlip(snapWith([schedMatch({ scheduledStart: nowSec + 600 })]), NOW_MS)).toBeNull();
-  });
-  it("ignores statuses that never show a slot at all", () => {
-    expect(msToNextSchedFlip(snapWith([schedMatch({ status: "finished", scheduledStart: nowSec + 600, scheduledPrecise: true })]), NOW_MS)).toBeNull();
-  });
-});
 
 describe("scheduledInfo", () => {
   const DAY = 86400;
@@ -131,12 +100,6 @@ describe("scheduledInfo", () => {
   it("returns null when the match carries no scheduledStart", () => {
     expect(scheduledInfo(schedMatch(), NOW)).toBeNull();
   });
-
-  it("msToVenueMidnight ticks at the venue's next midnight; null for an unknown slam", () => {
-    const nowMs = Date.UTC(2026, 8, 1, 15);                       // 11:00 EDT 1 Sep
-    expect(msToVenueMidnight(nowMs, "us-open")).toBe(Date.UTC(2026, 8, 2, 4) - nowMs); // 00:00 EDT = 04:00 UTC
-    expect(msToVenueMidnight(nowMs, "not-a-slam")).toBeNull();
-  });
 });
 
 describe("formatScheduled", () => {
@@ -183,21 +146,38 @@ describe("formatScheduled", () => {
 });
 
 describe("msToNextSchedChange", () => { // TZ=UTC in tests, so the viewer's midnight is UTC's
-  const at = (iso: string) => Date.parse(iso);
   const HOUR = 3600_000;
+  const NOW_MS = Date.UTC(2026, 6, 1, 12), nowSec = NOW_MS / 1000;
+  const next = (slam: string, nowMs: number, ...slots: Partial<Match>[]) => msToNextSchedChange({
+    tournament: { slam }, matches: Object.fromEntries(slots.map((m, i) => [`${i}`, schedMatch(m)])),
+  } as unknown as Snapshot, nowMs);
+  const published = { scheduledPrecise: true };
+
   it("ticks at the viewer's midnight, when \"Today\" and \"Tmrw\" roll over", () => {
-    expect(msToNextSchedChange(undefined, "nowhere", at("2026-07-01T20:00:00Z"))).toBe(4 * HOUR);
+    expect(next("nowhere", NOW_MS, { ...published, scheduledStart: nowSec + 30 * 3600 })).toBe(12 * HOUR);
   });
-  it("ticks at the venue's midnight when that comes first", () => {
+  it("ticks at the end of a nominal slot's venue day when that comes first", () => {
     // Melbourne is UTC+11 in January: its midnight falls at 13:00 UTC
-    expect(msToNextSchedChange(undefined, "australian-open", at("2026-01-20T10:00:00Z"))).toBe(3 * HOUR);
+    const now = Date.UTC(2026, 0, 20, 10);
+    expect(next("australian-open", now, { scheduledStart: now / 1000 - 3600 })).toBe(3 * HOUR);
   });
-  it("ticks when a published slot goes stale, 6h past its start", () => {
-    const now = at("2026-07-01T12:00:00Z");
-    const m = schedMatch({ scheduledStart: now / 1000 - 5 * 3600, scheduledPrecise: true });
-    const snap = { matches: { [m.id]: m } } as unknown as Snapshot;
-    const ms = msToNextSchedChange(snap, "nowhere", now);
-    expect(ms).toBeGreaterThanOrEqual(HOUR);
-    expect(ms).toBeLessThan(HOUR + 2000);
+  it("ticks when the earliest published slot retires, one second after it is 6h past its start", () => {
+    expect(next("nowhere", NOW_MS,
+      { ...published, scheduledStart: nowSec - 3600 },
+      { status: "suspended", scheduledStart: nowSec - 4 * 3600 })).toBe(2 * HOUR + 1000); // a resume slot lingers too
+  });
+  it("lands on the moment scheduledInfo drops the slot", () => {
+    for (const m of [{ ...published, scheduledStart: nowSec - 3600 }, { scheduledStart: nowSec - 3600 }]) {
+      const flip = nowSec + next("us-open", NOW_MS, m)! / 1000;
+      const midnight = nowSec + 12 * 3600; // the nominal New York slot outlives the viewer's (UTC) midnight
+      const shown = (sec: number) => scheduledInfo(schedMatch(m), sec, "us-open") != null;
+      if (flip < midnight) expect([shown(flip - 1), shown(flip)]).toEqual([true, false]);
+      else expect([flip, shown(flip)]).toEqual([midnight, true]);
+    }
+  });
+  it("is null when no slot is on display: all finished, retired already, or none at all", () => {
+    expect(next("nowhere", NOW_MS)).toBeNull();
+    expect(next("nowhere", NOW_MS, { status: "finished", ...published, scheduledStart: nowSec + 600 })).toBeNull();
+    expect(next("nowhere", NOW_MS, { status: "suspended", scheduledStart: nowSec - 7 * 3600 })).toBeNull();
   });
 });

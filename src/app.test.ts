@@ -279,7 +279,7 @@ describe("selecting an in-play match lights BOTH contenders' paths", () => {
 
   it("the /api/live overlay path (production shape) lights both contenders too", async () => {
     // The raw snapshot still says "scheduled"; only the Flashscore overlay (applyLivePatch in
-    // draw) flips the match live — pinnedPathIds must read the PATCHED snapshot, not the raw one.
+    // draw) flips the match live — the pin must read the PATCHED snapshot, not the raw one.
     const s = makeSyntheticSnapshot({ tour: "ATP", drawSize: 8, seed: 3, completedRounds: 1 });
     const m = s.matches["1-0"];
     s.players[m.p1!] = { ...s.players[m.p1!], name: JOIN_NAMES[0] }; // make the name-join resolve (see JOIN_NAMES)
@@ -385,7 +385,7 @@ describe("readout hiding while a match is selected (has-match)", () => {
     click(arc);
     expect(root.querySelector(".readout.has-match")).not.toBeNull();
 
-    // hover someone ELSE: updateReadout rewrites the element via outerHTML — roCls owns
+    // hover someone ELSE: the hover layer rewrites the element via outerHTML — its class list owns
     // the class, so the rewrite must re-emit it (a draw()-time class would be dropped here)
     const pinnedOcc = arc.dataset.occupant!;
     const other = [...root.querySelectorAll<HTMLElement>(".sunburst path.arc[data-occupant]")]
@@ -445,7 +445,7 @@ describe("pin lifecycle", () => {
 describe("mobile bottom-sheet invariant", () => {
   it("a closed drawer always reopens at peek, never expanded", async () => {
     const root = await mountApp();
-    const panel = () => root.querySelector(".leaderboard")!;
+    const panel = () => root.querySelector(".side")!;
 
     click(root.querySelector<HTMLElement>(".panel-fab")!);           // open (peek)
     expect(panel().classList.contains("open")).toBe(true);
@@ -574,7 +574,7 @@ describe("finalist pill + corner readout", () => {
     const final = Object.values(live.matches).find((m) => !m.nextMatchId)!;
     final.scheduledStart = Math.floor(Date.now() / 1000) + 8 * 86400;
     // SofaScore's provisional showpiece slots arrive flagged like this; display no longer depends
-    // on the flag (it governs hide rules only — the trust-at-any-distance rule is state.test.ts's).
+    // on the flag (it governs hide rules only — the trust-at-any-distance rule is derive/schedule.test.ts's).
     final.scheduledPrecise = true;
     installFetchStub({ snap: () => live });
     const root = await mountApp();
@@ -1073,7 +1073,7 @@ describe("ESC ladder (one layer per press, focus last)", () => {
     esc(); expect(root.querySelector(".mi-detail")).toBeNull();                    // 2: detail tier
     expect(root.querySelector(".match-strip")).not.toBeNull();
     esc(); expect(root.querySelector(".match-strip")).toBeNull();                  // 3: strip
-    esc(); expect(root.querySelector(".leaderboard.open")).toBeNull();             // 4: drawer
+    esc(); expect(root.querySelector(".side.open")).toBeNull();             // 4: drawer
     expect(litArcs(root).length).toBeGreaterThan(0);
     esc(); expect(litArcs(root).length).toBe(0);                                   // 5: pin
     expect(root.querySelector(".crumbs")).not.toBeNull();
@@ -1263,7 +1263,7 @@ describe("Help modal (sourced from docs/HELP.md)", () => {
 
     // Expand every section so its links join the tab order — jsdom focuses <button>/<a href>
     // reliably, so we assert wrap against those boundaries (the trap also counts <summary>).
-    const host = sheetEl.parentElement!;                          // helpHost (sibling of #app, under <body>)
+    const host = sheetEl.parentElement!;                          // the overlay's host (sibling of #app, under <body>)
     host.querySelectorAll<HTMLDetailsElement>(".help-sec").forEach((d) => (d.open = true));
     const stops = [...host.querySelectorAll<HTMLElement>('button:not([disabled]), summary, a[href]')]
       .filter((el) => { const d = el.closest("details"); return !d || (d as HTMLDetailsElement).open || el.tagName === "SUMMARY"; });
@@ -1298,7 +1298,7 @@ describe("Help modal (sourced from docs/HELP.md)", () => {
 
     click(helpBtn());                                             // …and opening Help must clear it
     await awaitOpen();
-    // The teeth: revert the openMenu-clear in setHelp and this line fails — the .dd-pop is left
+    // The teeth: stop clearing openMenu when Help opens and this line fails — the .dd-pop is left
     // rendered (root isn't redrawn) behind the now-inert background.
     expect(root.querySelector(".dd-pop")).toBeNull();             // dropdown gone, not stranded behind the modal
     expect(root.hasAttribute("inert")).toBe(true);
@@ -1718,7 +1718,7 @@ describe("live score overlay (/api/live)", () => {
       await waitFor(() => { if (ptsText(root)[0] !== "30") throw new Error("points not applied"); });
       const before = pbpCalls();
       ok = false;                                               // upstream pbp dies for good
-      await vi.advanceTimersByTimeAsync(32_000);                // ticks keep failing → lastPbp ages past 30s
+      await vi.advanceTimersByTimeAsync(32_000);                // ticks keep failing → the last game ages past 30s
       expect(pbpCalls()).toBeGreaterThan(before);
       served = { ...JOIN_RECORD, setsWon: [0, 0], sets: [[5, 5]], srv: 1 }; // overlay change → the next live tick redraws
       await vi.advanceTimersByTimeAsync(30_000);

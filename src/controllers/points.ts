@@ -3,7 +3,7 @@
 import { fetchPbp } from "../live";
 import type { CurrentGame, Match } from "../model";
 import { bestOfForTour, CHIP_LABEL, deriveContext, pointState } from "../points";
-import { currentSnap, drawKey, isLiveView, type AppState } from "./state";
+import { isLiveView, shownMatch, type AppState } from "./state";
 import { whileVisible } from "./timers";
 
 const POLL_MS = 8_000;
@@ -28,11 +28,8 @@ export function createPointTicker(
 
   /** The selected match with its live patch merged — undefined unless it is live and joined. */
   const target = (): JoinedMatch | undefined => {
-    const id = state.selectedMatchId;
-    const raw = id && isLiveView(state) ? currentSnap(state)?.matches[id] : undefined;
-    if (!raw) return undefined;
-    const m = { ...raw, ...state.livePatch[drawKey(state)]?.[raw.id] };
-    return m.status === "live" && m.flash ? (m as JoinedMatch) : undefined;
+    const m = state.selected && isLiveView(state) ? shownMatch(state, state.selected.matchId) : undefined;
+    return m?.status === "live" && m.flash ? (m as JoinedMatch) : undefined;
   };
 
   const apply = (m = target()): void => {
@@ -41,7 +38,7 @@ export function createPointTicker(
     if (!slot) return;
     const { home, away } = last.game;
     const pts = m.flash.homeIsP1 ? { p1: home, p2: away } : { p1: away, p2: home };
-    const { chip, chipFor } =
+    const point =
       pointState({ pts, serving: m.serving, ...deriveContext(m.score), bestOf: bestOfForTour(state.tour) });
     for (const side of ["p1", "p2"] as const) {
       const el = slot.querySelector(`.ms-pts[data-side="${side}"]`);
@@ -49,11 +46,11 @@ export function createPointTicker(
     }
     const chipEl = slot.querySelector<HTMLElement>(".ms-chip");
     if (chipEl) {
-      chipEl.hidden = chip == null;
-      chipEl.textContent = chip ?? "";
-      if (chip != null) { // pointState always pairs chip with chipFor
-        chipEl.dataset.for = chipFor!;
-        chipEl.setAttribute("aria-label", CHIP_LABEL[chip]);
+      chipEl.hidden = !point;
+      chipEl.textContent = point?.chip ?? "";
+      if (point) {
+        chipEl.dataset.for = point.side;
+        chipEl.setAttribute("aria-label", CHIP_LABEL[point.chip]);
       } else {
         delete chipEl.dataset.for;
         chipEl.removeAttribute("aria-label");

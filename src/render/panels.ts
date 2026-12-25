@@ -48,7 +48,7 @@ export function renderLeaderboard(rows: LeaderRow[]): string {
         })
         .join("");
   return (
-    `<aside class="leaderboard">${sheetBar()}<h2>Most time on court</h2>` +
+    `<aside class="panel leaderboard">${sheetBar()}<h2>Most time on court</h2>` +
     (sparse
       ? `<div class="panel-empty">No duration data for this event yet</div>`
       : `<ol class="lb-list">${items}</ol>`) +

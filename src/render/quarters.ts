@@ -3,8 +3,8 @@
 import { flagAssetUrl } from "../flags";
 import { escapeHtml } from "./html";
 
-/** Pre-resolved quarter-owner corner label (the app maps state's QuarterOwner to display
- *  fields). Order matters: index 0-3 → TR/BR/BL/TL corner and the Q1-Q4 caption. */
+/** Pre-resolved quarter-owner corner label (view.ts fills it from derive/bracket.ts's QuarterOwner). Order
+ *  matters: index 0-3 → TR/BR/BL/TL corner and the Q1-Q4 caption. */
 export interface QuarterLabel {
   nodeId: string;          // r.0.0 (TR), r.0.1 (BR), r.1.0 (BL), r.1.1 (TL)
   playerId: string | null; // null = all-TBD quarter → caption-only label, still tappable
@@ -43,7 +43,6 @@ const quarterAria = (q: QuarterLabel, i: number) =>
  *  Font sizes live in CSS, not attributes, so the ≤720px media bump works. */
 export function renderQuarterCorners(quarters: QuarterLabel[], c: number): string {
   return quarters
-    .slice(0, 4)
     .map((q, i) => {
       const sx = i < 2 ? 1 : -1;              // r.0.* fills the right half (angle 0 at 12 o'clock, clockwise)
       const sy = i === 0 || i === 3 ? -1 : 1; // TR (r.0.0) and TL (r.1.1) are the top corners
@@ -85,7 +84,7 @@ export function renderQuarterCorners(quarters: QuarterLabel[], c: number): strin
  *  delegation (zero new JS) and the app renders them beside the chart whenever the
  *  corner labels show (i.e. never while already focused). */
 export function renderQuarterFocusButtons(quarters: QuarterLabel[]): string {
-  return quarters.slice(0, 4)
+  return quarters
     .map((q, i) =>
       `<button class="sr-only q-owner-btn" data-action="focus" data-id="${escapeHtml(q.nodeId)}">${escapeHtml(quarterAria(q, i))}</button>`)
     .join("");

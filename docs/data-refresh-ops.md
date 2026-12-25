@@ -230,8 +230,8 @@ Mac cycle.
 > Vercel transpiles `api/live.ts` to ESM **without bundling** — Node's ESM loader requires explicit
 > `.js` extensions on relative imports (it won't infer `.ts` source resolves to `.js` output).
 > Omitting one crashes the function at cold start with `ERR_MODULE_NOT_FOUND`, invisible in local
-> dev/build and only surfacing on Vercel. `tests/api-esm.test.ts` walks the import chain of every
-> function and fails on such an import.
+> dev and tests. `tsconfig.api.json` type-checks `api/` by Node's own resolution rules, so
+> `pnpm build` and `pnpm typecheck` fail on such an import.
 
 ## Does it show on the site?
 

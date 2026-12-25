@@ -19,19 +19,18 @@
 
 /* A not-yet-played ("pending") arc keeps the faded + dashed .arc.projected look in EVERY lens — the
    grey NEUTRAL fill (color.ts) is what marks it in the Time lens, NOT a different stroke — so the
-   unplayed bracket reads as the same dashed scaffold here as under Seed/Country. No .arc.pending
-   stroke override on purpose; the class persists only as the legend's hasPending hook. */
+   unplayed bracket reads as the same dashed scaffold here as under Seed/Country. */
 /* A live match is heat-coloured by its current time but carries no winner yet; an eliminated
    occupant's result is decided but over. Both recede via transparency (a border read as noise).
    .arc.live also drops the projected dashes — it's live, not a forecast. */
 .arc.live, .arc.out { opacity: .5; }
 .arc.live { stroke: var(--bg); stroke-width: .5px; stroke-dasharray: none; }
-/* Option A — the static in-progress hatch tiled over a live arc (renderSunburst paints a second
+/* The static in-progress hatch tiled over a live arc (renderSunburst paints a second
    path with fill:url(#liveHatch) on top). This is the redundant, non-colour, motion-free cue that
    makes "live" legible without colour or animation and distinct from the dimmed-out tier. */
 .arc-hatch { pointer-events: none; }
 .live-hatch-line { stroke: var(--text); stroke-width: 1.1; opacity: .5; }
-/* Option B — a slow opacity "breathing" pulse draws the eye to a live match. Opacity-only
+/* A slow opacity "breathing" pulse draws the eye to a live match. Opacity-only
    (compositor-cheap), ~3 s (well under the 3 Hz seizure threshold), never scaling/blinking/red.
    The hatch above is the static floor, so reduced-motion (and hover-dim) just drop the pulse. */
 /* trough stays at the .5 static floor (≥ the .45 plain-projected opacity) so a live arc is never
@@ -148,7 +147,7 @@
 @media (max-width: 720px) {
   .stage { flex-direction: column; }
 
-  /* the readout docks as a strip above the chart (see .readout below); the svg flexes
+  /* the readout docks as a strip above the chart (readout.css); the svg flexes
      into whatever height remains — no vh floor, so the shell can never overflow */
   .sunburst { min-height: 0; }
   .sunburst svg { flex: 1; min-height: 0; height: auto; }

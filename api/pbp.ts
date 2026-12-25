@@ -1,4 +1,4 @@
-import type { ApiRequest, ApiResponse } from "./_http";
+import type { ApiRequest, ApiResponse } from "./_http.js";
 import { fetchFeed, parseCurrentGame } from "./_flashscore.js"; // .js REQUIRED: see api/live.ts
 
 export default async function handler(req: ApiRequest, res: ApiResponse): Promise<void> {

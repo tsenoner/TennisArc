@@ -64,10 +64,9 @@ export function playedLocalDurationSec(time: Record<string, number | undefined>)
  * Best-estimate on-court seconds for a FINISHED/RETIRED match from SofaScore's per-set `time.periodN`,
  * healing the rain/curfew-suspension corruption. When play is suspended (e.g. the 11pm Wimbledon
  * curfew) and resumes the next day, the single set that spanned the stoppage absorbs the entire
- * overnight wall-clock gap (~16–18h) while every other set stays a normal ~40–60min. The previous
- * logic summed all periods and, finding the total over the 6h bound, nulled the whole match — so a
- * completed first-rounder rendered as an unplayed grey scaffold for days until Sackmann's official
- * minutes arrived. Instead: sum the plausible sets (≤ MAX_SET_SEC) and estimate each inflated set as
+ * overnight wall-clock gap (~16–18h) while every other set stays a normal ~40–60min. Summing
+ * all periods would then exceed the 6h bound and leave a completed match without a duration, drawn as
+ * unplayed until Sackmann's official minutes arrive days later. Instead: sum the plausible sets (≤ MAX_SET_SEC) and estimate each inflated set as
  * the mean of the plausible ones, giving a realistic duration immediately that Sackmann later refines.
  *
  * Returns null when there's no usable signal — no period entries; EVERY set implausibly long (can't

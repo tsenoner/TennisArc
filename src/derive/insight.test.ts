@@ -16,7 +16,6 @@ describe("matchInsight", () => {
     if (m.winner === "p2") s.matches["0-0"].score = [{ p1: 6, p2: 4 }, { p1: 6, p2: 7, tb: 5 }, { p1: 3, p2: 6 }];
     const ins = matchInsight(s, "0-0", timeOnCourt(s), 1_700_000_000)!;
     expect(ins.upset).toBe(true);
-    expect(ins.badges).toContain("Upset");
     expect(ins.badges).toContain("From a set down");
     expect(ins.badges.some((b) => /tiebreak/.test(b))).toBe(true);
     expect(ins.eloLine).toMatch(/ELO favoured/);

@@ -1,7 +1,7 @@
 import type { Player, PlayerElo } from "../src/model";
 import { winProbability } from "../src/derive/player";
 import { fullKey, sigKey } from "../src/names";
-import { isRetirement, sortEloRows, type EloMatchRow } from "./elo-rows";
+import { isRetirement, type EloMatchRow } from "./elo-rows";
 
 // Surface-aware Elo computed from Jeff Sackmann's FULL match history (every event per tour, not just
 // slams). Ratings are frozen at each slam's start date, then joined into the snapshot players' `elo`
@@ -118,14 +118,6 @@ export function layoffCurve(dock: LayoffDock, days: number): number {
   return dock.minPenalty + (dock.maxPenalty - dock.minPenalty) * t;
 }
 
-/** Elo dock for `activeDays` of competitive-season inactivity given a player's pre-dock `rating`. Zero
- *  below the ~8-week trigger OR below the rating floor (TA docks only players who were rated ~1900+).
- *  This is the SINGLE-layoff form; serial layoffs use the combine-and-differential logic in the engine. */
-export function layoffPenalty(dock: LayoffDock, activeDays: number, rating: number): number {
-  if (rating < dock.ratingFloor || activeDays < dock.triggerDays) return 0;
-  return layoffCurve(dock, activeDays);
-}
-
 /**
  * Tennis Abstract's surface Elo is a flat 50/50 blend of overall and a pure single-surface rating
  * (TA report page + Heavy Topspin 2017/2019: "50/50 worked for each surface"), applied at ALL sample
@@ -207,20 +199,8 @@ export class EloEngine {
     const mW = this.recoveryMult(w);
     const mL = this.recoveryMult(l);
 
-    // Overall: symmetric update, each side with its own K from its own prior count (× recovery boost).
-    const eW = winProbability(w.overall, l.overall);
-    const kW = kFactor(w.overallN) * mW;
-    const kL = kFactor(l.overallN) * mL;
-    w.overall += kW * (1 - eW);
-    l.overall += kL * (0 - (1 - eW)); // expectation for the loser is (1 - eW)
-    w.overallN += 1;
-    l.overallN += 1;
-
-    const surf = row.surface;
-    if (surf === "Hard") this.surfaceUpdate(w, l, "hard", "hardN", mW, mL);
-    else if (surf === "Clay") this.surfaceUpdate(w, l, "clay", "clayN", mW, mL);
-    else if (surf === "Grass") this.surfaceUpdate(w, l, "grass", "grassN", mW, mL);
-    // Unknown/empty surface: overall-only (already applied above).
+    this.rate(w, l, "overall", mW, mL);
+    if (row.surface) this.rate(w, l, row.surface.toLowerCase() as "hard" | "clay" | "grass", mW, mL);
 
     // Count this match toward each side's recovery window, then record activity for the extraction dock.
     if (w.recoveryLeft > 0) w.recoveryLeft -= 1;
@@ -274,21 +254,15 @@ export class EloEngine {
     return 1 + (dock.recoveryMult - 1) * (s.recoveryLeft / dock.recoveryMatches);
   }
 
-  private surfaceUpdate(
-    w: RatingState,
-    l: RatingState,
-    rk: "hard" | "clay" | "grass",
-    nk: "hardN" | "clayN" | "grassN",
-    mW = 1,
-    mL = 1,
-  ): void {
-    const eW = winProbability(w[rk], l[rk]);
-    const kW = kFactor(w[nk]) * mW;
-    const kL = kFactor(l[nk]) * mL;
-    w[rk] += kW * (1 - eW);
-    l[rk] += kL * (0 - (1 - eW));
-    w[nk] += 1;
-    l[nk] += 1;
+  /** One symmetric update of a single rating: each side moves by its own K, from its own prior count
+   *  (x its recovery boost). */
+  private rate(w: RatingState, l: RatingState, key: "overall" | "hard" | "clay" | "grass", mW: number, mL: number): void {
+    const n = `${key}N` as const;
+    const gain = 1 - winProbability(w[key], l[key]);
+    w[key] += kFactor(w[n]) * mW * gain;
+    l[key] -= kFactor(l[n]) * mL * gain;
+    w[n] += 1;
+    l[n] += 1;
   }
 }
 
@@ -313,9 +287,6 @@ export function openGapDock(
 
 export interface ComputedElo extends PlayerElo {
   overall: number;
-  hard: number | null;
-  clay: number | null;
-  grass: number | null;
   /** A representative source name for this rating, used to build the sigKey fallback in apply. */
   name: string;
 }
@@ -399,19 +370,6 @@ export function computeRatingsAsOfSorted(
     if (v.runnerUp === 0 || v.n >= v.runnerUp * AMBIGUITY_DOMINANCE) byName.set(k, v.elo);
   }
   return { byId, byName };
-}
-
-/**
- * Compute frozen ratings as of `cutoffDate`: sort rows into deterministic order, then replay. Thin
- * wrapper so a shuffled input yields byte-identical output via `sortEloRows`; equal to
- * `computeRatingsAsOfSorted(sortEloRows(rows), cutoffDate, config)`.
- */
-export function computeRatingsAsOf(
-  rows: EloMatchRow[],
-  cutoffDate: number,
-  config: EloConfig = DEFAULT_ELO_CONFIG,
-): ComputedRatings {
-  return computeRatingsAsOfSorted(sortEloRows(rows), cutoffDate, config);
 }
 
 /**

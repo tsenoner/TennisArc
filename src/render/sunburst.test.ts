@@ -26,14 +26,6 @@ describe("renderSunburst", () => {
     expect(svg).toContain("arc projected");
   });
 
-  it("marks no-court-time arcs with the pending class on every lens", () => {
-    const s = makeSyntheticSnapshot({ tour: "ATP", drawSize: 8, seed: 1, completedRounds: 0 });
-    const arcs = layout(buildSunburst(s), 150);
-    expect(renderSunburst(arcs, colorScale("time", s), 340)).toContain("pending");
-    // projections carry no seed hue forward — the scaffold applies on the seed lens too
-    expect(renderSunburst(arcs, colorScale("seed", s), 340)).toContain("pending");
-  });
-
   it("marks a live match arc with the live class (active, coloured, no winner name)", () => {
     const liveArc: LayoutArc = {
       id: "r.0", matchId: "1-0", occupant: "p0", projected: true, live: true,
@@ -196,7 +188,7 @@ describe("renderSunburst — on-arc scheduled labels", () => {
   });
 
   it("shortens a cramped past-day precise tag to its date, never a bare day-of-month digit", () => {
-    // A sliver arc forces the shortForm fallback: "1 Jul 13:40" must degrade to "1 Jul", not "1"
+    // A sliver arc forces the tag's `short` form: "1 Jul 13:40" must degrade to "1 Jul", not "1"
     // (the first-word rule that turns "Tmrw 14:30" into "Tmrw" would strand a meaningless digit).
     const html = renderSunburst([arc({ x0: 0, x1: 0.05 })], color, 700, labels(() => pair("1 Jul 13:40", "Wed 1 Jul 13:40")));
     expect(html).toContain(">1 Jul<");

@@ -4,7 +4,7 @@
 // iOS back-swipe always exits focus in a single step, and the shared view rides along untouched.
 import { buildSunburst, nodeAt } from "../derive/bracket";
 import { buildRoute, parseRoute, resolveRoute, type Route } from "../route";
-import { closeMatch, currentSnap, drawKey, type AppState, type DrawRef } from "./state";
+import { currentSnap, drawKey, type AppState, type DrawRef } from "./state";
 
 export interface Navigation {
   /** Settle a URL's candidate view against the loaded manifest and canonicalize the URL in place, so
@@ -55,7 +55,7 @@ export function createNavigation(
   // would race the async popstate.
   const resetSelection = (): void => {
     state.focusId = undefined; ownsEntry = false;
-    closeMatch(state);
+    state.selected = undefined;
     state.selectedCountry = undefined; state.pinnedId = undefined;
     state.loadFailed = false; // the Retry state is per-view: a switched-to draw starts from the spinner
   };

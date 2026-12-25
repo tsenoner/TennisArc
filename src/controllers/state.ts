@@ -12,6 +12,10 @@ export interface DrawRef { tour: Tour; year: number; slam: string; }
 
 export type Menu = "slam" | "lens";
 
+/** The match in the strip and the arc it was picked from. `expanded` is its detail tier (the strip's
+ *  "Details ▾"), kept in here so that it cannot outlive its match. */
+export interface Selection { matchId: string; nodeId: string; expanded: boolean; }
+
 export interface AppState extends DrawRef { // year 0 = not resolved against the manifest yet
   index: SlamIndex | undefined;
   snapshots: Record<string, Snapshot>;
@@ -19,14 +23,11 @@ export interface AppState extends DrawRef { // year 0 = not resolved against the
   colorDim: ColorDim;
   seedSort: SeedSort;
   focusId: string | undefined;
-  selectedMatchId: string | undefined;
-  selectedNodeId: string | undefined;
-  detailExpanded: boolean;  // match detail tier (strip's "Details ▾"): in-flow on desktop, bottom sheet on phones
+  selected: Selection | undefined;
   selectedCountry: string | undefined;
   theme: Theme;
   openMenu: Menu | undefined;
-  panelOpen: boolean;
-  panelExpanded: boolean;   // mobile bottom sheet: peek (false) vs tall (true)
+  panel: "closed" | "peek" | "tall"; // the lens drawer (a bottom sheet; phones only)
   pinnedId: string | undefined; // tap/click-pinned player: path stays lit, readout names them
   helpOpen: boolean;        // the Help modal (sourced from docs/HELP.md) — global overlay
   loadFailed: boolean;      // nothing renderable AND the last fetch failed → draw() shows Retry, not a spinner
@@ -40,9 +41,9 @@ export function initialState(route: Partial<Route>, theme: Theme): AppState {
   return {
     tour: route.tour ?? "ATP", year: 0, slam: "", index: undefined, snapshots: {}, livePatch: {},
     colorDim: route.view ?? "time", seedSort: route.sub ?? "seed", theme,
-    focusId: undefined, selectedMatchId: undefined, selectedNodeId: undefined, detailExpanded: false,
+    focusId: undefined, selected: undefined,
     selectedCountry: undefined, pinnedId: undefined,
-    openMenu: undefined, panelOpen: false, panelExpanded: false, helpOpen: false,
+    openMenu: undefined, panel: "closed", helpOpen: false,
     loadFailed: false, refreshing: undefined, refreshFailed: undefined,
   };
 }
@@ -62,8 +63,8 @@ export function shownSnap(s: AppState): Snapshot | undefined {
   return snap && isLiveView(s) ? applyLivePatch(snap, s.livePatch[drawKey(s)]) : snap;
 }
 
-/** EVERY dismissal of a selected match routes through here — the detail tier must never
- *  survive its match (a stale detailExpanded would pre-expand the next match's sheet). */
-export function closeMatch(s: AppState): void {
-  s.selectedMatchId = undefined; s.selectedNodeId = undefined; s.detailExpanded = false;
+/** One match of it: the same gate and overlay, without rebuilding the snapshot around it. */
+export function shownMatch(s: AppState, id: string): Match | undefined {
+  const m = currentSnap(s)?.matches[id];
+  return m && isLiveView(s) ? { ...m, ...s.livePatch[drawKey(s)]?.[id] } : m;
 }

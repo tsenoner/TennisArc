@@ -45,7 +45,7 @@ export function matchInsight(
   const m = s.matches[matchId];
   if (!m) return null;
   const surface = s.tournament.surface;
-  const ref = s.generatedAt ?? new Date().toISOString(); // ages/birthdays reference only — never gates scheduled display
+  const ref = s.generatedAt; // ages/birthdays reference only — never gates scheduled display
   const p1 = insightSide(s, m.p1, surface, time, ref);
   const p2 = insightSide(s, m.p2, surface, time, ref);
   const badges: string[] = [];
@@ -62,7 +62,7 @@ export function matchInsight(
     const pct = Math.round(winProbability(favElo, othElo) * 100);
     const diff = Math.round(favElo - othElo);
     eloLine = `${surface}-ELO favoured ${fav.name} ${pct}% (+${diff})`;
-    if (m.winner && m.winner !== favSide) { upset = true; badges.push("Upset"); }
+    if (m.winner && m.winner !== favSide) upset = true;
   }
   if (m.winner && m.score && m.score.length) {
     const won = (set: SetScore) => (m.winner === "p1" ? set.p1 > set.p2 : set.p2 > set.p1);

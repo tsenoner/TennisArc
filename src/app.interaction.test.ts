@@ -838,6 +838,44 @@ describe("polling and wall-clock timers", () => {
     await tick(65_000);
     expect(tags()).toBe(0);
   });
+  it("only a draw with a time to show redraws at midnight, even when just the overlay supplies it", async () => {
+    vi.setSystemTime(new Date("2026-06-15T23:59:00.000Z"));
+    const heldOver = rec({ stage: 3, interrupted: true, resumesAt: Date.UTC(2026, 5, 16, 11) / 1000 });
+    net({
+      index: LIVE,
+      snap: (t, y, s) => { // everything decided but 0-0, which the snapshot still has in play
+        const x = liveSnap(t, y, s), full = snapFor(t, y, s);
+        x.matches = { ...full.matches, "0-0": { ...full.matches["0-0"], status: "live", winner: null } };
+        return x;
+      },
+      live: async (_t, s) => ({ matches: s === "wimbledon" ? [heldOver] : [] }),
+    });
+    const tag = () => $(".arc-sched")?.textContent;
+    await mount("/atp/2026/wimbledon");
+    expect(tag()).toContain("Tmrw");
+    await tick(62_000);
+    expect(tag()).toContain("Today");
+
+    vi.setSystemTime(new Date("2026-06-16T23:59:00.000Z"));
+    await mount("/atp/2025/australian-open");
+    const chart = $(".chart");
+    expect(chart).toBeTruthy();
+    await tick(62_000);
+    expect($(".chart")).toBe(chart);
+  });
+  it("a resume slot only the overlay supplied still retires once the feed has gone quiet", async () => {
+    vi.setSystemTime(new Date("2026-06-15T12:00:00.000Z"));
+    let up = true;
+    const heldOver = rec({ stage: 3, interrupted: true, resumesAt: Date.UTC(2026, 5, 15, 12, 1) / 1000 });
+    net({ index: LIVE, snap: liveSnap, live: async (_t, s) => (up && s === "wimbledon" ? { matches: [heldOver] } : null) });
+    await mount("/atp/2026/wimbledon");
+    expect(tags()).toBeGreaterThan(0);
+    up = false;
+    await tick(6 * 3600_000 + 50_000);
+    expect(tags()).toBeGreaterThan(0);
+    await tick(20_000);
+    expect(tags()).toBe(0);
+  });
 });
 
 describe("points in the strip", () => {

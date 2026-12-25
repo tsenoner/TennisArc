@@ -36,10 +36,9 @@ export function renderControls(opts: {
     const slamsHere = slamsForYear(opts.index, opts.year, opts.tour);
     const slamBtn = (s: (typeof slamsHere)[number], menu = false) => {
       const on = opts.slam === s.slam;
-      const off = s.entry ? "" : " disabled";
       const live = s.entry?.status === "live" ? " live" : "";
       const a11y = menu ? ` role="menuitemradio" aria-checked="${on}"` : (on ? ' aria-current="true"' : "");
-      return `<button data-action="slam" data-slam="${s.slam}" class="ctrl slam${on ? " active" : ""}${live}"${off ? " disabled" : ""}${a11y} title="${s.entry ? escapeHtml(s.entry.name) : s.slam + " — not available"}">${s.abbr}</button>`;
+      return `<button data-action="slam" data-slam="${s.slam}" class="ctrl slam${on ? " active" : ""}${live}"${s.entry ? "" : " disabled"}${a11y} title="${s.entry ? escapeHtml(s.entry.name) : s.slam + " — not available"}">${s.abbr}</button>`;
     };
     const inner = (menu: boolean) =>
       yearStep(-1, prevY, menu) + `<span class="yr">${opts.year}</span>` + yearStep(1, nextY, menu) +
@@ -87,7 +86,7 @@ export function renderControls(opts: {
 
 export function renderLegend(dim: ColorDim, seedSort: SeedSort = "seed", hasPending = false): string {
   // Early in a slam the wheel is mostly "not yet played" grey — name it so the scaffold doesn't
-  // read as a gap. Every lens has the pending tier now: projections carry no hue anywhere.
+  // read as a gap. Every lens has the pending tier: projections carry no hue anywhere.
   const pendingKey = hasPending
     ? `<span class="legend-key"><i class="legend-pending" aria-hidden="true"></i>not played yet</span>` : "";
   if (dim === "country") return `<div class="legend">Colour: nationality${pendingKey}</div>`;

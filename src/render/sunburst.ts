@@ -1,6 +1,5 @@
 // The wheel itself, as one self-contained SVG string.
 import { arc as d3arc } from "d3-shape";
-import type { ColorFn } from "../color";
 import type { ArcSched } from "../derive/schedule";
 import type { LayoutArc } from "../layout";
 import { emitArcLabel, pt, type LabelSink } from "./arc-label";
@@ -18,7 +17,7 @@ const arcGen = d3arc<LayoutArc>()
   .padAngle(PAD_ANGLE)
   .padRadius(PAD_RADIUS);
 
-// A diagonal "in-progress" hatch tiled over live-match arcs (Option A): a STATIC, non-colour,
+// A diagonal "in-progress" hatch tiled over live-match arcs: a STATIC, non-colour,
 // non-motion redundant cue (WCAG 1.4.1) — distinct from the dimmed-out tier and legible without
 // colour perception or animation. Line colour/opacity is themed in CSS (.live-hatch-line).
 // The line sits at the tile's mid-x (2.5), not its edge (0): a stroke on the x=0 boundary has its
@@ -76,7 +75,7 @@ export interface SunburstOptions {
 /** Render the sunburst as a self-contained SVG string (centred), with optional write-once
  *  curved labels, a 12-o'clock round axis, and quarter-owner corner handles. */
 export function renderSunburst(
-  arcs: LayoutArc[], color: ColorFn, size: number,
+  arcs: LayoutArc[], color: (arc: LayoutArc) => string, size: number,
   { labels, rings = [], quarters, eliminated }: SunburstOptions = {},
 ): string {
   const c = size / 2;
@@ -98,13 +97,12 @@ export function renderSunburst(
   const paths = arcs
     .map((a) => {
       const d = arcGen(a) ?? "";
-      // Arc emphasis tiers (all presentation): .pending = no court time yet (grey dashed scaffold);
+      // Arc emphasis tiers (all presentation): .projected = not decided yet (dashed);
       // .live = match in progress (coloured by its current time, transparent + a static hatch overlay
       // below, optionally breathing); .out = a decided occupant who is eliminated, dimmed so the
       // players still in stand out. A live arc is projected (no winner) so it carries no on-arc name;
       // the hatch is what keeps live distinct from the equally-transparent .out tier.
       const cls = (a.projected ? "arc projected" : "arc")
-        + (color.pending?.(a) ? " pending" : "")
         + (a.live ? " live" : "")
         + (a.suspended ? " suspended" : "")
         + (!a.projected && a.occupant && eliminated?.has(a.occupant) ? " out" : "");

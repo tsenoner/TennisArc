@@ -4,14 +4,14 @@ import type { MatchInsight } from "../derive/insight";
 import { renderMatchDetail, renderMatchStrip } from "./match";
 
 const NOW = 1_782_999_600; // Thu 02 Jul 2026, 13:40 UTC — the shared reference clock for every call below
-const opts = { expanded: false, focused: false, nowSec: NOW };
+const opts = { expanded: false, nowSec: NOW };
 const base: MatchInsight = {
   roundName: "Final", surface: "Clay", status: "finished", winner: "p1",
   score: [{ p1: 4, p2: 6 }, { p1: 7, p2: 6, tb: 5 }, { p1: 6, p2: 3 }],
   durationSec: 11760, durationProvisional: false,
   p1: { name: "Carlos Alcaraz", country: "ESP", seed: 2, ranking: 2, elo: 2106, roundReached: 7, age: 22, birthday: "5 May", birthdayNear: true },
   p2: { name: "Jannik Sinner", country: "ITA", seed: 1, ranking: 1, elo: 2215, roundReached: 6, age: 24, birthday: "16 Aug", birthdayNear: false },
-  badges: ["Upset", "From a set down", "1 tiebreak", "Marathon"], upset: true,
+  badges: ["From a set down", "1 tiebreak", "Marathon"], upset: true,
   eloLine: "Clay-ELO favoured Jannik Sinner 65% (+109)",
   aces: [9, 12], doubleFaults: [3, 2], scheduled: null, live: null,
 };
@@ -62,7 +62,7 @@ describe("renderMatchStrip", () => {
   });
 
   it("flips the Zoom button to Reset zoom while focused — empty-id focus, NOT the nuclear reset", () => {
-    const html = renderMatchStrip(base, "r.0.1", { expanded: true, focused: true, nowSec: NOW });
+    const html = renderMatchStrip(base, "", { expanded: true, nowSec: NOW });
     expect(html).toContain("Reset zoom");
     expect(html).toContain('data-action="focus" data-id=""'); // routes through setFocus(undefined)
     expect(html).not.toContain('data-action="reset"');        // pin + match must survive the un-zoom
@@ -178,7 +178,7 @@ describe("renderMatchStrip — live current-game block", () => {
     live: { serving: "p1" },
     ...over,
   });
-  const liveOpts = { expanded: false, focused: false, nowSec: 1_750_000_000 };
+  const liveOpts = { expanded: false, nowSec: 1_750_000_000 };
 
   it("renders the points placeholders, separator and hidden chip for a live match", () => {
     const html = renderMatchStrip(liveIns(), "r.0", liveOpts);

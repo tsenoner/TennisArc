@@ -97,7 +97,7 @@ export function cumulativeOnCourt(s: Snapshot): CumulativeTime {
   return {
     through: (pid, round) => {
       const arr = prefix.get(pid);
-      if (!arr || !arr.length) return 0;
+      if (!arr) return 0;
       return arr[Math.max(0, Math.min(round, arr.length - 1))];
     },
     max,
