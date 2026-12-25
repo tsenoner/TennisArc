@@ -1,11 +1,21 @@
-import { buildSunburst, timeOnCourt, timeLeaderboard, labelAnchors, surfaceElo, seedProgress, countryBreakdown, nationOf, matchInsight, ageOn, birthdayInWindow, formatBirthday, sectionTitle, surname, roundAbbrev, quarterOwners, eliminatedSet, scheduledInfo, msToVenueMidnight, msToNextSchedFlip, type NationRow, type PlayerTime, type SeedSort, type SunNode } from "./state";
+import { buildSunburst, labelAnchors, quarterOwners, roundAbbrev, sectionTitle, type SunNode } from "./derive/bracket";
+import { matchInsight } from "./derive/insight";
+import { birthFacts, nationOf, surfaceElo, surname } from "./derive/player";
+import { formatScheduledArc, msToNextSchedChange, scheduledInfo, type ArcSched } from "./derive/schedule";
+import {
+  countryBreakdown, eliminatedSet, seedProgress, timeLeaderboard, timeOnCourt,
+  type NationRow, type PlayerTime, type SeedSort,
+} from "./derive/standings";
 import { layout } from "./layout";
 import { colorScale, type ColorDim } from "./color";
+import { renderControls, renderLegend } from "./render/controls";
+import { renderMatchDetail, renderMatchStrip } from "./render/match";
+import { renderCountryPanel, renderLeaderboard, renderPanelFab, renderSeedPanel } from "./render/panels";
+import { renderQuarterFocusButtons } from "./render/quarters";
 import {
-  renderSunburst, renderControls, renderLegend, renderLeaderboard, renderReadout, renderNationReadout, renderCenterId,
-  renderCenterSection, renderCrumbs, renderQuarterFocusButtons,
-  renderSeedPanel, renderCountryPanel, renderMatchStrip, renderMatchDetail, renderPanelFab, formatScheduledArc, startOfLocalDay, type ArcSched, type ReadoutInfo,
-} from "./render";
+  renderCenterId, renderCenterSection, renderCrumbs, renderNationReadout, renderReadout, type ReadoutInfo,
+} from "./render/readout";
+import { renderSunburst } from "./render/sunburst";
 import { flagAssetUrl } from "./flags";
 import { loadTheme, saveTheme, applyTheme, nextTheme, type Theme } from "./theme";
 import { fetchSnapshot, fetchIndex } from "./api";
@@ -158,9 +168,7 @@ export function createApp(root: HTMLElement): () => void {
       eloLabel: elo != null ? `${snap.tournament.surface} ELO ${Math.round(elo)}` : "",
       roundLabel, sec: t?.sec ?? 0, provisional: t?.provisional ?? false,
       projected: isChamp && champProjected,
-      age: ageOn(p.birthdate, snap.generatedAt),
-      birthday: formatBirthday(p.birthdate),
-      birthdayNear: birthdayInWindow(p.birthdate, snap.generatedAt),
+      ...birthFacts(p.birthdate, snap.generatedAt),
     };
   };
 
@@ -482,7 +490,7 @@ export function createApp(root: HTMLElement): () => void {
     root.innerHTML =
       renderControls(controlsOpts()) +
       `<div class="stage">` +
-        `<div class="sunburst">${crumbs}${strip}<div class="chart" tabindex="-1">${renderSunburst(arcs, color, SIZE, { anchors, text: labelText, image: labelImage, sched: schedLabel }, rings, qLabels, eliminated)}` +
+        `<div class="sunburst">${crumbs}${strip}<div class="chart" tabindex="-1">${renderSunburst(arcs, color, SIZE, { labels: { anchors, text: labelText, image: labelImage, sched: schedLabel }, rings, quarters: qLabels, eliminated })}` +
           centerId + `</div>` + (qLabels ? renderQuarterFocusButtons(qLabels) : "") + roFloat + `</div>` +
         `<div class="side">${panel}</div>` +
       `</div>` +
@@ -1137,16 +1145,8 @@ export function createApp(root: HTMLElement): () => void {
   // Re-armed after every draw, not just after it fires: the resume instant below comes from the
   // CURRENT data, so a newly suspended match (or a rewritten resume slot) must retime the tick.
   const armGate = () => {
-    const now = new Date();
     const snap = state.snapshots[snapKey(state.tour, state.year, state.slam)];
-    const msToTick = Math.min(
-      startOfLocalDay(now, 1) - now.getTime(),                                     // next local midnight
-      msToVenueMidnight(now.getTime(), state.slam)                                 // next venue midnight (hide-gate flip)
-        ?? (Math.floor(now.getTime() / 86_400_000) + 1) * 86_400_000 - now.getTime(), // unknown slam: UTC fallback
-      // A published slot going stale — the hide gate that flips on a per-match time rather than a
-      // day boundary, and the one nothing else would redraw for (see state.ts).
-      snap ? msToNextSchedFlip(snap, now.getTime()) ?? Infinity : Infinity,
-    );
+    const msToTick = msToNextSchedChange(snap, state.slam, Date.now());
     clearTimeout(gateTimer);
     gateTimer = window.setTimeout(() => { draw(); armGate(); }, msToTick + 1000);
   };

@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { parseRoute, buildRoute, type Route } from "./route";
 import type { ColorDim } from "./color";
-import type { SeedSort } from "./state";
+import type { SeedSort } from "./derive/standings";
 
 describe("parseRoute — path (the resource)", () => {
   it("reads tour/year/slam from a bare path", () => {

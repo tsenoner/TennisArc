@@ -1,7 +1,8 @@
 import { interpolateRgbBasis } from "d3-interpolate";
 import type { Snapshot } from "./model";
 import type { Theme } from "./theme";
-import { cumulativeOnCourt, eloRank, nationOf, type SeedSort } from "./state";
+import { nationOf } from "./derive/player";
+import { cumulativeOnCourt, eloRank, type SeedSort } from "./derive/standings";
 
 export type ColorDim = "time" | "seed" | "country";
 export const COLOR_DIMS: ColorDim[] = ["time", "seed", "country"];
@@ -32,65 +33,49 @@ const COUNTRY_HL = { dark: "#4ea1ff", light: "#1b63b4" } as const;   // keep in 
  *  and whether the arc is a projection (no decided result feeding it yet). */
 export interface ArcColorInput { occupant: string | null; depth: number; projected: boolean; live?: boolean; suspended?: boolean; }
 /** Maps an arc to a fill. Every lens exposes `pending`: arcs with nothing DECIDED to colour
- *  (unknown occupant, pure projection, or zero court time on the Time lens), which render.ts
+ *  (unknown occupant, pure projection, or zero court time on the Time lens), which the renderer
  *  styles as the `.arc.pending` grey scaffold. A projection is a guess, so it never carries a
  *  lens hue forward — the one exception is an in-play (live/suspended) arc, which is happening,
  *  not forecast. */
 export interface ColorFn { (arc: ArcColorInput): string; pending?(arc: ArcColorInput): boolean; }
 
+/** In play is happening, not forecast — a live match, or one paused mid-play. */
+const inPlay = (a: ArcColorInput): boolean => !!(a.live || a.suspended);
+/** Nothing decided to colour yet: an unknown occupant, or a projection that isn't in play. */
+const undecided = (a: ArcColorInput): boolean => !a.occupant || (a.projected && !inPlay(a));
+
 export function colorScale(dim: ColorDim, s: Snapshot, selectedCountry?: string, seedSort: SeedSort = "seed", theme: Theme = "dark"): ColorFn {
+  const neutral = NEUTRAL[theme];
+  // Pending arcs are neutral scaffold in every lens, so `paint` only ever sees a non-null occupant.
+  const lens = (paint: (a: ArcColorInput) => string, pending = undecided): ColorFn =>
+    Object.assign((a: ArcColorInput) => (pending(a) ? neutral : paint(a)), { pending });
+
   if (dim === "time") {
     // Each arc is coloured by its occupant's cumulative court time *through that ring's round* —
     // the outer ring (R128) is their first match and the heat builds inward — rather than one
     // flat per-player total. Ring → round: the outer leaf ring is round 0, the centre the final.
     const cum = cumulativeOnCourt(s);
     const numRounds = s.rounds.length;
-    const ringRound = (depth: number) => Math.max(0, Math.min(numRounds - depth, numRounds - 1));
-    // Time is a measured fact: only DECIDED arcs whose occupant has actually been on court carry
-    // heat. An arc is "pending" when it has no real court time yet — an unknown occupant, a
-    // not-yet-played projection, or a decided occupant still on zero minutes (e.g. a walkover
-    // advance, or the unplayed entrant leaves of round 0, which are decided:false yet hold no
-    // result). Pending arcs read as the NEUTRAL grey, never HEAT(0): the cool "fresh" tone is a
-    // real low value, so painting the unplayed half with it makes it look like a dead zone.
-    // A LIVE match is the one exception: it keeps its heat even at zero recorded time, because it
-    // is real, current play (the hatch/breathing mark it live). So `live` short-circuits BOTH the
-    // projection test AND the zero-time test — a just-started live match with no duration logged
-    // yet stays heat (HEAT(0)), never falling through to the grey "not played yet" tier. A SUSPENDED
-    // match is play-in-progress too (just paused), so it gets the same exemption — its arc stays lit
-    // (styled distinctly by render.ts) rather than reading as an unplayed grey scaffold.
-    const inPlay = (a: ArcColorInput) => a.live || a.suspended;
-    const pending = (a: ArcColorInput): boolean =>
-      !a.occupant || (!inPlay(a) && (a.projected || cum.through(a.occupant, ringRound(a.depth)) <= 0));
-    const fn: ColorFn = (a) => {
-      // mirrors `pending`, but computes cum.through ONCE and reuses it for the heat value
-      if (!a.occupant || (!inPlay(a) && a.projected)) return NEUTRAL[theme];
-      const sec = cum.through(a.occupant, ringRound(a.depth));
-      return !inPlay(a) && sec <= 0 ? NEUTRAL[theme] : HEAT(sec / cum.max);
-    };
-    fn.pending = pending;
-    return fn;
+    const courtTime = (a: ArcColorInput): number =>
+      cum.through(a.occupant!, Math.max(0, Math.min(numRounds - a.depth, numRounds - 1)));
+    // Time is a measured fact, so this lens also holds back a DECIDED occupant still on zero minutes
+    // (a walkover advance, or the unplayed entrant leaves of round 0): they read as the NEUTRAL grey,
+    // never HEAT(0) — the cool "fresh" tone is a real low value, and painting the unplayed half with
+    // it makes it look like a dead zone. An in-play match keeps its heat even at zero recorded time:
+    // it is real, current play that simply has no duration logged yet.
+    return lens((a) => HEAT(courtTime(a) / cum.max), (a) => undecided(a) || (!inPlay(a) && courtTime(a) <= 0));
   }
-  // Seed/Country share one pending rule: an undecided (projected) arc is neutral scaffold — no
-  // forward wash of the favourite's hue or nation — unless the match is in play right now.
-  // withPending guards every branch with it, so `paint` only ever sees a non-null occupant.
-  const inPlay = (a: ArcColorInput) => a.live || a.suspended;
-  const pending = (a: ArcColorInput): boolean => !a.occupant || (!inPlay(a) && a.projected);
-  const withPending = (paint: (a: ArcColorInput) => string): ColorFn =>
-    Object.assign((a: ArcColorInput) => (pending(a) ? NEUTRAL[theme] : paint(a)), { pending });
   if (dim === "seed") {
     // Both sub-modes read a 1..32 ranking — tournament seed, or strongest-by-surface-ELO — and
     // paint it in the four seeding bands (seedTierColor); anything past the top 32 goes neutral.
-    if (seedSort === "elo") {
-      // ELO sort: the wheel lights the top 32 by surface ELO, keyed by their ELO rank.
-      const rank = eloRank(s);
-      return withPending((a) => seedTierColor(rank.get(a.occupant!)) ?? NEUTRAL[theme]);   // outside top 32 → neutral
-    }
-    return withPending((a) => seedTierColor(s.players[a.occupant!]?.seed) ?? NEUTRAL[theme]);   // unseeded / beyond-32 → neutral
+    const eloRanks = seedSort === "elo" ? eloRank(s) : null;
+    return lens((a) =>
+      seedTierColor(eloRanks ? eloRanks.get(a.occupant!) : s.players[a.occupant!]?.seed) ?? neutral);
   }
   // country — neutral wheel; the selected nation lights up (flags carry identity)
-  return withPending((a) => {
+  return lens((a) => {
     const p = s.players[a.occupant!];
-    if (!p) return NEUTRAL[theme];
+    if (!p) return neutral;
     const c = nationOf(p.country); // blank countries group under "—", matching their panel row
     return selectedCountry && c === selectedCountry ? COUNTRY_HL[theme] : COUNTRY_MUTED[theme];
   });

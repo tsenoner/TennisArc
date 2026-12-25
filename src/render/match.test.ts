@@ -1,13 +1,10 @@
 // @vitest-environment jsdom
-import { describe, it, expect } from "vitest";
-import { renderMatchStrip, renderMatchDetail } from "./render";
-import type { MatchInsight } from "./state";
+import { describe, expect, it } from "vitest";
+import type { MatchInsight } from "../derive/insight";
+import { renderMatchDetail, renderMatchStrip } from "./match";
 
-const rounds = [
-  { index: 0, name: "Round of 128", size: 128, matchIds: [] },
-  { index: 5, name: "Semifinal", size: 4, matchIds: [] },
-  { index: 6, name: "Final", size: 2, matchIds: [] },
-];
+const NOW = 1_782_999_600; // Thu 02 Jul 2026, 13:40 UTC — the shared reference clock for every call below
+const opts = { expanded: false, focused: false, nowSec: NOW };
 const base: MatchInsight = {
   roundName: "Final", surface: "Clay", status: "finished", winner: "p1",
   score: [{ p1: 4, p2: 6 }, { p1: 7, p2: 6, tb: 5 }, { p1: 6, p2: 3 }],
@@ -18,8 +15,11 @@ const base: MatchInsight = {
   eloLine: "Clay-ELO favoured Jannik Sinner 65% (+109)",
   aces: [9, 12], doubleFaults: [3, 2], scheduled: null, live: null,
 };
-const NOW = 1_782_999_600; // Thu 02 Jul 2026, 13:40 UTC — the shared reference clock for every call below
-const opts = { expanded: false, focused: false, nowSec: NOW };
+const rounds = [
+  { index: 0, name: "Round of 128", size: 128, matchIds: [] },
+  { index: 5, name: "Semifinal", size: 4, matchIds: [] },
+  { index: 6, name: "Final", size: 2, matchIds: [] },
+];
 
 describe("renderMatchStrip", () => {
   it("renders caption, flags, dual-form names, winner check and the tiebreak score", () => {

@@ -1,0 +1,177 @@
+import { describe, expect, it } from "vitest";
+import { buildSunburst, labelAnchors, quarterOwners, roundAbbrev, sectionTitle, type SunNode } from "./bracket";
+import { makeSyntheticSnapshot } from "../fixtures/synthetic";
+import { winnerId } from "../model";
+
+describe("buildSunburst", () => {
+  it("roots at the champion and has the draw size as leaves", () => {
+    const s = makeSyntheticSnapshot({ tour: "ATP", drawSize: 8, seed: 3 });
+    const root = buildSunburst(s);
+    expect(root.depth).toBe(0);
+    // champion = winner of the final
+    const final = Object.values(s.matches).find((m) => m.nextMatchId === null)!;
+    expect(root.occupant).toBe(winnerId(final));
+    // leaves = 8 entrants
+    const leaves: string[] = [];
+    const walk = (n: typeof root) => n.children.length ? n.children.forEach(walk) : leaves.push(n.id);
+    walk(root);
+    expect(leaves).toHaveLength(8);
+  });
+
+  it("assigns a stable unique id per node and links each non-leaf to a match", () => {
+    const s = makeSyntheticSnapshot({ tour: "ATP", drawSize: 4, seed: 2 });
+    const root = buildSunburst(s);
+    const ids = new Set<string>();
+    const walk = (n: typeof root) => { ids.add(n.id); n.children.forEach(walk); };
+    walk(root);
+    // 4-draw: champion(1) + finalists(2) + entrants(4) = 7 nodes
+    expect(ids.size).toBe(7);
+    expect(root.matchId).toBe(Object.values(s.matches).find((m) => m.nextMatchId === null)!.id);
+  });
+
+  it("projects the top seed to the title when no results are in yet", () => {
+    const s = makeSyntheticSnapshot({ tour: "ATP", drawSize: 8, seed: 5, completedRounds: 0 });
+    const root = buildSunburst(s);
+    expect(root.projected).toBe(true);
+    expect(root.occupant).toBe("p0"); // seed 1 / ranking 1 wins every projected match
+    // leaves (entrants) are known, not projected
+    const leaf = (n: typeof root): typeof root => (n.children.length ? leaf(n.children[0]) : n);
+    expect(leaf(root).projected).toBe(false);
+  });
+
+  it("flags the node of a live match (so it colours by live time, not pending grey)", () => {
+    const s = makeSyntheticSnapshot({ tour: "ATP", drawSize: 8, seed: 1, completedRounds: 0 });
+    s.matches["0-1"] = { ...s.matches["0-1"], status: "live", winner: null, durationSec: 1800, durationProvisional: true };
+    const find = (n: SunNode): SunNode | undefined =>
+      n.matchId === "0-1" && n.children.length ? n : n.children.map(find).find(Boolean);
+    expect(find(buildSunburst(s))?.live).toBe(true);
+    // a scheduled sibling match's node is not live
+    const find00 = (n: SunNode): SunNode | undefined =>
+      n.matchId === "0-0" && n.children.length ? n : n.children.map(find00).find(Boolean);
+    expect(find00(buildSunburst(s))?.live).toBe(false);
+  });
+
+  it("does not flag a node live when the match already has a decided winner (data-lag guard)", () => {
+    const s = makeSyntheticSnapshot({ tour: "ATP", drawSize: 8, seed: 1, completedRounds: 0 });
+    // winner set while status still reads "live" — must resolve to decided (projected:false), NOT live
+    s.matches["0-1"] = { ...s.matches["0-1"], status: "live", winner: "p1" };
+    const find = (n: SunNode): SunNode | undefined =>
+      n.matchId === "0-1" && n.children.length ? n : n.children.map(find).find(Boolean);
+    const node = find(buildSunburst(s));
+    expect(node?.live).toBe(false);
+    expect(node?.projected).toBe(false);
+  });
+});
+
+describe("labelAnchors", () => {
+  it("labels the champion once at the root and never repeats a player", () => {
+    const s = makeSyntheticSnapshot({ tour: "ATP", drawSize: 8, seed: 2 });
+    const root = buildSunburst(s);
+    const anchors = labelAnchors(root);
+    expect(anchors.has(root.id)).toBe(true); // champion labelled at centre
+    // a player advancing into the next decided round is NOT anchored on the outer arc
+    const advancing = root.children.find((c) => c.occupant === root.occupant)!;
+    expect(anchors.has(advancing.id)).toBe(false);
+    // every decided occupant appears exactly once across the anchor set
+    const seen = new Map<string, number>();
+    const walk = (n: typeof root) => {
+      if (anchors.has(n.id) && n.occupant) seen.set(n.occupant, (seen.get(n.occupant) ?? 0) + 1);
+      n.children.forEach(walk);
+    };
+    walk(root);
+    for (const count of seen.values()) expect(count).toBe(1);
+  });
+
+  it("does not anchor projected (undecided) arcs", () => {
+    const s = makeSyntheticSnapshot({ tour: "ATP", drawSize: 8, seed: 5, completedRounds: 0 });
+    const root = buildSunburst(s);
+    expect(labelAnchors(root).has(root.id)).toBe(false); // champion is projected → no anchor
+  });
+});
+
+describe("sectionTitle", () => {
+  const s = makeSyntheticSnapshot({ tour: "ATP", drawSize: 32, seed: 7 });
+  const root = buildSunburst(s);
+
+  it("names the halves in draw-sheet language (r.0 = top of the sheet)", () => {
+    expect(sectionTitle(s, root, "r.0")).toBe("Top half");
+    expect(sectionTitle(s, root, "r.1")).toBe("Bottom half");
+  });
+
+  it("names a quarter for its DRAWN top seed, not its current occupant", () => {
+    // owner = min seed among the quarter's entrants (p0..p7 → seed 1), whoever leads it now
+    expect(sectionTitle(s, root, "r.0.0")).toBe("0's quarter");   // "Player 0", seed 1
+    expect(sectionTitle(s, root, "r.1.1")).toBe("24's quarter");  // "Player 24", seed 25
+  });
+
+  it("falls back to the node's own round for deeper sections and owner-less quarters", () => {
+    // depth 3 in a 32-draw is a Round-of-16 node, occupant or not
+    expect(sectionTitle(s, root, "r.0.0.0")).toBe("R16 section");
+    // an all-TBD quarter (every drawn slot unknown) has no owner — it names its round instead
+    const blank = structuredClone(root);
+    const strip = (n: typeof root) => { n.occupant = null; n.children.forEach(strip); };
+    strip(blank.children[0].children[0]);
+    expect(sectionTitle(s, blank, "r.0.0")).toBe("QF section");
+  });
+
+  it("returns 'Full draw' for the root and '' for ids that don't resolve", () => {
+    expect(sectionTitle(s, root, "r")).toBe("Full draw");
+    expect(sectionTitle(s, root, "r.7.7")).toBe("");
+    expect(sectionTitle(s, root, "x.0")).toBe("");
+  });
+
+  it("roundAbbrev (moved here from render) keeps its abbreviations", () => {
+    expect(roundAbbrev(0, s.rounds)).toBe("R32");
+    expect(roundAbbrev(2, s.rounds)).toBe("QF");
+    expect(roundAbbrev(5, s.rounds)).toBe("Champion");
+  });
+});
+
+describe("quarterOwners", () => {
+  // synthetic 32-draw: entrants p0..p31 in draw order, seed i+1, ranking i+1 —
+  // quarters hold p0-7 / p8-15 / p16-23 / p24-31 (TR r.0.0, BR r.0.1, BL r.1.0, TL r.1.1)
+  it("crowns the drawn top seed of each quarter, in TR/BR/BL/TL node order", () => {
+    const s = makeSyntheticSnapshot({ tour: "ATP", drawSize: 32, seed: 7 });
+    const owners = quarterOwners(s, buildSunburst(s))!;
+    expect(owners.map((o) => o.nodeId)).toEqual(["r.0.0", "r.0.1", "r.1.0", "r.1.1"]);
+    expect(owners.map((o) => o.playerId)).toEqual(["p0", "p8", "p16", "p24"]);
+    expect(owners.map((o) => o.seed)).toEqual([1, 9, 17, 25]);
+  });
+
+  it("keeps an eliminated owner, flagged out (the label dims; the name stays)", () => {
+    const s = makeSyntheticSnapshot({ tour: "ATP", drawSize: 32, seed: 7 });
+    s.matches["0-0"] = { ...s.matches["0-0"], winner: "p2" }; // seed 1 (p0) falls in round 0
+    const owners = quarterOwners(s, buildSunburst(s))!;
+    expect(owners[0]).toMatchObject({ playerId: "p0", seed: 1, out: true });
+  });
+
+  it("breaks a seed tie by better ranking", () => {
+    const s = makeSyntheticSnapshot({ tour: "ATP", drawSize: 32, seed: 7 });
+    s.players["p0"] = { ...s.players["p0"], seed: null };          // vacate seed 1
+    s.players["p3"] = { ...s.players["p3"], seed: 2, ranking: 1 }; // ties p1's seed 2, better rank
+    const owners = quarterOwners(s, buildSunburst(s))!;
+    expect(owners[0]).toMatchObject({ playerId: "p3", seed: 2 });
+  });
+
+  it("falls back to the best-ranked entrant in a seedless quarter", () => {
+    const s = makeSyntheticSnapshot({ tour: "ATP", drawSize: 32, seed: 7 });
+    for (let i = 0; i < 8; i++) s.players[`p${i}`] = { ...s.players[`p${i}`], seed: null };
+    s.players["p0"] = { ...s.players["p0"], ranking: 50 };          // demote the natural first
+    const owners = quarterOwners(s, buildSunburst(s))!;
+    expect(owners[0]).toMatchObject({ playerId: "p1", seed: null }); // ranking 2 leads the seedless quarter
+  });
+
+  it("owns nothing in an all-TBD quarter (caption-only label, the others still resolve)", () => {
+    const s = makeSyntheticSnapshot({ tour: "ATP", drawSize: 32, seed: 7, completedRounds: 0 });
+    // blank the TR quarter's drawn slots: round-0 matches 0-0..0-3 feed QF 0 (players p0..p7)
+    for (const id of ["0-0", "0-1", "0-2", "0-3"]) s.matches[id] = { ...s.matches[id], p1: null, p2: null };
+    const owners = quarterOwners(s, buildSunburst(s))!;
+    expect(owners[0]).toMatchObject({ playerId: null, seed: null, out: false });
+    expect(owners[1].playerId).toBe("p8");
+  });
+
+  it("returns null when the draw has no quarter structure (fewer than 3 rounds)", () => {
+    const s = makeSyntheticSnapshot({ tour: "ATP", drawSize: 4, seed: 1 });
+    expect(quarterOwners(s, buildSunburst(s))).toBeNull();
+  });
+});

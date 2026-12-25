@@ -1,7 +1,7 @@
 import type { Tour } from "./model";
 import { SLAM_ORDER } from "./slams";
 import { COLOR_DIMS, type ColorDim } from "./color";
-import type { SeedSort } from "./state";
+import type { SeedSort } from "./derive/standings";
 
 /**
  * A fully-resolved, shareable view. The path carries the resource (which draw);

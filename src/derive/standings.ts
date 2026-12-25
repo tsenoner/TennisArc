@@ -1,0 +1,242 @@
+// Tournament-wide tallies folded from the match list: court time, seeds, nations, who is out.
+import type { Match, Player, Snapshot } from "../model";
+import { isInProgress, isPlaceholderPlayer, loserId, winnerId } from "../model";
+import { nationOf, surfaceElo } from "./player";
+
+export interface PlayerTime {
+  sec: number;
+  provisional: boolean;
+  roundReached: number;       // deepest roundIndex reached (winner → roundIndex+1)
+  complete: boolean;          // every counted match had a duration — totals are comparable
+}
+
+/** Whether a match's on-court time should be counted, and whether it's provisional. */
+export function countsTime(m: Match): { count: boolean; provisional: boolean } {
+  // A finished match's time is measured — UNLESS its duration is a locally-healed suspension estimate
+  // (durationProvisional), which ranks with a `*` until Sackmann's exact minutes backfill it.
+  if (m.status === "finished" || m.status === "retired") return { count: true, provisional: m.durationProvisional };
+  if (isInProgress(m.status)) return { count: true, provisional: true };
+  return { count: false, provisional: false }; // walkover / scheduled / notstarted
+}
+
+/** Every drawn player's deepest round index; winning a match counts as reaching the next round. */
+function roundsReached(s: Snapshot): Map<string, number> {
+  const out = new Map<string, number>();
+  for (const m of Object.values(s.matches)) {
+    for (const side of ["p1", "p2"] as const) {
+      const pid = m[side];
+      if (!pid) continue;
+      const reached = m.winner === side ? m.roundIndex + 1 : m.roundIndex;
+      if (reached > (out.get(pid) ?? -1)) out.set(pid, reached);
+    }
+  }
+  return out;
+}
+
+/** Cumulative time-on-court per player across the tournament. */
+export function timeOnCourt(s: Snapshot): Map<string, PlayerTime> {
+  const out = new Map<string, PlayerTime>();
+  for (const [id, roundReached] of roundsReached(s)) {
+    out.set(id, { sec: 0, provisional: false, roundReached, complete: true });
+  }
+  for (const m of Object.values(s.matches)) {
+    const { count, provisional } = countsTime(m);
+    for (const side of ["p1", "p2"] as const) {
+      const v = m[side] ? out.get(m[side]) : undefined;
+      if (!v) continue;
+      if (count && m.durationSec != null) {
+        v.sec += m.durationSec;
+        if (provisional) v.provisional = true;
+      } else if (count && provisional) {
+        // An in-progress (live/suspended) match whose current on-court time is still unknown — resumed
+        // after an overnight suspension, or paused mid-play. Its time simply isn't counted yet, so flag
+        // the running total provisional (the `*`) rather than dropping the player off the board — and
+        // with them the prior rounds they HAVE completed — for the whole time the match hangs.
+        v.provisional = true;
+      } else if (count) {
+        v.complete = false; // a FINISHED match with unknown duration — the total genuinely undercounts
+      }
+    }
+  }
+  return out;
+}
+
+export interface CumulativeTime {
+  /** Cumulative on-court seconds a player had accrued *through* the given round index (inclusive). */
+  through(playerId: string, round: number): number;
+  max: number; // largest end-of-tournament total, for the colour domain
+}
+
+/**
+ * Running cumulative on-court time per player, by round — for the Time lens, where each ring shows
+ * the time a player had spent *so far* by the time they reached that round (R128 arc = their first
+ * match; deeper arcs add each subsequent match), rather than one flat per-player total.
+ */
+export function cumulativeOnCourt(s: Snapshot): CumulativeTime {
+  const numRounds = s.rounds.length;
+  const prefix = new Map<string, number[]>(); // playerId → per-round seconds (later prefix-summed)
+  const ensure = (pid: string): number[] => {
+    let a = prefix.get(pid);
+    if (!a) { a = new Array(Math.max(1, numRounds)).fill(0); prefix.set(pid, a); }
+    return a;
+  };
+  for (const m of Object.values(s.matches)) {
+    const { count } = countsTime(m);
+    if (!count || m.durationSec == null) continue;
+    if (m.roundIndex < 0 || m.roundIndex >= numRounds) continue;
+    for (const side of ["p1", "p2"] as const) {
+      const pid = m[side];
+      if (pid) ensure(pid)[m.roundIndex] += m.durationSec; // ≤ 1 match per player per round
+    }
+  }
+  let max = 1;
+  for (const arr of prefix.values()) {
+    for (let r = 1; r < arr.length; r++) arr[r] += arr[r - 1]; // in-place prefix sum
+    if (arr[arr.length - 1] > max) max = arr[arr.length - 1];
+  }
+  return {
+    through: (pid, round) => {
+      const arr = prefix.get(pid);
+      if (!arr || !arr.length) return 0;
+      return arr[Math.max(0, Math.min(round, arr.length - 1))];
+    },
+    max,
+  };
+}
+
+export interface LeaderRow {
+  playerId: string;
+  name: string;
+  country: string;
+  sec: number;
+  provisional: boolean;
+}
+
+/** Players who lost a decided (finished/retired/walkover) match. */
+export function eliminatedSet(s: Snapshot): Set<string> {
+  const out = new Set<string>();
+  for (const m of Object.values(s.matches)) {
+    const loser = loserId(m);
+    if (loser) out.add(loser);
+  }
+  return out;
+}
+
+export type SeedSort = "seed" | "elo";
+
+export interface SeedRow {
+  rank: number;           // the badge number: seed# (seed sort) or ELO position 1..32 (elo sort)
+  seed: number | null;    // tournament seed (null = unseeded; only reachable under the elo sort)
+  playerId: string; name: string;
+  elo: number | null;     // surface ELO for the slam surface
+  roundReached: number;   // deepest round index reached (winner → roundIndex + 1)
+  alive: boolean;         // still in the draw
+  upset: boolean;         // went out to a lower surface-ELO opponent
+}
+export interface SeedProgress { mode: SeedSort; total: number; remaining: number; rows: SeedRow[]; }
+
+/** Players ranked by surface ELO, strongest first → pid → 1-based rank. Only players with an ELO. */
+export function eloRank(s: Snapshot): Map<string, number> {
+  const surface = s.tournament.surface;
+  const ranked = Object.values(s.players)
+    .map((p) => ({ id: p.id, e: surfaceElo(p, surface) }))
+    .filter((x): x is { id: string; e: number } => x.e != null)
+    .sort((a, b) => b.e - a.e || a.id.localeCompare(b.id)); // id tie-break → deterministic across snapshots
+  return new Map(ranked.map((x, i) => [x.id, i + 1]));
+}
+
+/**
+ * The draw's strongest 32 and how far each got — by tournament seed, or by surface ELO.
+ * "seed" sort lists the seeds in seed order; "elo" sort lists the top 32 by surface ELO
+ * (which can include unseeded players), strongest first — the same set the wheel lights up.
+ * `upset` flags a player beaten by a lower surface-ELO opponent, so the fall is shown
+ * without naming the giant-killer.
+ */
+export function seedProgress(s: Snapshot, sort: SeedSort = "seed"): SeedProgress {
+  const out = eliminatedSet(s);
+  const surface = s.tournament.surface;
+  const reached = roundsReached(s);
+  const upsetLosers = new Set<string>();
+  for (const m of Object.values(s.matches)) {
+    const winner = s.players[winnerId(m) ?? ""], loser = s.players[loserId(m) ?? ""];
+    if (!winner || !loser) continue;
+    const ew = surfaceElo(winner, surface), el = surfaceElo(loser, surface);
+    if (ew != null && el != null && el > ew) upsetLosers.add(loser.id); // loser was the favourite
+  }
+
+  let pool: Player[];
+  let badge: (p: Player) => number;
+  if (sort === "elo") {
+    const rank = eloRank(s);
+    pool = Object.values(s.players)
+      .filter((p) => (rank.get(p.id) ?? Infinity) <= 32)
+      .sort((a, b) => rank.get(a.id)! - rank.get(b.id)!);
+    badge = (p) => rank.get(p.id)!;
+  } else {
+    pool = Object.values(s.players).filter((p) => p.seed != null).sort((a, b) => a.seed! - b.seed!);
+    badge = (p) => p.seed!;
+  }
+
+  const rows: SeedRow[] = pool.map((p) => ({
+    rank: badge(p), seed: p.seed ?? null,
+    playerId: p.id, name: p.name, elo: surfaceElo(p, surface),
+    roundReached: reached.get(p.id) ?? 0, alive: !out.has(p.id), upset: upsetLosers.has(p.id),
+  }));
+  return { mode: sort, total: rows.length, remaining: rows.filter((r) => r.alive).length, rows };
+}
+
+export interface NationPlayer { id: string; name: string; roundReached: number; alive: boolean; }
+export interface NationRow { country: string; entrants: number; stillIn: number; players: NationPlayer[]; }
+
+/** Per-country breakdown: entrants, players still in, and each player's furthest round. */
+export function countryBreakdown(s: Snapshot): NationRow[] {
+  const out = eliminatedSet(s);
+  const reached = roundsReached(s);
+  // SofaScore seeds the players map with synthetic future-slot "teams" (R16P1, Qf1, …) for the
+  // still-undecided later-round slots; they aren't real people. Drop those outright. A real draw
+  // entrant always leaves a fingerprint — a first-round (round-0) slot, or a country / seed /
+  // ranking — even when the source data drops their first-round block (older snapshots can list a
+  // real player only from round 1 on, e.g. Federer at 2014 Roland Garros); keep anyone with such a
+  // fingerprint. Together this avoids a phantom "—" nation for the unresolved bracket while never
+  // dropping a real entrant, including placeholders that a malformed payload embedded into a
+  // round-0 slot (e.g. the R64Pn teams in the 2023 Australian Open snapshot).
+  const firstRound = new Set(
+    Object.values(s.matches).filter((m) => m.roundIndex === 0).flatMap((m) => [m.p1, m.p2]),
+  );
+  const isEntrant = (p: Player) =>
+    !isPlaceholderPlayer(p) && (firstRound.has(p.id) || !!p.country || p.seed != null || p.ranking != null);
+  const byCountry = new Map<string, NationRow>();
+  for (const p of Object.values(s.players)) {
+    if (!isEntrant(p)) continue; // skip synthetic future-slot placeholders (not draw entrants)
+    const c = nationOf(p.country);
+    let row = byCountry.get(c);
+    if (!row) { row = { country: c, entrants: 0, stillIn: 0, players: [] }; byCountry.set(c, row); }
+    const alive = !out.has(p.id);
+    row.entrants++;
+    if (alive) row.stillIn++;
+    row.players.push({ id: p.id, name: p.name, roundReached: reached.get(p.id) ?? 0, alive });
+  }
+  for (const row of byCountry.values()) row.players.sort((a, b) => b.roundReached - a.roundReached);
+  return [...byCountry.values()].sort(
+    (a, b) => b.stillIn - a.stillIn || b.entrants - a.entrants || a.country.localeCompare(b.country),
+  );
+}
+
+/** Players ranked by cumulative time on court (descending); zero-time and partially-covered
+ *  players excluded — an undercounted total ranked among complete ones is a lie, not a stat. */
+export function timeLeaderboard(s: Snapshot, time: Map<string, PlayerTime>, limit = 10): LeaderRow[] {
+  return [...time.entries()]
+    .filter(([, v]) => v.sec > 0 && v.complete)
+    .map(([id, v]) => {
+      const p = s.players[id];
+      return {
+        playerId: id,
+        name: p?.name ?? id,
+        country: p?.country ?? "",
+        sec: v.sec,
+        provisional: v.provisional,
+      };
+    })
+    .sort((a, b) => b.sec - a.sec)
+    .slice(0, limit);
+}

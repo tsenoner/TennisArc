@@ -1,13 +1,28 @@
-import { describe, it, expect } from "vitest";
-import { escapeHtml, formatDuration, renderControls, renderLegend, renderPanelFab, sheetBar, renderLeaderboard, renderSeedPanel, renderCountryPanel } from "./render";
-import type { SlamIndex } from "./model";
+import { describe, expect, it } from "vitest";
+import type { SlamIndex } from "../model";
+import { renderControls, renderLegend } from "./controls";
 
-describe("formatDuration", () => {
-  it("formats minutes under an hour and hours+minutes above", () => {
-    expect(formatDuration(0)).toBe("0m");
-    expect(formatDuration(45 * 60)).toBe("45m");
-    expect(formatDuration(161 * 60)).toBe("2h41");
-    expect(formatDuration(120 * 60)).toBe("2h00");
+describe("renderControls slam switcher", () => {
+  const index: SlamIndex = {
+    schemaVersion: 2, generatedAt: "t",
+    slams: [
+      { tour: "ATP", year: 2026, slam: "roland-garros", name: "Roland Garros", surface: "Clay", status: "complete", generatedAt: "t", drawSize: 128 },
+      { tour: "ATP", year: 2026, slam: "wimbledon", name: "Wimbledon", surface: "Grass", status: "live", generatedAt: "t", drawSize: 128 },
+    ],
+  };
+  const html = renderControls({ tour: "ATP", colorDim: "time", theme: "dark", index, year: 2026, slam: "wimbledon" });
+
+  it("renders a slam segment per slot with the active one marked", () => {
+    expect(html).toContain('data-action="slam"');
+    expect(html).toContain('data-slam="wimbledon"');
+    expect(html).toMatch(/data-slam="wimbledon"[^>]*class="[^"]*active/);
+  });
+  it("disables a slot with no data for the year", () => {
+    expect(html).toMatch(/data-slam="australian-open"[^>]*disabled/);
+  });
+  it("renders a year stepper", () => {
+    expect(html).toContain('data-action="year"');
+    expect(html).toContain("2026");
   });
 });
 
@@ -97,30 +112,6 @@ describe("renderControls", () => {
   });
 });
 
-describe("sheetBar", () => {
-  it("gives every lens panel the mobile sheet chrome (grip + close)", () => {
-    expect(sheetBar()).toContain('data-action="panel-expand"');
-    expect(sheetBar()).toContain('data-action="panel"');
-    // all three lens panels carry it so the bottom drawer is always controllable by touch — even
-    // an empty leaderboard must keep the sheet-bar (otherwise the opened mobile drawer is a dead end)
-    expect(renderLeaderboard([])).toContain("sheet-bar");
-    expect(renderSeedPanel({ total: 0, remaining: 0, mode: "seed", rows: [] }, [])).toContain("sheet-bar");
-    expect(renderCountryPanel([], undefined, [])).toContain("sheet-bar");
-  });
-});
-
-describe("renderPanelFab", () => {
-  it("names the active lens and carries the panel action", () => {
-    expect(renderPanelFab("time")).toMatch(/data-action="panel"[\s\S]*Time on court/);
-    expect(renderPanelFab("seed")).toContain("Seeds");
-    expect(renderPanelFab("country")).toContain("Nations");
-  });
-  it("reflects the ELO sub-mode of the seed lens", () => {
-    expect(renderPanelFab("seed", "elo")).toContain("ELO");
-    expect(renderPanelFab("seed", "elo")).not.toContain(">Seeds<");
-  });
-});
-
 describe("renderLegend", () => {
   it("returns a legend string for every dimension", () => {
     for (const dim of ["time", "seed", "country"] as const) {
@@ -138,13 +129,5 @@ describe("renderLegend", () => {
     expect(renderLegend("seed", "seed", true)).toMatch(/not played/i);
     expect(renderLegend("country", "seed", true)).toMatch(/not played/i);
     expect(renderLegend("country", "seed", false)).not.toMatch(/not played/i);
-  });
-});
-
-describe("escapeHtml", () => {
-  it("escapes all five HTML-significant characters without double-encoding", () => {
-    expect(escapeHtml(`& < > " '`)).toBe("&amp; &lt; &gt; &quot; &#39;");
-    expect(escapeHtml("Renée O'Brien")).toBe("Renée O&#39;Brien");
-    expect(escapeHtml("<script>")).toBe("&lt;script&gt;");
   });
 });
