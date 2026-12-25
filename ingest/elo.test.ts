@@ -51,10 +51,4 @@ describe("applyElo", () => {
     expect(players.b.elo).toBeNull();
     expect(res).toEqual({ matched: 1, unmatched: ["Nobody Here"] });
   });
-
-  it("honours an alias map for known name mismatches", () => {
-    const players: Record<string, Player> = { a: player("J. Sinner") };
-    applyElo(players, elo, { jsinner: "janniksinner" });
-    expect(players.a.elo?.overall).toBe(2319.8);
-  });
 });

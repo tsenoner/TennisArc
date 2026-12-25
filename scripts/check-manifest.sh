@@ -40,7 +40,7 @@ node -e '
     return m && `${m[2].toUpperCase()}/${m[1]}/${m[3]}`;
   };
   // A globbed file whose name does not parse is not a mismatch — reindex ignores it too (the same
-  // rule, ingest/reindex.ts SNAP_RE) — but it IS a snapshot no tab can reach. Say so rather than
+  // rule, ingest/snapshots.ts) — but it IS a snapshot no tab can reach. Say so rather than
   // dropping it silently, which is the failure mode this whole guard exists to end.
   const unnamed = files.filter((p) => !id(p));
   if (unnamed.length) console.error(`manifest check: ${unnamed.length} file(s) neither the manifest nor reindex can see: ${unnamed.join(", ")}`);

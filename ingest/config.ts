@@ -155,3 +155,15 @@ export function activeSlam(now: Date = new Date(), override = process.env.SLAM):
   }
   return null;
 }
+
+/**
+ * The editions a backfill asks for: every year of "2024,2025" times every slam, or only those in
+ * `slamsCsv` (e.g. "australian-open") — handy for re-scraping one major without the others. Unknown
+ * slams and non-numeric years are dropped; the caller decides what an empty result means.
+ */
+export function backfillTargets(yearsCsv: string | undefined, slamsCsv?: string): SlamEdition[] {
+  if (!yearsCsv) return [];
+  const years = yearsCsv.split(",").map((y) => Number(y.trim())).filter(Number.isInteger);
+  const slams = slamsCsv ? slamsCsv.split(",").map((s) => s.trim()).filter(isSlam) : Object.keys(SLAMS);
+  return years.flatMap((year) => slams.map((slam) => ({ year, slam })));
+}

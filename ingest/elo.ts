@@ -49,19 +49,16 @@ export function parseEloTable(html: string): Map<string, EloEntry> {
 
 /**
  * Mutate `players`: attach ELO from `elo` by normalized name.
- * `aliases` maps a normalized player name → the normalized ELO-table key for known mismatches.
  * Unmatched players get `elo: null`. Returns match stats for logging/curation.
  */
 export function applyElo(
   players: Record<string, Player>,
   elo: Map<string, EloEntry>,
-  aliases: Record<string, string> = {},
 ): { matched: number; unmatched: string[] } {
   let matched = 0;
   const unmatched: string[] = [];
   for (const p of Object.values(players)) {
-    const norm = normalizeName(p.name);
-    const entry = elo.get(aliases[norm] ?? norm);
+    const entry = elo.get(normalizeName(p.name));
     if (entry) {
       p.elo = entry.elo;
       matched++;

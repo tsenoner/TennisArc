@@ -11,7 +11,7 @@ import { alpha3Of } from "./sofa-country";
 const SUSPEND_STALE_SEC = 1_200; // 20 min with no point update ⇒ paused
 
 interface SofaScoreSide { [k: string]: number | undefined }
-interface SofaEvent {
+export interface SofaEvent {
   customId?: string; startTimestamp?: number; winnerCode?: number;
   status?: { type?: string; description?: string };
   time?: Record<string, number>;            // per-set periodN + currentPeriodStartTimestamp
@@ -21,7 +21,7 @@ interface SofaEvent {
   awayTeam?: { country?: { alpha3?: string } };
   homeScore?: SofaScoreSide; awayScore?: SofaScoreSide;
 }
-interface SofaStats {
+export interface SofaStats {
   statistics?: { period: string; groups: { groupName: string; statisticsItems: StatItem[] }[] }[];
 }
 interface StatItem { key: string; name: string; home: string; away: string; homeValue?: number; awayValue?: number }

@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { SLAMS, activeSlam, drawDueAt, eventWindow, slamConfig } from "./config";
+import { SLAMS, activeSlam, backfillTargets, drawDueAt, eventWindow, slamConfig } from "./config";
 
 const SLAM_KEYS = Object.keys(SLAMS);
 const DAY = 86_400_000;
@@ -193,5 +193,32 @@ describe("slamConfig", () => {
   });
   it("throws on an unknown slam instead of minting an object of undefineds", () => {
     expect(() => slamConfig("not-a-slam", 2031)).toThrow(/unknown slam/);
+  });
+});
+
+describe("backfillTargets", () => {
+  it("returns empty for no input", () => {
+    expect(backfillTargets(undefined)).toEqual([]);
+    expect(backfillTargets("")).toEqual([]);
+  });
+  it("expands a comma list of years across all four slams", () => {
+    const t = backfillTargets("2024,2025");
+    expect(t).toHaveLength(8);
+    expect(t).toContainEqual({ year: 2024, slam: "roland-garros" });
+    expect(t).toContainEqual({ year: 2025, slam: "wimbledon" });
+  });
+  it("ignores non-numeric years", () => {
+    expect(backfillTargets("2024,foo")).toHaveLength(4);
+  });
+  it("restricts to the given slams when a slams filter is passed", () => {
+    const t = backfillTargets("2026", "australian-open");
+    expect(t).toEqual([{ year: 2026, slam: "australian-open" }]);
+  });
+  it("accepts multiple slams and ignores unknown keys", () => {
+    const t = backfillTargets("2026", "australian-open,not-a-slam,wimbledon");
+    expect(t).toEqual([
+      { year: 2026, slam: "australian-open" },
+      { year: 2026, slam: "wimbledon" },
+    ]);
   });
 });
