@@ -272,8 +272,8 @@ describe("renderSeedPanel", () => {
   const prog: SeedProgress = {
     mode: "seed", total: 32, remaining: 1,
     rows: [
-      { rank: 1, seed: 1, playerId: "a", name: "Sinner", country: "ITA", elo: 2107.6, roundReached: 7, alive: true, upset: false },
-      { rank: 6, seed: 6, playerId: "b", name: "Medvedev", country: "RUS", elo: 1980.2, roundReached: 1, alive: false, upset: true },
+      { rank: 1, seed: 1, playerId: "a", name: "Sinner", elo: 2107.6, roundReached: 7, alive: true, upset: false },
+      { rank: 6, seed: 6, playerId: "b", name: "Medvedev", elo: 1980.2, roundReached: 1, alive: false, upset: true },
     ],
   };
   it("shows the seeds-in count, the champion, ELO, and a fallen seed's exit round (not the giant-killer)", () => {
@@ -295,8 +295,8 @@ describe("renderSeedPanel", () => {
     const eloProg: SeedProgress = {
       mode: "elo", total: 32, remaining: 2,
       rows: [
-        { rank: 1, seed: null, playerId: "c", name: "Surger", country: "USA", elo: 2010, roundReached: 2, alive: true, upset: false },
-        { rank: 2, seed: 3, playerId: "d", name: "Djokovic", country: "SRB", elo: 1990, roundReached: 1, alive: false, upset: false },
+        { rank: 1, seed: null, playerId: "c", name: "Surger", elo: 2010, roundReached: 2, alive: true, upset: false },
+        { rank: 2, seed: 3, playerId: "d", name: "Djokovic", elo: 1990, roundReached: 1, alive: false, upset: false },
       ],
     };
     const html = renderSeedPanel(eloProg, SLAM_ROUNDS);

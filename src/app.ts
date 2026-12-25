@@ -1,19 +1,19 @@
-import { buildSunburst, timeOnCourt, timeLeaderboard, labelAnchors, surfaceElo, seedProgress, countryBreakdown, nationOf, matchInsight, ageOn, birthdayInWindow, formatBirthday, sectionTitle, quarterOwners, eliminatedSet, scheduledInfo, msToVenueMidnight, msToNextSchedFlip, type NationRow, type PlayerTime, type SeedSort, type SunNode } from "./state";
+import { buildSunburst, timeOnCourt, timeLeaderboard, labelAnchors, surfaceElo, seedProgress, countryBreakdown, nationOf, matchInsight, ageOn, birthdayInWindow, formatBirthday, sectionTitle, surname, roundAbbrev, quarterOwners, eliminatedSet, scheduledInfo, msToVenueMidnight, msToNextSchedFlip, type NationRow, type PlayerTime, type SeedSort, type SunNode } from "./state";
 import { layout } from "./layout";
 import { colorScale, type ColorDim } from "./color";
 import {
   renderSunburst, renderControls, renderLegend, renderLeaderboard, renderReadout, renderNationReadout, renderCenterId,
   renderCenterSection, renderCrumbs, renderQuarterFocusButtons,
-  renderSeedPanel, renderCountryPanel, renderMatchStrip, renderMatchDetail, roundAbbrev, renderPanelFab, formatScheduledArc, startOfLocalDay, type ArcSched, type ReadoutInfo,
+  renderSeedPanel, renderCountryPanel, renderMatchStrip, renderMatchDetail, renderPanelFab, formatScheduledArc, startOfLocalDay, type ArcSched, type ReadoutInfo,
 } from "./render";
 import { flagAssetUrl } from "./flags";
 import { loadTheme, saveTheme, applyTheme, nextTheme, type Theme } from "./theme";
 import { fetchSnapshot, fetchIndex } from "./api";
 import { pickDefaultSlam, availableYears, slamsForYear, statusFor } from "./slams";
-import { isUndecidedInPlay, type LiveRecord, type Match, type Player, type SlamIndex, type Snapshot, type Tour } from "./model";
+import { isUndecidedInPlay, type CurrentGame, type LiveRecord, type Match, type Player, type SlamIndex, type Snapshot, type Tour } from "./model";
 import { sofascoreMatchUrl } from "./deeplink";
 import { parseRoute, buildRoute, type Route } from "./route";
-import { fetchLive, fetchPbp, overlayLive, applyLivePatch, samePatch, type CurrentGame } from "./live";
+import { fetchLive, fetchPbp, overlayLive, applyLivePatch, samePatch } from "./live";
 import { deriveContext, pointState, bestOfForTour, CHIP_LABEL } from "./points";
 
 const SIZE = 700;
@@ -138,8 +138,6 @@ export function createApp(root: HTMLElement): () => void {
 
   // Updated each draw so the (frequent) hover handler can build a readout without a full re-render.
   let ctx: { snap: Snapshot; time: Map<string, PlayerTime>; defaultId: string | null; champId: string | null; champProjected: boolean; pinned: string | null; isMatch: boolean; nation: NationRow | null; nationKey: string | null } | undefined;
-
-  const surname = (name: string) => name.split(" ").slice(-1)[0] || name;
 
   const buildReadout = (
     snap: Snapshot, time: Map<string, PlayerTime>, playerId: string | null,
@@ -838,8 +836,7 @@ export function createApp(root: HTMLElement): () => void {
       if (id && id === state.focusId) {
         // The focused section's own arc is the hub: tapping it zooms OUT one level (its
         // parent; setFocus maps "r" to a full clear). Checked before any lens semantics —
-        // while focused, the hub is navigation chrome on every lens. This replaces the
-        // nuclear-reset clause this id used to (unreachably) fall through to below.
+        // while focused, the hub is navigation chrome on every lens.
         setFocus(id.split(".").slice(0, -1).join("."));
       } else if (state.colorDim === "country") {
         // On the Country lens an arc tap selects that player's nation (no arc pin here) — touch
@@ -890,12 +887,6 @@ export function createApp(root: HTMLElement): () => void {
       draw();
       // the ✕ that held keyboard focus left with the strip — land on the chart region
       root.querySelector<HTMLElement>(".chart")?.focus();
-    } else if (id === "r" || (id && id === state.focusId)) {
-      // Fallback reset for the rare arc the inspect branch can't service: a match-LESS arc
-      // (empty data-match) that is the root or the current focus hub — drop focus, match and
-      // pin together. Match-BEARING hubs zoom out one level in the inspect branch above; the
-      // wheel's gaps/empty corners unpin via the !el branch (there is no data-action="reset").
-      setFocus(undefined); closeMatch(); state.pinnedId = undefined; draw();
     }
     // Selecting a slam/year/lens item from inside an open dropdown closes it → restore focus to its trigger.
     if (menuBefore && state.openMenu === undefined) ddTrigger(menuBefore)?.focus();

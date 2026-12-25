@@ -3,9 +3,9 @@ import { renderLeaderboard } from "./render";
 import type { LeaderRow } from "./state";
 
 const rows: LeaderRow[] = [
-  { playerId: "a", name: "Carlos Alcaraz", country: "ESP", sec: 12000, provisional: false, roundReached: 5 },
-  { playerId: "b", name: "Jannik <Sinner>", country: "ITA", sec: 6000, provisional: true, roundReached: 4 },
-  { playerId: "c", name: "Casper Ruud", country: "NOR", sec: 3000, provisional: false, roundReached: 3 },
+  { playerId: "a", name: "Carlos Alcaraz", country: "ESP", sec: 12000, provisional: false },
+  { playerId: "b", name: "Jannik <Sinner>", country: "ITA", sec: 6000, provisional: true },
+  { playerId: "c", name: "Casper Ruud", country: "NOR", sec: 3000, provisional: false },
 ];
 
 describe("renderLeaderboard", () => {

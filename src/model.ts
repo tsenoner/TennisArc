@@ -113,6 +113,13 @@ export function winnerId(m: Match): string | null {
   return null;
 }
 
+/** The decided loser's playerId, or null while the match is undecided. */
+export function loserId(m: Match): string | null {
+  if (m.winner === "p1") return m.p2;
+  if (m.winner === "p2") return m.p1;
+  return null;
+}
+
 /** True while a match is genuinely being contested: in progress by status AND not yet decided.
  *  Decided wins over status — SofaScore sets the winner before flipping the status code, so a
  *  data-lag match (winner already set while status still reads "live"/"suspended") is decided

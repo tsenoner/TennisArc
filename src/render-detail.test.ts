@@ -9,11 +9,11 @@ const rounds = [
   { index: 6, name: "Final", size: 2, matchIds: [] },
 ];
 const base: MatchInsight = {
-  matchId: "6-0", roundName: "Final", surface: "Clay", status: "finished", winner: "p1",
+  roundName: "Final", surface: "Clay", status: "finished", winner: "p1",
   score: [{ p1: 4, p2: 6 }, { p1: 7, p2: 6, tb: 5 }, { p1: 6, p2: 3 }],
   durationSec: 11760, durationProvisional: false,
-  p1: { id: "a", name: "Carlos Alcaraz", country: "ESP", seed: 2, ranking: 2, elo: 2106, roundReached: 7, sec: 22320, age: 22, birthday: "5 May", birthdayNear: true },
-  p2: { id: "b", name: "Jannik Sinner", country: "ITA", seed: 1, ranking: 1, elo: 2215, roundReached: 6, sec: 19000, age: 24, birthday: "16 Aug", birthdayNear: false },
+  p1: { name: "Carlos Alcaraz", country: "ESP", seed: 2, ranking: 2, elo: 2106, roundReached: 7, age: 22, birthday: "5 May", birthdayNear: true },
+  p2: { name: "Jannik Sinner", country: "ITA", seed: 1, ranking: 1, elo: 2215, roundReached: 6, age: 24, birthday: "16 Aug", birthdayNear: false },
   badges: ["Upset", "From a set down", "1 tiebreak", "Marathon"], upset: true,
   eloLine: "Clay-ELO favoured Jannik Sinner 65% (+109)",
   aces: [9, 12], doubleFaults: [3, 2], scheduled: null, live: null,
@@ -175,7 +175,7 @@ describe("renderMatchStrip — live current-game block", () => {
   const liveIns = (over: Partial<MatchInsight> = {}): MatchInsight => ({
     ...base,
     status: "live", winner: null,
-    live: { flashId: "nkXJ8mYa", homeIsP1: true, serving: "p1" },
+    live: { serving: "p1" },
     ...over,
   });
   const liveOpts = { expanded: false, focused: false, nowSec: 1_750_000_000 };
@@ -193,7 +193,7 @@ describe("renderMatchStrip — live current-game block", () => {
 
   it("marks the serving player's side with the serve dot", () => {
     const el = document.createElement("div");
-    el.innerHTML = renderMatchStrip(liveIns({ live: { flashId: "nkXJ8mYa", homeIsP1: true, serving: "p2" } }), "r.0", liveOpts);
+    el.innerHTML = renderMatchStrip(liveIns({ live: { serving: "p2" } }), "r.0", liveOpts);
     const sides = el.querySelectorAll(".ms-side");
     expect(sides[0].querySelector(".ms-serve")).toBeNull();
     expect(sides[1].querySelector(".ms-serve")).not.toBeNull();

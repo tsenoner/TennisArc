@@ -1,4 +1,3 @@
-import { scaleLinear } from "d3-scale";
 import { interpolateRgbBasis } from "d3-interpolate";
 import type { Snapshot } from "./model";
 import type { Theme } from "./theme";
@@ -46,7 +45,6 @@ export function colorScale(dim: ColorDim, s: Snapshot, selectedCountry?: string,
     // flat per-player total. Ring → round: the outer leaf ring is round 0, the centre the final.
     const cum = cumulativeOnCourt(s);
     const numRounds = s.rounds.length;
-    const t = scaleLinear<number>().domain([0, cum.max]).range([0, 1]).clamp(true);
     const ringRound = (depth: number) => Math.max(0, Math.min(numRounds - depth, numRounds - 1));
     // Time is a measured fact: only DECIDED arcs whose occupant has actually been on court carry
     // heat. An arc is "pending" when it has no real court time yet — an unknown occupant, a
@@ -67,7 +65,7 @@ export function colorScale(dim: ColorDim, s: Snapshot, selectedCountry?: string,
       // mirrors `pending`, but computes cum.through ONCE and reuses it for the heat value
       if (!a.occupant || (!inPlay(a) && a.projected)) return NEUTRAL[theme];
       const sec = cum.through(a.occupant, ringRound(a.depth));
-      return !inPlay(a) && sec <= 0 ? NEUTRAL[theme] : HEAT(t(sec));
+      return !inPlay(a) && sec <= 0 ? NEUTRAL[theme] : HEAT(sec / cum.max);
     };
     fn.pending = pending;
     return fn;

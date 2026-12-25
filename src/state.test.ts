@@ -69,12 +69,12 @@ describe("buildSunburst", () => {
 });
 
 describe("timeOnCourt", () => {
-  it("sums duration for finished matches and counts matches per player", () => {
+  it("sums duration for finished matches and records how deep each player got", () => {
     const s = makeSyntheticSnapshot({ tour: "ATP", drawSize: 4, seed: 1 });
     const t = timeOnCourt(s);
     expect(t.get("p0")!.sec).toBeGreaterThan(0);
     const champ = buildSunburst(s).occupant!;
-    expect(t.get(champ)!.matches).toBe(2); // champion played R1 + final
+    expect(t.get(champ)!.roundReached).toBe(2); // won R1 + the final
   });
 
   it("counts each counted match's duration for both players; gating excludes walkover/null", () => {

@@ -2,14 +2,12 @@ import { arc as d3arc } from "d3-shape";
 import type { LayoutArc } from "./layout";
 import type { ColorFn } from "./color";
 import { COLOR_DIMS, type ColorDim } from "./color";
-import type { Tour } from "./model";
-import type { Round, SlamIndex } from "./model";
+import type { Round, SlamIndex, Tour } from "./model";
 import { isInProgress } from "./model";
 import type { Theme } from "./theme";
 import { flagEmoji, flagAssetUrl } from "./flags";
 import type { LeaderRow, SeedProgress, SeedSort, NationRow, InsightSide, MatchInsight } from "./state";
-import { roundAbbrev } from "./state";
-export { roundAbbrev } from "./state"; // moved to state.ts (sectionTitle needs it); re-exported so callers keep importing from here
+import { roundAbbrev, surname } from "./state";
 import { availableYears, slamsForYear } from "./slams";
 
 const PAD_ANGLE = 0.004;   // radians of gap between adjacent arcs
@@ -770,9 +768,8 @@ function statBar(label: string, v: [number, number] | null): string {
  *  media query picks the full name (wide) or the surname (≤960px), so no resize JS exists.
  *  `rev` mirrors the right-hand side: name then flag, so the flags bracket the score. */
 function stripSide(side: InsightSide, win: boolean, rev: boolean, serve = false): string {
-  const short = side.name.split(" ").slice(-1)[0] || side.name;
   const name = `<span class="ms-name"><span class="nm-full">${escapeHtml(side.name)}</span>` +
-    `<span class="nm-short">${escapeHtml(short)}</span></span>`;
+    `<span class="nm-short">${escapeHtml(surname(side.name))}</span></span>`;
   const chk = win ? '<span class="mi-chk">✓</span>' : "";
   const dot = serve ? '<span class="ms-serve" role="img" aria-label="serving"></span>' : "";
   const flag = `<span class="ms-fl">${flagImg(side.country, 14, side.country)}</span>`;

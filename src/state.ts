@@ -1,5 +1,5 @@
 import type { Match, MatchStatus, Player, Round, SetScore, Snapshot } from "./model";
-import { isPlaceholderPlayer, isInProgress, showsScheduledSlot, winnerId } from "./model";
+import { isPlaceholderPlayer, isInProgress, loserId, showsScheduledSlot, winnerId } from "./model";
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
@@ -32,6 +32,9 @@ export function formatBirthday(birthdate: string | null): string {
   return `${b.getUTCDate()} ${MONTHS[b.getUTCMonth()]}`;
 }
 
+/** The last word of a full name — the form every space-starved label uses. */
+export const surname = (name: string): string => name.split(" ").pop() || name;
+
 export interface SunNode {
   id: string;                 // unique path id, e.g. "r", "r.0", "r.0.1" (for focus/zoom)
   matchId: string;            // the match this node represents (leaf → its round-0 match)
@@ -41,18 +44,6 @@ export interface SunNode {
   suspended: boolean;         // this node's match is paused mid-play (rain/bad light/curfew)
   depth: number;              // 0 = champion (centre)
   children: SunNode[];
-}
-
-export function finalMatch(s: Snapshot): Match {
-  const final = Object.values(s.matches).find((m) => m.nextMatchId === null);
-  if (!final) throw new Error("no final match (nextMatchId === null) in snapshot");
-  return final;
-}
-
-function feedersOf(s: Snapshot, matchId: string): Match[] {
-  return Object.values(s.matches)
-    .filter((m) => m.nextMatchId === matchId)
-    .sort((a, b) => a.slot - b.slot);
 }
 
 const surfaceKey = (surface: string): "hard" | "clay" | "grass" => {
@@ -94,29 +85,25 @@ export function projectFavorite(
   return a;
 }
 
-/** Projected winner of a match: decided result if any, else the projected favourite (by surface ELO). */
-export function projectedWinner(s: Snapshot, matchId: string): string | null {
-  const m = s.matches[matchId];
-  const decided = winnerId(m);
-  if (decided) return decided;
-  const feeders = feedersOf(s, matchId);
-  const a = feeders[0] ? projectedWinner(s, feeders[0].id) : m.p1;
-  const b = feeders[1] ? projectedWinner(s, feeders[1].id) : m.p2;
-  return projectFavorite(s.players, a, b, s.tournament.surface);
-}
-
 /** Build the champion-centred sunburst tree from the flat match list. */
 export function buildSunburst(s: Snapshot): SunNode {
+  // Group every match under the one it feeds, so each node finds its children without a scan.
+  const feeders = new Map<string | null, Match[]>();
+  for (const m of Object.values(s.matches)) {
+    const siblings = feeders.get(m.nextMatchId);
+    if (siblings) siblings.push(m); else feeders.set(m.nextMatchId, [m]);
+  }
+  const final = feeders.get(null)?.[0];
+  if (!final) throw new Error("no final match (nextMatchId === null) in snapshot");
+
+  const leaf = (m: Match, occupant: string | null, depth: number, id: string): SunNode =>
+    ({ id, matchId: m.id, occupant, projected: false, live: false, suspended: false, depth, children: [] });
   const build = (m: Match, depth: number, id: string): SunNode => {
+    const fed = feeders.get(m.id)?.sort((a, b) => a.slot - b.slot);
+    const children = fed
+      ? fed.map((f, i) => build(f, depth + 1, `${id}.${i}`))
+      : [leaf(m, m.p1, depth + 1, `${id}.0`), leaf(m, m.p2, depth + 1, `${id}.1`)];
     const decided = winnerId(m);
-    const occupant = decided ?? projectedWinner(s, m.id);
-    const feeders = feedersOf(s, m.id);
-    const children: SunNode[] = feeders.length
-      ? feeders.map((f, i) => build(f, depth + 1, `${id}.${i}`))
-      : [
-          { id: `${id}.0`, matchId: m.id, occupant: m.p1, projected: false, live: false, suspended: false, depth: depth + 1, children: [] },
-          { id: `${id}.1`, matchId: m.id, occupant: m.p2, projected: false, live: false, suspended: false, depth: depth + 1, children: [] },
-        ];
     // `live` requires no decided result yet (SunNode.live = "in progress, no winner"): a data-lag
     // match — winner already set while status still reads "live" — must NOT be both decided and
     // live, or render would draw it named + heat-filled AND hatched/breathing (and possibly .out).
@@ -124,12 +111,16 @@ export function buildSunburst(s: Snapshot): SunNode {
     // here is deliberate — live and suspended get distinct visual tiers.
     const undecided = decided === null;
     return {
-      id, matchId: m.id, occupant, projected: undecided,
+      id, matchId: m.id,
+      // undecided → the favourite of the two feeders' own occupants (themselves decided or projected)
+      occupant: decided ?? projectFavorite(
+        s.players, children[0].occupant, children[1] ? children[1].occupant : m.p2, s.tournament.surface),
+      projected: undecided,
       live: undecided && m.status === "live", suspended: undecided && m.status === "suspended",
       depth, children,
     };
   };
-  return build(finalMatch(s), 0, "r");
+  return build(final, 0, "r");
 }
 
 /**
@@ -234,7 +225,7 @@ export function sectionTitle(s: Snapshot, root: SunNode, id: string): string {
   for (const seg of segs.slice(1)) node = node?.children[Number(seg)];
   if (!node) return "";
   if (node.depth === 1) return node.id === `${root.id}.0` ? "Top half" : "Bottom half";
-  const last = node.occupant ? (s.players[node.occupant]?.name ?? "").split(" ").slice(-1)[0] : "";
+  const last = surname(s.players[node.occupant ?? ""]?.name ?? "");
   if (!node.children.length) return last;             // a single slot (hand-crafted id): just the player
   if (node.depth === 2) {
     // a quarter belongs to its drawn top seed, NOT whoever currently leads it; an
@@ -242,7 +233,7 @@ export function sectionTitle(s: Snapshot, root: SunNode, id: string): string {
     const nid = node.id;
     const q = quarterOwners(s, root)?.find((o) => o.nodeId === nid);
     const p = q?.playerId ? s.players[q.playerId] : undefined;
-    if (p) return `${p.name.split(" ").slice(-1)[0]}'s quarter`;
+    if (p) return `${surname(p.name)}'s quarter`;
   }
   const ri = s.rounds.length - 1 - node.depth;        // the node's own match round
   return ri >= 0 ? `${roundAbbrev(ri, s.rounds)} section` : last;
@@ -251,7 +242,6 @@ export function sectionTitle(s: Snapshot, root: SunNode, id: string): string {
 export interface PlayerTime {
   sec: number;
   provisional: boolean;
-  matches: number;            // matches with a recorded duration that contributed time
   roundReached: number;       // deepest roundIndex reached (winner → roundIndex+1)
   complete: boolean;          // every counted match had a duration — totals are comparable
 }
@@ -265,25 +255,33 @@ export function countsTime(m: Match): { count: boolean; provisional: boolean } {
   return { count: false, provisional: false }; // walkover / scheduled / notstarted
 }
 
-/** Cumulative time-on-court per player across the tournament. */
-export function timeOnCourt(s: Snapshot): Map<string, PlayerTime> {
-  const out = new Map<string, PlayerTime>();
-  const ensure = (id: string): PlayerTime => {
-    let v = out.get(id);
-    if (!v) { v = { sec: 0, provisional: false, matches: 0, roundReached: 0, complete: true }; out.set(id, v); }
-    return v;
-  };
+/** Every drawn player's deepest round index; winning a match counts as reaching the next round. */
+function roundsReached(s: Snapshot): Map<string, number> {
+  const out = new Map<string, number>();
   for (const m of Object.values(s.matches)) {
-    const { count, provisional } = countsTime(m);
     for (const side of ["p1", "p2"] as const) {
       const pid = m[side];
       if (!pid) continue;
-      const v = ensure(pid);
       const reached = m.winner === side ? m.roundIndex + 1 : m.roundIndex;
-      if (reached > v.roundReached) v.roundReached = reached;
+      if (reached > (out.get(pid) ?? -1)) out.set(pid, reached);
+    }
+  }
+  return out;
+}
+
+/** Cumulative time-on-court per player across the tournament. */
+export function timeOnCourt(s: Snapshot): Map<string, PlayerTime> {
+  const out = new Map<string, PlayerTime>();
+  for (const [id, roundReached] of roundsReached(s)) {
+    out.set(id, { sec: 0, provisional: false, roundReached, complete: true });
+  }
+  for (const m of Object.values(s.matches)) {
+    const { count, provisional } = countsTime(m);
+    for (const side of ["p1", "p2"] as const) {
+      const v = m[side] ? out.get(m[side]) : undefined;
+      if (!v) continue;
       if (count && m.durationSec != null) {
         v.sec += m.durationSec;
-        v.matches += 1;
         if (provisional) v.provisional = true;
       } else if (count && provisional) {
         // An in-progress (live/suspended) match whose current on-court time is still unknown — resumed
@@ -348,15 +346,13 @@ export interface LeaderRow {
   country: string;
   sec: number;
   provisional: boolean;
-  roundReached: number;
 }
 
 /** Players who lost a decided (finished/retired/walkover) match. */
 export function eliminatedSet(s: Snapshot): Set<string> {
   const out = new Set<string>();
   for (const m of Object.values(s.matches)) {
-    if (m.winner == null) continue;
-    const loser = m.winner === "p1" ? m.p2 : m.p1;
+    const loser = loserId(m);
     if (loser) out.add(loser);
   }
   return out;
@@ -367,7 +363,7 @@ export type SeedSort = "seed" | "elo";
 export interface SeedRow {
   rank: number;           // the badge number: seed# (seed sort) or ELO position 1..32 (elo sort)
   seed: number | null;    // tournament seed (null = unseeded; only reachable under the elo sort)
-  playerId: string; name: string; country: string;
+  playerId: string; name: string;
   elo: number | null;     // surface ELO for the slam surface
   roundReached: number;   // deepest round index reached (winner → roundIndex + 1)
   alive: boolean;         // still in the draw
@@ -395,22 +391,13 @@ export function eloRank(s: Snapshot): Map<string, number> {
 export function seedProgress(s: Snapshot, sort: SeedSort = "seed"): SeedProgress {
   const out = eliminatedSet(s);
   const surface = s.tournament.surface;
-  const reached = new Map<string, number>();
+  const reached = roundsReached(s);
   const upsetLosers = new Set<string>();
   for (const m of Object.values(s.matches)) {
-    for (const side of ["p1", "p2"] as const) {
-      const pid = m[side];
-      if (!pid) continue;
-      const r = m.winner === side ? m.roundIndex + 1 : m.roundIndex;
-      if (r > (reached.get(pid) ?? -1)) reached.set(pid, r);
-    }
-    if (m.winner == null) continue;
-    const winId = m.winner === "p1" ? m.p1 : m.p2;
-    const loseId = m.winner === "p1" ? m.p2 : m.p1;
-    const w = winId ? s.players[winId] : null, l = loseId ? s.players[loseId] : null;
-    if (!w || !l || !loseId) continue;
-    const ew = surfaceElo(w, surface), el = surfaceElo(l, surface);
-    if (ew != null && el != null && el > ew) upsetLosers.add(loseId); // loser was the favourite
+    const winner = s.players[winnerId(m) ?? ""], loser = s.players[loserId(m) ?? ""];
+    if (!winner || !loser) continue;
+    const ew = surfaceElo(winner, surface), el = surfaceElo(loser, surface);
+    if (ew != null && el != null && el > ew) upsetLosers.add(loser.id); // loser was the favourite
   }
 
   let pool: Player[];
@@ -428,7 +415,7 @@ export function seedProgress(s: Snapshot, sort: SeedSort = "seed"): SeedProgress
 
   const rows: SeedRow[] = pool.map((p) => ({
     rank: badge(p), seed: p.seed ?? null,
-    playerId: p.id, name: p.name, country: p.country, elo: surfaceElo(p, surface),
+    playerId: p.id, name: p.name, elo: surfaceElo(p, surface),
     roundReached: reached.get(p.id) ?? 0, alive: !out.has(p.id), upset: upsetLosers.has(p.id),
   }));
   return { mode: sort, total: rows.length, remaining: rows.filter((r) => r.alive).length, rows };
@@ -445,7 +432,7 @@ export const nationOf = (country: string): string => country || "—";
 /** Per-country breakdown: entrants, players still in, and each player's furthest round. */
 export function countryBreakdown(s: Snapshot): NationRow[] {
   const out = eliminatedSet(s);
-  const reached = new Map<string, number>();
+  const reached = roundsReached(s);
   // SofaScore seeds the players map with synthetic future-slot "teams" (R16P1, Qf1, …) for the
   // still-undecided later-round slots; they aren't real people. Drop those outright. A real draw
   // entrant always leaves a fingerprint — a first-round (round-0) slot, or a country / seed /
@@ -454,16 +441,9 @@ export function countryBreakdown(s: Snapshot): NationRow[] {
   // fingerprint. Together this avoids a phantom "—" nation for the unresolved bracket while never
   // dropping a real entrant, including placeholders that a malformed payload embedded into a
   // round-0 slot (e.g. the R64Pn teams in the 2023 Australian Open snapshot).
-  const firstRound = new Set<string>();
-  for (const m of Object.values(s.matches)) {
-    if (m.roundIndex === 0) { if (m.p1) firstRound.add(m.p1); if (m.p2) firstRound.add(m.p2); }
-    for (const side of ["p1", "p2"] as const) {
-      const pid = m[side];
-      if (!pid) continue;
-      const r = m.winner === side ? m.roundIndex + 1 : m.roundIndex;
-      if (r > (reached.get(pid) ?? -1)) reached.set(pid, r);
-    }
-  }
+  const firstRound = new Set(
+    Object.values(s.matches).filter((m) => m.roundIndex === 0).flatMap((m) => [m.p1, m.p2]),
+  );
   const isEntrant = (p: Player) =>
     !isPlaceholderPlayer(p) && (firstRound.has(p.id) || !!p.country || p.seed != null || p.ranking != null);
   const byCountry = new Map<string, NationRow>();
@@ -496,7 +476,6 @@ export function timeLeaderboard(s: Snapshot, time: Map<string, PlayerTime>, limi
         country: p?.country ?? "",
         sec: v.sec,
         provisional: v.provisional,
-        roundReached: v.roundReached,
       };
     })
     .sort((a, b) => b.sec - a.sec)
@@ -531,12 +510,9 @@ const SLAM_TZ: Record<string, string> = {
   "us-open": "America/New_York",
 };
 
-// One formatter per venue zone, built on first use and kept — Intl.DateTimeFormat construction is
-// costly (render.ts hoists its own for the same reason), while format() still resolves each date's
-// offset, DST included. It matters here because the caller is per-arc, per-draw: a full 128 draw
-// asks for the nominal tier's day-end on every future arc, twice each (venueDayEnd queries the
-// offset a second time to correct for a DST transition), so a fresh construction per call would
-// mean hundreds per redraw. There are four zones, so the cache is bounded by construction.
+// One formatter per venue zone, built on first use and kept: Intl.DateTimeFormat construction is
+// costly and the caller is per-arc, per-draw, while format() still resolves each date's offset, DST
+// included. There are four zones, so the cache is bounded by construction.
 const zoneFmt = new Map<string, Intl.DateTimeFormat>();
 
 /** `zone`'s UTC offset (seconds) at epoch-seconds `sec`, via Intl — DST resolves per date. */
@@ -606,7 +582,7 @@ export function scheduledInfo(m: Match, nowSec: number, slam?: string): Schedule
   if (!showsScheduledSlot(m.status) || m.scheduledStart == null) return null; // walkover/retired never leak a time
   if (isPublishedSlot(m)) {
     if (m.scheduledStart < nowSec - SCHED_STALE_BEHIND_SEC) return null; // lingers 6h past, then stale
-  } else {
+  } else if (nowSec >= m.scheduledStart) { // a slot still ahead can't have outlived its venue day
     const zone = slam ? SLAM_TZ[slam] : undefined;
     const dayEnd = zone ? venueDayEnd(m.scheduledStart, zone)
       : (Math.floor(m.scheduledStart / 86400) + 1) * 86400;
@@ -618,33 +594,33 @@ export function scheduledInfo(m: Match, nowSec: number, slam?: string): Schedule
 }
 
 export interface InsightSide {
-  id: string | null; name: string; country: string;
+  name: string; country: string;
   seed: number | null; ranking: number | null;
-  elo: number | null; roundReached: number; sec: number;
+  elo: number | null; roundReached: number;
   age: number | null; birthday: string; birthdayNear: boolean;
 }
 
 export interface MatchInsight {
-  matchId: string; roundName: string; surface: string;
+  roundName: string; surface: string;
   status: MatchStatus; winner: "p1" | "p2" | null;
   score: SetScore[] | null; durationSec: number | null; durationProvisional: boolean;
   p1: InsightSide; p2: InsightSide;
   badges: string[]; upset: boolean; eloLine: string;
   aces: [number, number] | null; doubleFaults: [number, number] | null;
   scheduled: ScheduledInfo | null;
-  /** Present only while the match is live AND the Flashscore overlay joined it: everything the
-   *  strip needs to poll /api/pbp and orient its home/away values. */
-  live: { flashId: string; homeIsP1: boolean; serving?: "p1" | "p2" } | null;
+  /** Present only while the match is live AND the Flashscore overlay joined it: the strip then shows
+   *  the current-game slot (filled by the point-by-point tick) and marks who serves. */
+  live: { serving?: "p1" | "p2" } | null;
 }
 
 function insightSide(s: Snapshot, pid: string | null, surface: string, time: Map<string, PlayerTime>, ref: string): InsightSide {
   const p = pid ? s.players[pid] : null;
   const t = pid ? time.get(pid) : undefined;
   return {
-    id: pid, name: p?.name ?? "TBD", country: p?.country ?? "",
+    name: p?.name ?? "TBD", country: p?.country ?? "",
     seed: p?.seed ?? null, ranking: p?.ranking ?? null,
     elo: p ? surfaceElo(p, surface) : null,
-    roundReached: t?.roundReached ?? 0, sec: t?.sec ?? 0,
+    roundReached: t?.roundReached ?? 0,
     age: p ? ageOn(p.birthdate, ref) : null,
     birthday: p ? formatBirthday(p.birthdate) : "",
     birthdayNear: p ? birthdayInWindow(p.birthdate, ref) : false,
@@ -698,14 +674,12 @@ export function matchInsight(
   if (m.wasSuspended && (m.status === "finished" || m.status === "retired")) badges.push("Suspended");
 
   return {
-    matchId, roundName: s.rounds[m.roundIndex]?.name ?? "", surface,
+    roundName: s.rounds[m.roundIndex]?.name ?? "", surface,
     status: m.status, winner: m.winner, score: m.score,
     durationSec: m.durationSec, durationProvisional: m.durationProvisional,
     p1, p2, badges, upset, eloLine,
     aces: m.stats?.aces ?? null, doubleFaults: m.stats?.doubleFaults ?? null,
     scheduled: scheduledInfo(m, nowSec, s.tournament.slam),
-    live: m.status === "live" && m.flash != null
-      ? { flashId: m.flash.id, homeIsP1: m.flash.homeIsP1, serving: m.serving }
-      : null,
+    live: m.status === "live" && m.flash != null ? { serving: m.serving } : null,
   };
 }

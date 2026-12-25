@@ -17,7 +17,6 @@ export async function fetchLive(tour: Tour, slam: string): Promise<LiveRecord[] 
  *  Null on any failure or when there is no current game ({} body) — the caller keeps
  *  showing its last value and retries on the next tick. `no-store` for the same reason
  *  as fetchLive: the function's own s-maxage does the coalescing. */
-export type { CurrentGame } from "./model"; // the shape is named once, in model.ts (app.ts imports it from here)
 export async function fetchPbp(mid: string): Promise<CurrentGame | null> {
   return tryFetch<CurrentGame>(
     `/api/pbp?mid=${encodeURIComponent(mid)}`,
