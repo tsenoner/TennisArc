@@ -1,7 +1,7 @@
 import type { Tour } from "../src/model";
 import { fetchMatchesCsv, fetchQualChallCsv, keepWtaQualItf } from "./durations";
 import { runMain } from "./main-guard";
-import { TOURNEY } from "./names";
+import { TOURNEY } from "../src/names";
 import {
   applyHistoricalElo,
   computeRatingsAsOfSorted,

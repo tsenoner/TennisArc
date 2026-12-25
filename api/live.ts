@@ -1,14 +1,12 @@
-import type { VercelRequest, VercelResponse } from "@vercel/node";
 import type { Tour } from "../src/model";
+import type { ApiRequest, ApiResponse } from "./_http";
 // .js extension REQUIRED: with package.json "type":"module", Vercel transpiles this function to ESM
 // without bundling, and Node ESM needs explicit extensions on relative imports (tsc bundler-resolution,
 // Vite, tsx and vitest all resolve ".js" → ".ts", so it's safe across the whole toolchain). Applies
-// down the whole runtime import chain (ingest/flashscore.ts → ingest/names.ts → src/names.ts).
-import { parseLiveFeed } from "../ingest/flashscore.js";
-// .js extension REQUIRED here too (same ESM rule as the parseLiveFeed import below).
-import { fetchFeed } from "./_flashscore.js";
+// down the whole runtime import chain (_flashscore.ts → src/names.ts); tests/api-esm.test.ts checks it.
+import { fetchFeed, parseLiveFeed } from "./_flashscore.js";
 
-export default async function handler(req: VercelRequest, res: VercelResponse) {
+export default async function handler(req: ApiRequest, res: ApiResponse): Promise<void> {
   const tour = String(req.query.tour ?? "").toUpperCase();
   const slam = String(req.query.slam ?? "");
   if ((tour !== "ATP" && tour !== "WTA") || !slam) {

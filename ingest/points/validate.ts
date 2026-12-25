@@ -4,7 +4,7 @@
 // (United Cup/ATP Cup) — both irreducible from calendar-year match rounds. Era-correct tables in
 // POINTS-TABLES.md; CSV-verified tier lists in TIER-LISTS.md.   npx tsx ingest/points/validate.ts ATP 2023
 import { loadMatches, type Match } from "../elo-reverse/lib";
-import { fullKey } from "../names";
+import { fullKey } from "../../src/names";
 import { norm, firstMainRound, mainDrawExit, bestN as bestNShared } from "./shared";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";

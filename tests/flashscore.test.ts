@@ -1,10 +1,10 @@
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { parseCurrentGame, parseLiveFeed } from "./flashscore";
-import { BETWEEN_GAMES, IN_PLAY } from "./fixtures/flashscore-mhs.sample";
+import { parseCurrentGame, parseLiveFeed } from "../api/_flashscore";
+import { BETWEEN_GAMES, IN_PLAY } from "./flashscore-mhs.sample";
 
-const feed = readFileSync(fileURLToPath(new URL("./fixtures/flashscore-live.sample.txt", import.meta.url)), "utf8");
+const feed = readFileSync(fileURLToPath(new URL("./flashscore-live.sample.txt", import.meta.url)), "utf8");
 
 describe("parseLiveFeed", () => {
   it("keeps only the ATP-singles main-draw Wimbledon block", () => {

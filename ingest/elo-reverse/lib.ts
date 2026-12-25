@@ -6,7 +6,7 @@
 // Re-exports winProbability / kFactor from the production engine so every analysis uses one source.
 import { readFileSync, readdirSync, existsSync } from "node:fs";
 import { resolve } from "node:path";
-import { fullKey } from "../names";
+import { fullKey } from "../../src/names";
 import { winProbability, kFactor, dayNumber, roundRank, keepForEloScope, RET_ELO_ERA_START } from "../historical-elo";
 import type { Board, BoardPlayer } from "./parse-boards";
 

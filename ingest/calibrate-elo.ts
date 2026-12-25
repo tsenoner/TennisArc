@@ -19,7 +19,7 @@ import {
   type EloMatchRow,
 } from "./historical-elo";
 import { seedConfig } from "./elo-config";
-import { fullKey } from "./names";
+import { fullKey } from "../src/names";
 import { fetchElo } from "./elo";
 import { median } from "./elo-reverse/lib";
 

@@ -1,5 +1,5 @@
 import type { Player, PlayerElo } from "../src/model";
-import { fullKey, sigKey } from "./names";
+import { fullKey, sigKey } from "../src/names";
 
 // Surface-aware Elo computed from Jeff Sackmann's FULL match history (every event per tour, not just
 // slams). Ratings are frozen at each slam's start date, then joined into the snapshot players' `elo`

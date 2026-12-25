@@ -9,7 +9,7 @@ import { resolve } from "node:path";
 import { loadSorted } from "./calibrate-elo";
 import { computeRatingsAsOfSorted } from "./historical-elo";
 import { ATP_ELO_CONFIG, WTA_ELO_CONFIG } from "./elo-config";
-import { fullKey } from "./names";
+import { fullKey } from "../src/names";
 import { median } from "./elo-reverse/lib"; // even length = average of the two middle elements
 
 interface Board { date: number; players: { name: string; overall: number }[] }

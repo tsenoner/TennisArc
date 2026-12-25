@@ -1,5 +1,5 @@
 import type { Match, Player, Tour } from "../src/model";
-import { ROUND, TOURNEY, fullKey, pairKey, sigKey } from "./names";
+import { TOURNEY, fullKey, pairKey, sigKey } from "../src/names";
 import { matchesUrl, qualChallUrl } from "./sources";
 
 // Historical durations come from Jeff Sackmann's schema (`minutes` = official on-court time,
@@ -109,6 +109,9 @@ export function recoverLocalDurationSec(time: Record<string, number | undefined>
   const total = inflatedCount === 0 ? cleanSum : cleanSum + inflatedCount * (cleanSum / clean.length);
   return total > 0 && total <= MAX_LOCAL_SEC ? Math.round(total) : null;
 }
+
+/** Sackmann round code → our roundIndex. Anything else (qualifying, round robin) isn't main draw. */
+const ROUND: Record<string, number> = { R128: 0, R64: 1, R32: 2, R16: 3, QF: 4, SF: 5, F: 6 };
 
 export interface SlamDurationRow {
   roundIndex: number;

@@ -130,7 +130,7 @@ export const isUndecidedInPlay = (m: Match): boolean =>
   winnerId(m) === null && isInProgress(m.status);
 
 /** A live/finished/scheduled match extracted from the Flashscore livescore feed (server-parsed by
- *  ingest/flashscore.ts, joined onto the snapshot client-side by src/live.ts). Names are
+ *  api/_flashscore.ts, joined onto the snapshot client-side by src/live.ts). Names are
  *  Flashscore's surname-first short form ("Fritz T."). */
 export interface LiveRecord {
   id: string;
@@ -153,7 +153,7 @@ export interface LiveRecord {
 
 /** The selected live match's current-game point values (Flashscore df_mhs feed, home/away order).
  *  Raw display strings — "0" | "15" | "30" | "40" | "A", plain digits during a tiebreak — parsed
- *  by ingest/flashscore.ts, fetched through /api/pbp by src/live.ts, rendered verbatim. */
+ *  by api/_flashscore.ts, fetched through /api/pbp by src/live.ts, rendered verbatim. */
 export interface CurrentGame { home: string; away: string }
 
 export interface Round {

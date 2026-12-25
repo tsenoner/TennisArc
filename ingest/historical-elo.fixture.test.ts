@@ -3,7 +3,7 @@ import type { Tour } from "../src/model";
 import { computeRatingsAsOfSorted } from "./historical-elo";
 import { loadSorted } from "./calibrate-elo";
 import { ATP_ELO_CONFIG, WTA_ELO_CONFIG } from "./elo-config";
-import { fullKey } from "./names";
+import { fullKey } from "../src/names";
 import { median } from "./elo-reverse/lib"; // even length = average of the two middle elements
 import ref from "./fixtures/ta-elo-reference.json";
 

@@ -213,9 +213,9 @@ that omits a snapshot is a hidden tab, which is the outage this guard exists to 
 Score/status freshness for the in-play slam does **not** go through the Mac refresh chain above.
 A stateless Vercel Node function, `api/live.ts`, fetches Flashscore's global livescore feed
 (`https://global.flashscore.ninja/2/x/feed/f_2_0_3_en_1`, header `x-fsign: SW9D1eZo`), parses it
-(`ingest/flashscore.ts` → `parseLiveFeed`) down to the requested slam's main-draw singles, and
+(`api/_flashscore.ts` → `parseLiveFeed`) down to the requested slam's main-draw singles, and
 returns `{ matches }` with `Cache-Control: s-maxage=10, stale-while-revalidate=10`. The client
-(`src/live.ts` + `src/app.ts`) polls `/api/live` every ~15s while viewing a LIVE slam, joins
+(`src/live.ts` + `src/controllers/data.ts`) polls `/api/live` every ~15s while viewing a LIVE slam, joins
 records to the snapshot by surname-pair (`sigKey`/`flashSigKey`), and overlays live/finished
 status + score + winner onto the immutable snapshot at render time — the snapshot itself is never
 mutated.
@@ -230,8 +230,8 @@ Mac cycle.
 > Vercel transpiles `api/live.ts` to ESM **without bundling** — Node's ESM loader requires explicit
 > `.js` extensions on relative imports (it won't infer `.ts` source resolves to `.js` output).
 > Omitting one crashes the function at cold start with `ERR_MODULE_NOT_FOUND`, invisible in local
-> dev/build and only surfacing on Vercel. Already fixed (inline comments mark the affected
-> imports) — keep it in mind when editing `api/live.ts`'s import chain.
+> dev/build and only surfacing on Vercel. `tests/api-esm.test.ts` walks the import chain of every
+> function and fails on such an import.
 
 ## Does it show on the site?
 

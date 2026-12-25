@@ -9,7 +9,7 @@ import { resolve } from "node:path";
 import { loadSorted } from "./calibrate-elo";
 import { EloEngine, activeLayoffDays, openGapDock } from "./historical-elo";
 import { ATP_ELO_CONFIG, WTA_ELO_CONFIG, TA_LAYOFF_DOCK } from "./elo-config";
-import { fullKey } from "./names";
+import { fullKey } from "../src/names";
 import type { Tour } from "../src/model";
 
 const tour = (process.argv[2] as Tour) || "ATP";
