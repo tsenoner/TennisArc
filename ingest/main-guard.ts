@@ -22,7 +22,7 @@ import { fileURLToPath } from "node:url";
  *
  * Convention: guard a script only when something also imports it — that is what makes the guard
  * load-bearing rather than ceremony. Entry scripts nothing imports (`ingest/index.ts`,
- * `backfill-durations.ts`, `backfill-finals.ts`, `elo-burnin.ts`, `elo-reconstruct.ts`, most of
+ * `backfill-durations.ts`, `elo-burnin.ts`, `elo-reconstruct.ts`, most of
  * `elo-reverse/` and `points/`) just run their work unconditionally, which is immune to this bug by
  * construction.
  */

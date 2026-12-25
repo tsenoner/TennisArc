@@ -26,7 +26,7 @@ pnpm reindex      # rebuild public/data/index.json from the snapshots on disk (n
 
 `ingest/` only fetches while a Slam is actually in progress (`activeSlam()` in `ingest/config.ts` — the slam whose active window `[from, to)` contains now). Between tournaments the bracket is frozen, so the ingest exits immediately *before* launching a browser and pushes nothing; the `data` branch keeps the last Slam's final state. When a window is open it pulls the SofaScore `cuptrees` bracket + per-match detail/stats from a Cloudflare-cleared browser context, normalizes to the `Snapshot` model (`src/model.ts`), and writes static JSON. It auto-switches to the next Slam when that slam's draw is released (no edit needed), and keeps the previous one until the new full draw is available. The windows are month-day templates applied to whichever season `now` is in and the SofaScore ids are season-stable, so `config.ts` carries no year and needs no annual bump. A window opens days before the draw exists upstream, so each slam also carries a `drawBy` date: until then a missing season or an unpopulated bracket is the expected lead-in and the cycle is a green no-op; past it the edition is overdue and the run fails. Force a slam regardless of the window with `SLAM=wimbledon pnpm ingest` — that re-ingests the *current* season's edition; use `BACKFILL_YEARS=` for a past one.
 
-Backfill past editions with `BACKFILL_YEARS=2024,2025 pnpm ingest` (add `BACKFILL_SLAMS=wimbledon` to restrict the slams). `scripts/probe-history.ts` reports how far back SofaScore has usable draws per slam/tour.
+Backfill past editions with `BACKFILL_YEARS=2024,2025 pnpm ingest` (add `BACKFILL_SLAMS=wimbledon` to restrict the slams).
 
 Historical Elo is **recomputed** from Jeff Sackmann's full match history and frozen at each slam's start (so a 2016 draw shows 2016 Elo, not today's) via `pnpm backfill-elo` — a surface-aware engine calibrated to reproduce [Tennis Abstract's published board](https://tennisabstract.com/reports/atp_elo_ratings.html). Re-fit the entrant seed against the live board with `npx tsx ingest/calibrate-elo.ts`. The shipped from-scratch engine is a documented-methodology approximation (TA's generation code is unpublished); a later board-replay reverse-engineering reproduces TA to ~3 (ATP) / ~1.4 (WTA) Elo and is byte-exact in clean windows. **The canonical summary of all the Elo / yElo / ranking-points / W-L reverse-engineering findings (issue #25) is [`docs/issue-25-findings.md`](docs/issue-25-findings.md)** (the per-topic working logs under `docs/` remain as the detailed audit trail; an engine migration to the board-replay rule is pending).
 
@@ -36,7 +36,7 @@ Known coverage gaps in the committed history: Wimbledon 2020 (cancelled), WTA be
 
 ### Refreshing data
 
-SofaScore's API blocks datacenter IPs (Cloudflare 403), so **GitHub-hosted Actions cannot ingest** — the `.github/workflows/refresh.yml` workflow is manual-only and intended for a self-hosted runner with a residential/proxy IP.
+SofaScore's API blocks datacenter IPs (Cloudflare 403), so **GitHub-hosted Actions cannot ingest**. They run the part that needs no SofaScore access: `.github/workflows/durations.yml` re-sources match durations once a day.
 
 To refresh from a residential connection (your machine), run:
 

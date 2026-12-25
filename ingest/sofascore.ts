@@ -57,7 +57,7 @@ async function waitForToken(page: Page): Promise<void> {
 /** GET a SofaScore API path from inside the page. Retries 403/429 (Cloudflare challenge /
  *  rate-limit) with backoff and a session re-warm; other HTTP errors throw immediately —
  *  a 404 is a real answer (e.g. no statistics for a scheduled match), not flakiness. */
-export async function apiGet(page: Page, path: string): Promise<unknown> {
+async function apiGet(page: Page, path: string): Promise<unknown> {
   let lastErr: unknown;
   for (let attempt = 0; attempt < 3; attempt++) {
     if (attempt > 0) {

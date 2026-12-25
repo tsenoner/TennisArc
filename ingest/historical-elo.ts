@@ -602,7 +602,7 @@ export function applyHistoricalElo(
   }
 
   // How many candidates share each signature: when two collide we can't tell which one the CSV's sig
-  // owner is, so neither may inherit it (the snapshot-side guard, mirroring seeds.ts applySeeds).
+  // owner is, so neither may inherit it (the snapshot-side guard).
   const sigCandCount = new Map<string, number>();
   for (const p of sigCandidates) {
     const sk = sigKey(p.name);

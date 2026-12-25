@@ -30,7 +30,7 @@ export const keepWtaQualItf = (level: string): boolean =>
 // tennis history is Isner–Mahut 2010 (665 min ≈ 11h05), so nothing genuine exceeds 12h; this caps the
 // CSV merge so a poisoned upstream `minutes` can't ship an absurd duration. Isner–Mahut's 39 900s and
 // Anderson–Isner's 23 760s stay.
-export const MAX_SANE_SEC = 43_200;
+const MAX_SANE_SEC = 43_200;
 
 // Tighter bound for SofaScore-derived values (live periodN + carried-forward local values). periodN
 // counts rain/curfew suspensions as play time, and a suspended match's wall-clock starts just above 6h
