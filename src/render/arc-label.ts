@@ -42,7 +42,7 @@ export const fontAttrs = ({ size, stretch }: Fit): string =>
   `font-size="${size.toFixed(1)}"` + (stretch === 100 ? "" : ` style="font-stretch:${stretch}%"`);
 
 /** Fit a label onto arc `a` and emit it into `out`; nothing when no form of it fits. */
-export function emitArcLabel(out: LabelSink, a: Box & { id: string }, forms: Forms, cls = ""): void {
+export function emitArcLabel(out: LabelSink, a: Box & { id: string; occupant?: string | null }, forms: Forms, cls = ""): void {
   const rc = (a.y0 + a.y1) / 2;
   // near the centre the opening at 12 o'clock is narrower than the round's name in it: keep off that
   const x0 = Math.max(a.x0, AXIS / rc), x1 = Math.min(a.x1, TAU - AXIS / rc);
@@ -51,7 +51,9 @@ export function emitArcLabel(out: LabelSink, a: Box & { id: string }, forms: For
   const fit = spoke ? fitText(forms, depth - MARGIN, width, 13) : fitText(forms, width - MARGIN, depth - 2, 15);
   if (!fit) return;
   const { lines, size } = fit;
-  const attrs = `class="arc-label${cls}" ${fontAttrs(fit)} text-anchor="middle"`;
+  // whose arc it is on, so the lit path can take its names with it (controllers/hover.ts)
+  const who = a.occupant ? ` data-occupant="${escapeHtml(a.occupant)}"` : "";
+  const attrs = `class="arc-label${cls}"${who} ${fontAttrs(fit)} text-anchor="middle"`;
   const step = size * LINE;
   lines.forEach((line, i) => {
     const shift = (i - (lines.length - 1) / 2) * step; // across the line, downwards as it is read

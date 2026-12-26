@@ -23,6 +23,26 @@ describe("renderControls slam switcher", () => {
   it("disables a slot with no data for the year", () => {
     expect(html).toMatch(/data-slam="australian-open"[^>]*disabled/);
   });
+  it("shows all four slams of the year, and says why one can't be opened", () => {
+    const el = document.createElement("div");
+    el.innerHTML = renderControls({ tour: "ATP", theme: "dark", index, year: 2026, slam: "wimbledon", slamOpen: true });
+    const menu = [...el.querySelectorAll<HTMLButtonElement>(".dd-pop .slam")];
+    expect(menu.map((b) => b.dataset.slam)).toEqual(["australian-open", "roland-garros", "wimbledon", "us-open"]);
+    const note = (b: Element) => b.querySelector(".slam-note")?.textContent ?? null;
+    // later than every draw the tour has: still to come. Earlier than one: a gap, not a promise.
+    expect(menu.map((b) => [b.disabled, note(b)])).toEqual([[true, "No draw"], [false, null], [false, null], [true, "Not played yet"]]);
+    // the bar has no line for it: there the reason is the button's tooltip, and its name to a screen reader
+    const bar = el.querySelector<HTMLButtonElement>('.slam-switch [data-slam="us-open"]')!;
+    expect(bar.title).toBe("Not played yet");
+    expect(bar.textContent).toBe("US Open, Not played yet");
+    expect(el.querySelector('.slam-switch [data-slam="wimbledon"]')!.hasAttribute("title")).toBe(false);
+  });
+  it("calls no slam of an earlier year not played yet, whatever the tour's latest draw is", () => {
+    const el = document.createElement("div");
+    el.innerHTML = renderControls({ tour: "ATP", theme: "dark", index: { ...index, slams: [...index.slams,
+      { ...index.slams[0], year: 2025, slam: "us-open", name: "US Open" }] }, year: 2025, slam: "us-open", slamOpen: true });
+    expect([...el.querySelectorAll(".dd-pop .slam-note")].map((n) => n.textContent)).toEqual(["No draw", "No draw", "No draw"]);
+  });
   it("renders a year stepper", () => {
     expect(html).toContain('data-action="year"');
     expect(html).toContain("2026");
@@ -48,12 +68,24 @@ describe("renderControls", () => {
     }
   });
 
+  it("offers Find a player first among the tools, named in words whether or not they show", () => {
+    const find = at().querySelector(".tools button")!;
+    expect(find.getAttribute("data-action")).toBe("find-player");
+    expect(find.getAttribute("aria-label")).toBe("Find a player");
+    expect(find.getAttribute("aria-haspopup")).toBe("dialog");
+    expect(find.querySelector(".find-btn-words")!.textContent).toBe("Find a player");
+    expect(find.querySelector("svg.icon")).not.toBeNull();
+  });
+
   it("folds the same draw picker into a menu for narrow screens, named for the draw it shows", () => {
     const trigger = at().querySelector('[data-action="toggle-menu"]')!;
-    // both forms are always there; CSS picks by width, so a screen reader hears only the one on show
-    expect(trigger.querySelector(".nm-full")!.textContent).toBe("Wimbledon");
-    expect(trigger.querySelector(".nm-short")!.textContent).toBe("Wim");
-    expect(trigger.textContent).toContain("2026");
+    // Both forms are always there, each whole (the year and the chevron with it): the stylesheet shows the
+    // full one whenever it fits. The short one comes first, which is what lets it take the line when the
+    // full one wraps away, and a screen reader never hears it.
+    const [short, full] = trigger.querySelector(".dd-now")!.children;
+    expect([short.className, short.textContent, short.getAttribute("aria-hidden")]).toEqual(["nm-short", "Wim 2026", "true"]);
+    expect([full.className, full.textContent, full.getAttribute("aria-hidden")]).toEqual(["nm-full", "Wimbledon 2026", null]);
+    expect(trigger.querySelectorAll(".dd-now > * > svg.icon")).toHaveLength(2);
     expect(trigger.getAttribute("aria-expanded")).toBe("false");
     expect(at().querySelector('[role="menu"]')).toBeNull();
     const open = at({ slamOpen: true });
@@ -85,11 +117,47 @@ describe("renderLensBar", () => {
 
 describe("renderLegend", () => {
   it("keys the colours of the lens on show, and unplayed matches only when there are some", () => {
-    expect(renderLegend("time")).toContain("More time on court");
+    expect(renderLegend("time")).toContain("Under 3h");
     expect(renderLegend("seed")).toContain("17–32");
     for (const dim of ["time", "seed", "country"] as const) {
       expect(renderLegend(dim, "seed", true)).toContain("Not played yet");
       expect(renderLegend(dim, "seed", false)).not.toContain("Not played yet");
+    }
+  });
+
+  /** The key as a fan reads it: each swatch's class beside its words, in order. */
+  const keyOf = (html: string): [string, string][] => {
+    const el = document.createElement("div");
+    el.innerHTML = html;
+    return [...el.querySelectorAll(".legend-key")].map((k) => [k.querySelector("i")?.className ?? "", k.textContent ?? ""]);
+  };
+
+  it("court time: five swatches, least to most, each with its hours for the tour on screen", () => {
+    expect(keyOf(renderLegend("time", "seed", true, "ATP"))).toEqual([
+      ["legend-step t1", "Under 3h"], ["legend-step t2", "3 to 6h"], ["legend-step t3", "6 to 10h"],
+      ["legend-step t4", "10 to 15h"], ["legend-step t5", "15h+"], ["legend-pending", "Not played yet"],
+    ]);
+    expect(keyOf(renderLegend("time", "seed", false, "WTA")).map(([, words]) => words))
+      .toEqual(["Under 2h", "2 to 4h", "4 to 6h", "6 to 9h", "9h+"]);
+    // what the hours measure reaches a screen reader, which can't see the lens switch above
+    expect(renderLegend("time")).toContain(`<span class="sr-only">Hours on court so far: </span>`);
+  });
+
+  it("seeds: four swatches, best band first, each pointing at its own step of the ramp", () => {
+    expect(keyOf(renderLegend("seed", "seed", false))).toEqual([
+      ["", "Seed"], ["legend-step s4", "1–4"], ["legend-step s3", "5–8"], ["legend-step s2", "9–16"], ["legend-step s1", "17–32"],
+    ]);
+    expect(keyOf(renderLegend("seed", "elo", false))[0]).toEqual(["", "Elo rank"]);
+  });
+
+  it("never shows a swatch without words, and hides the swatch itself from screen readers", () => {
+    for (const dim of ["time", "seed", "country"] as const) {
+      const el = document.createElement("div");
+      el.innerHTML = renderLegend(dim, "seed", true, "WTA");
+      for (const i of el.querySelectorAll("i")) {
+        expect(i.getAttribute("aria-hidden")).toBe("true");
+        expect(i.parentElement!.textContent!.trim()).not.toBe("");
+      }
     }
   });
 });

@@ -1,8 +1,106 @@
-// The three lens lists: most time on court, seeds, nations. A player row pins that player.
+// The list beside the wheel: what a live draw has on (or who won a finished one), then the three lens lists:
+// most time on court, seeds, nations. A player row pins that player; a match row opens that match.
 import { roundAbbrev } from "../derive/bracket";
+import { OPEN_SLOT, scoreLine } from "../derive/insight";
+import { surname } from "../derive/player";
+import { scheduledInfo, slotWords } from "../derive/schedule";
 import type { LeaderRow, NationRow, SeedProgress } from "../derive/standings";
-import type { Round } from "../model";
-import { escapeHtml, flagImg, formatDuration, segBtn } from "./html";
+import {
+  isUndecidedInPlay, isUpcoming, otherSide, setTiebreak, setWinner, winnerId,
+  type Match, type Round, type SetScore, type Side, type Snapshot,
+} from "../model";
+import { escapeHtml, flagImg, formatDuration, seedTag, segBtn } from "./html";
+
+/** How many matches "Next" names: enough for the rest of a day's order of play, short enough to scan. */
+const NEXT_LIMIT = 6;
+
+/** What a draw in progress has going. */
+export interface OnNow {
+  live: Match[];      // being played
+  suspended: Match[]; // stopped mid-match and held over
+  next: Match[];      // not started, with a published slot: soonest first, NEXT_LIMIT at most
+}
+
+/** The matches a fan opens the app for during a slam. "Next" takes only a real published slot
+ *  (`scheduledPrecise`) that scheduledInfo still vouches for: a round's nominal day stamp is a placeholder,
+ *  not an order of play, and a match nobody has reached yet has no one to name. */
+export function onNow(s: Snapshot, nowSec: number): OnNow {
+  const all = Object.values(s.matches);
+  const biggestFirst = (a: Match, b: Match): number => b.roundIndex - a.roundIndex || a.slot - b.slot;
+  const inPlay = (status: Match["status"]): Match[] =>
+    all.filter((m) => m.status === status && isUndecidedInPlay(m)).sort(biggestFirst);
+  return {
+    live: inPlay("live"),
+    suspended: inPlay("suspended"),
+    next: all
+      .filter((m) => isUpcoming(m.status) && m.scheduledPrecise && (m.p1 || m.p2) && scheduledInfo(m, nowSec, s.tournament.slam))
+      .sort((a, b) => a.scheduledStart! - b.scheduledStart! || biggestFirst(a, b))
+      .slice(0, NEXT_LIMIT),
+  };
+}
+
+/** One side's games, a column per set, as on the match card: a set they took is bold, and the tiebreak
+ *  number (the loser's points) sits on the loser's games. */
+const setColumns = (score: SetScore[] | null, side: Side): string =>
+  `<span class="on-sets">` + (score ?? []).map((set, i, all) => {
+    const winner = setWinner(set);
+    const tb = winner === otherSide(side) ? setTiebreak(all, i)?.loser : null;
+    return `<span class="on-set${winner === side ? " won" : ""}">${set[side]}${tb != null ? `<sup>${tb}</sup>` : ""}</span>`;
+  }).join("") + `</span>`;
+
+/** One match as a row that opens it: the round, the two players one above the other, then the sets so far
+ *  (or, before it starts, when and where). The columns alone would read out as a string of digits, so the
+ *  button says the same in a sentence. */
+function matchRow(s: Snapshot, m: Match, nowSec: number, kind: keyof OnNow): string {
+  const slot = kind === "live" ? null : scheduledInfo(m, nowSec, s.tournament.slam);
+  const when = slot ? slotWords(slot.start, nowSec) : "";
+  const sides = [m.p1, m.p2].map((id) => s.players[id ?? ""]);
+  const score = scoreLine(m.score, "p1");
+  const label = `${s.rounds[m.roundIndex]?.name ?? "Match"}: ` +
+    sides.map((p) => (p ? surname(p) : "to be decided")).join(" against ") +
+    (score ? `, ${score}` : "") + (when ? `, ${kind === "suspended" ? "resumes " : ""}${when}` : "") +
+    (slot?.court ? `, ${slot.court}` : "");
+  const who = sides.map((p) => `<span class="on-p">` + (p
+    ? `${flagImg(p.country, 11, p.country)}<span class="nm">${escapeHtml(surname(p))}</span>${seedTag(p.seed)}`
+    : `<span class="nm on-tbd">${OPEN_SLOT}</span>`) + `</span>`).join("");
+  const end = kind === "next"
+    ? `<span class="on-slot"><span>${escapeHtml(when)}</span>` +
+      (slot?.court ? `<span class="on-court">${escapeHtml(slot.court)}</span>` : "") + `</span>`
+    : `<span class="on-score">${setColumns(m.score, "p1")}${setColumns(m.score, "p2")}</span>`;
+  const note = kind === "suspended" && slot
+    ? `<span class="on-note">Resumes ${escapeHtml(when + (slot.court ? `, ${slot.court}` : ""))}</span>` : "";
+  return `<li><button class="on-row" data-action="open-match" data-match="${escapeHtml(m.id)}" aria-label="${escapeHtml(label)}">` +
+    `<span class="on-rd">${escapeHtml(roundAbbrev(m.roundIndex, s.rounds))}</span>` +
+    `<span class="on-who">${who}</span>${end}${note}</button></li>`;
+}
+
+/** The top of a live draw's list: "On court now", "Suspended", "Next". A part with nothing in it is left
+ *  out, heading and all, so a quiet hour shows no empty headings. */
+export function renderOnNow(s: Snapshot, nowSec: number): string {
+  const now = onNow(s, nowSec);
+  const part = (kind: keyof OnNow, title: string, mark = ""): string => (now[kind].length
+    ? `<section class="panel on-now on-${kind}"><h2>${mark}${title}</h2>` +
+      `<ul>${now[kind].map((m) => matchRow(s, m, nowSec, kind)).join("")}</ul></section>` : "");
+  return part("live", "On court now", `<span class="live-dot" aria-hidden="true"></span>`) +
+    part("suspended", "Suspended", `<span class="pause" aria-hidden="true"></span>`) +
+    part("next", "Next");
+}
+
+/** The top of a finished draw's list: who won it and how the final went, in one line that opens the final.
+ *  "" when the final has no winner on record. */
+export function renderChampionLine(s: Snapshot): string {
+  const final = s.matches[s.rounds[s.rounds.length - 1]?.matchIds[0] ?? ""];
+  const champ = final && s.players[winnerId(final) ?? ""];
+  if (!final?.winner || !champ) return "";
+  const runnerUp = s.players[final[otherSide(final.winner)] ?? ""];
+  const score = scoreLine(final.score, final.winner);
+  const told = runnerUp ? ` beat ${surname(runnerUp)} in the final` : " won the final";
+  // the score keeps to one line of its own when the sentence has to wrap: a set never breaks in two
+  const how = final.status === "walkover" ? " by walkover"
+    : (score ? `, <span class="champ-score">${escapeHtml(score)}</span>` : "") + (final.status === "retired" ? " (retired)" : "");
+  return `<section class="panel champion"><button class="row champ-row" data-action="open-match" data-match="${escapeHtml(final.id)}">` +
+    `${flagImg(champ.country, 13, champ.country)}<span><b>${escapeHtml(champ.name)}</b>${escapeHtml(told)}${how}</span></button></section>`;
+}
 
 /** The attributes that make a button a player row: a press pins them, hovering lights their path. */
 const playerRow = (id: string, cls: string, pinned: string | null): string =>
@@ -44,14 +142,20 @@ export function renderLeaderboard(rows: LeaderRow[], pinned: string | null): str
  * "seed" lists the seeds in seed order; "elo" lists (and lights) the top 32 by surface ELO,
  * flagging the unseeded contenders the seeding leaves out. How far each got, not the giant-killers.
  */
-export function renderSeedPanel(prog: SeedProgress, rounds: Round[], pinned: string | null): string {
+export function renderSeedPanel(prog: SeedProgress, rounds: Round[], pinned: string | null, finished = false): string {
   const pct = prog.total ? Math.round((prog.remaining / prog.total) * 100) : 0;
   const elo = prog.mode === "elo";
   const toggle =
     `<div class="seg wide" role="group" aria-label="Rank by">` +
     segBtn("seed-sort", "sort", "seed", "Seed", !elo) + segBtn("seed-sort", "sort", "elo", "Elo", elo) +
     `</div>`;
-  const title = elo ? "Top 32 by Elo still in" : "Seeds still in";
+  // Once the draw is over nobody is "still in": the count would only ever say the champion, so the list is
+  // named for what it shows instead.
+  const summary = finished
+    ? `<h2>${elo ? "How far the top 32 by Elo got" : "How far the seeds got"}</h2>`
+    : `<div class="seeds-in"><div class="seeds-top"><span>${elo ? "Top 32 by Elo still in" : "Seeds still in"}</span>` +
+      `<b>${prog.remaining} / ${prog.total}</b></div>` +
+      `<div class="bar" aria-hidden="true"><i style="width:${pct}%"></i></div></div>`;
   const rows = prog.rows
     .map((r) => {
       const champ = r.roundReached >= rounds.length;
@@ -74,22 +178,25 @@ export function renderSeedPanel(prog: SeedProgress, rounds: Round[], pinned: str
     .join("");
   return (
     `<section class="panel seed-panel">` +
-    toggle +
-    `<div class="seeds-in"><div class="seeds-top"><span>${title}</span><b>${prog.remaining} / ${prog.total}</b></div>` +
-    `<div class="bar" aria-hidden="true"><i style="width:${pct}%"></i></div></div>` +
+    toggle + summary +
     (rows ? `<ol>${rows}</ol>` : `<div class="panel-empty">No seeds in this draw</div>`) +
     `</section>`
   );
 }
 
-export function renderCountryPanel(rows: NationRow[], selected: string | undefined, rounds: Round[], pinned: string | null): string {
+export function renderCountryPanel(
+  rows: NationRow[], selected: string | undefined, rounds: Round[], pinned: string | null, finished = false,
+): string {
   const items = rows
     .map((r) => {
       const on = selected === r.country;
+      // a finished draw has nobody still in: say how many each nation sent
+      const count = finished ? `<b>${r.entrants}</b> ${r.entrants === 1 ? "player" : "players"}`
+        : `<b>${r.stillIn}</b> of ${r.entrants} still in`;
       const head =
         `<li><button class="row ct-row${on ? " on" : ""}" data-action="country" data-country="${escapeHtml(r.country)}" aria-expanded="${on}">` +
         `<span>${flagImg(r.country, 13)}</span><span>${escapeHtml(r.country)}</span>` +
-        `<span class="ct-cnt"><b>${r.stillIn}</b> of ${r.entrants} still in</span></button>`;
+        `<span class="ct-cnt">${count}</span></button>`;
       if (!on) return head + "</li>";
       const expand = r.players
         .map((p) =>

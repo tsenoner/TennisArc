@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { matchInsight, scoreLine } from "./insight";
+import { fromSide, knownPlayer, matchInsight, openSlotName, scoreLine } from "./insight";
+import { player } from "../fixtures/entities";
 import { makeSyntheticSnapshot } from "../fixtures/synthetic";
+import { surname } from "./player";
 
 describe("matchInsight", () => {
   it("derives upset + comeback + tiebreak badges, and who the ratings favoured", () => {
@@ -64,6 +66,21 @@ describe("matchInsight — a match cut short, or a status that lags", () => {
     expect(badges({ status: "retired", score: [{ p1: 1, p2: 3 }] })).toEqual([]);
     expect(badges({ status: "finished", score: [{ p1: 6, p2: 4 }, { p1: 6, p2: 1 }] })).toEqual(["Straight sets"]);
   });
+  it("calls only a match played to its end an upset, a comeback or a straight-sets win", () => {
+    const m = s.matches["0-0"], lost = m.winner === "p1" ? "p2" : "p1";
+    const rated = structuredClone(s);
+    rated.players[m[m.winner!]!].elo = { overall: 1800, hard: 1800, clay: 1800, grass: 1800 };
+    rated.players[m[lost]!].elo = { overall: 2000, hard: 2000, clay: 2000, grass: 2000 };
+    const flip = (score: { p1: number; p2: number }[]) => (m.winner === "p1" ? score : score.map((x) => ({ p1: x.p2, p2: x.p1 })));
+    const straight = flip([{ p1: 6, p2: 4 }, { p1: 6, p2: 3 }]), behind = flip([{ p1: 4, p2: 6 }, { p1: 6, p2: 3 }, { p1: 2, p2: 0 }]);
+    const ins = (o: object) => matchInsight(rated, { ...m, ...o }, 0);
+    expect(ins({ status: "finished", score: straight })).toMatchObject({ upset: true, badges: ["Straight sets"] });
+    expect(ins({ status: "retired", score: straight })).toMatchObject({ upset: false, badges: [] }); // stopped before a third set
+    expect(ins({ status: "retired", score: behind })).toMatchObject({ upset: false, badges: [] });
+    expect(ins({ status: "walkover", score: null })).toMatchObject({ upset: false, badges: [] });
+    expect(ins({ status: "retired", score: straight }).favourite).toEqual({ side: lost, pct: 76 }); // the rating is still a fact
+    expect(ins({ status: "live", score: straight })).toMatchObject({ status: "finished", upset: true }); // a lagging status is a result
+  });
   it("reads as finished once it has a winner, whatever the status still says", () => {
     const m = { ...s.matches["0-0"], winner: "p1" as const, status: "live" as const, flash: { id: "f", homeIsP1: true } };
     expect(matchInsight(s, m, 0)).toMatchObject({ status: "finished", live: null });
@@ -86,5 +103,50 @@ describe("scoreLine", () => {
     expect(scoreLine(score, "p1")).toBe("6-4 6-7(5)");
     expect(scoreLine(score, "p2")).toBe("4-6 7-6(5)");
     expect(scoreLine(null, "p1")).toBe("");
+  });
+});
+
+describe("a slot nobody holds yet", () => {
+  const draw = () => makeSyntheticSnapshot({ tour: "ATP", drawSize: 8, seed: 3, completedRounds: 0 });
+  const last = (s: ReturnType<typeof draw>, id: string | null) => surname(s.players[id!].name);
+
+  it("is named after the match that feeds it: the first feeder by slot is player 1's, the second player 2's", () => {
+    const s = draw(), sf = s.matches["1-1"], [a, b] = [s.matches["0-2"], s.matches["0-3"]];
+    expect([a.nextMatchId, b.nextMatchId]).toEqual([sf.id, sf.id]); // the fixture's own wiring, not an assumption
+    expect(openSlotName(s, sf, "p1")).toBe(`Winner of ${last(s, a.p1)} v ${last(s, a.p2)}`);
+    expect(openSlotName(s, sf, "p2")).toBe(`Winner of ${last(s, b.p1)} v ${last(s, b.p2)}`);
+    expect(matchInsight(s, sf, 0)).toMatchObject({ p1: { id: null, name: openSlotName(s, sf, "p1"), country: "", seed: null } });
+  });
+  it("names the one feeder that is known first, and falls back to 'To be decided' when neither is", () => {
+    const s = draw(), sf = s.matches["1-1"], b = s.matches["0-3"];
+    const known = last(s, b.p2);
+    b.p1 = null;
+    expect(openSlotName(s, sf, "p2")).toBe(`Winner of ${known} v to be decided`);
+    b.p2 = null;
+    expect(openSlotName(s, sf, "p2")).toBe("To be decided");
+    expect(openSlotName(s, s.matches["2-0"], "p1")).toBe("To be decided"); // the final: its semifinal is empty
+    expect(openSlotName(s, s.matches["0-0"], "p1")).toBe("To be decided"); // a first-round slot has no feeder
+  });
+  it("goes by slot order, not by the order the matches are stored in", () => {
+    const s = draw(), sf = s.matches["1-0"], want = [openSlotName(s, sf, "p1"), openSlotName(s, sf, "p2")];
+    s.matches = Object.fromEntries(Object.entries(s.matches).reverse());
+    expect([openSlotName(s, sf, "p1"), openSlotName(s, sf, "p2")]).toEqual(want);
+    expect(want[0]).not.toBe(want[1]);
+  });
+  it("never prints a stand-in as a person: on the card, in a feeder's name, or as a rival", () => {
+    const s = draw(), m = s.matches["0-2"], real = m.p1!;
+    for (const name of ["R64P3", "QF2", "WSF1", "Qualifier", "TBD", "Bye", "Lucky Loser"]) {
+      s.players.ghost = player("ghost", { name });
+      m.p2 = "ghost";
+      expect(knownPlayer(s, "ghost")).toBeNull();
+      expect(matchInsight(s, m, 0).p2).toEqual({ id: null, name: "To be decided", country: "", seed: null });
+      expect(openSlotName(s, s.matches["1-1"], "p1")).toBe(`Winner of ${last(s, real)} v to be decided`);
+      expect(fromSide(s, m, real, 0).rival).toBeUndefined();
+    }
+    // a real player is never dropped for their name: anything else known about them makes them a person
+    s.players.ghost = player("ghost", { name: "Bye", country: "KOR" });
+    expect(knownPlayer(s, "ghost")?.name).toBe("Bye");
+    expect(knownPlayer(s, null)).toBeNull();
+    expect(knownPlayer(s, "nobody")).toBeNull();
   });
 });

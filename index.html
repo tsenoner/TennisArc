@@ -25,11 +25,52 @@
     <meta property="og:image" content="https://tennisarc.vercel.app/pwa-512x512.png" />
     <meta name="twitter:card" content="summary" />
     <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="icon" href="/favicon.ico" sizes="48x48" />
+    <link rel="icon" href="/logo.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon-180x180.png" />
     <!-- a preconnect to the live data host (VITE_DATA_BASE_URL) is injected at build time; see vite.config.ts -->
+    <script id="early-data" data-base="">
+      // Ask for the data while the bundle is still downloading: the manifest, and with it the draw the
+      // address names (on a bare address, the draw the manifest makes the default). src/api.ts adopts each
+      // answer once, by URL, so nothing is fetched twice and a request the app doesn't want is just dropped.
+      // data-base is the live data host, written in at build time (vite.config.ts); empty means the seed
+      // in /data. The address and the default are read the way route.ts and slams.ts read them:
+      // early-data.test.ts holds the two together.
+      (() => {
+        try {
+          const base = (document.currentScript.dataset.base || "/data").replace(/\/+$/, "");
+          const early = (window.__tennisarcEarly = {});
+          const get = (file) => {
+            const url = base + "/" + file;
+            const answer = (early[url] = fetch(url, { cache: "no-cache" }).then((r) => (r.ok ? r.json() : Promise.reject(r.status))));
+            answer.catch(() => {}); // the app hears of a failure when it adopts the request
+            return answer;
+          };
+          const draw = (tour, year, slam) => get("slams/" + year + "/" + tour.toLowerCase() + "-" + slam + ".json");
+          const slams = ["australian-open", "roland-garros", "wimbledon", "us-open"];
+          const [tour = "", year = "", slam = ""] = location.pathname.split("/").filter(Boolean);
+          const named = /^(atp|wta)$/i.test(tour);
+          const wanted = /^\d{4}$/.test(year) && slams.includes(slam) ? +year : 0; // a year counts only with its slam
+          const index = get("index.json");
+          if (named && wanted) draw(tour, wanted, slam);
+          else index.then((manifest) => {
+            const recent = (a, b) => b.year - a.year || (slams.indexOf(b.slam) + 5) % 5 - (slams.indexOf(a.slam) + 5) % 5;
+            const first = named ? tour.toUpperCase() : "ATP";
+            for (const t of [first, first === "ATP" ? "WTA" : "ATP"]) {
+              const held = manifest.slams.filter((s) => s.tour === t).sort(recent);
+              const pick = held.find((s) => s.year === wanted && s.slam === slam) ||
+                held.find((s) => s.status === "live") || held.find((s) => s.status === "complete") || held[0];
+              if (pick) return void draw(t, pick.year, pick.slam);
+            }
+          }).catch(() => {});
+        } catch {}
+      })();
+    </script>
     <title>TennisArc</title>
   </head>
   <body>
     <div id="app"></div>
+    <noscript><p style="margin: 0; padding: 24px; text-align: center">TennisArc draws each Grand Slam as a wheel, and it needs JavaScript to do that. Turn JavaScript on and reload the page.</p></noscript>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

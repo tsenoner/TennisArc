@@ -34,6 +34,8 @@ const ICONS = {
   right: "M6 3l5 5-5 5",
   zoomIn: "M7 2.5a4.5 4.5 0 1 1 0 9 4.5 4.5 0 0 1 0-9M10.3 10.3L14 14M7 5v4M5 7h4",
   zoomOut: "M7 2.5a4.5 4.5 0 1 1 0 9 4.5 4.5 0 0 1 0-9M10.3 10.3L14 14M5 7h4",
+  search: "M7 2.5a4.5 4.5 0 1 1 0 9 4.5 4.5 0 0 1 0-9M10.3 10.3L14 14",
+  share: "M8 10V2.5M5 5l3-3 3 3M3.5 8.5v5h9v-5", // an arrow leaving a tray
   refresh: "M13 8a5 5 0 1 1-1.5-3.5M13 2v3h-3",
   external: "M6 3H3v10h10v-3M9 3h4v4M13 3L7.5 8.5",
   sun: "M8 5a3 3 0 1 1 0 6 3 3 0 0 1 0-6M8 1v1.5M8 13.5V15M1 8h1.5M13.5 8H15M3 3l1 1M12 12l1 1M3 13l1-1M12 4l1-1",

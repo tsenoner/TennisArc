@@ -1,6 +1,10 @@
 import { describe, it, expect } from "vitest";
 import { makeSyntheticSnapshot } from "./fixtures/synthetic";
-import { colorScale, seedTierColor, COLOR_DIMS, type ArcColorInput } from "./color";
+import {
+  colorScale, contrast, inkOn, luminance, seedStep, seedTierColor, timeBandLabels, timeStep,
+  COLOR_DIMS, COUNTRY_HL, INK, NEUTRAL, SEED_BANDS, SEED_STEPS, TIME_BANDS, TIME_STEPS, type ArcColorInput,
+} from "./color";
+import { cumulativeOnCourt } from "./derive/standings";
 
 const arc = (occupant: string | null, depth = 1, projected = false, live = false, suspended = false): ArcColorInput => ({ occupant, depth, projected, live, suspended });
 // Seed/neutral colours are all hex ("#rrggbb"); pull out [r, g, b] for channel assertions.
@@ -20,15 +24,36 @@ describe("colorScale", () => {
     expect(scale(arc(null))).toMatch(/^(#|rgb)/);
   });
 
-  it("colours an arc by cumulative time through its ring — deeper (later-round) arcs run warmer", () => {
+  it("colours an arc by cumulative time through its ring — the step never falls towards the centre", () => {
     const s = makeSyntheticSnapshot({ tour: "ATP", drawSize: 8, seed: 1 });
     const scale = colorScale("time", s);
-    const red = (c: string) => Number(c.match(/\d+/g)![0]); // HEAT returns "rgb(r, g, b)"
     const final = Object.values(s.matches).find((m) => m.nextMatchId === null)!;
     const champ = final.winner === "p1" ? final.p1! : final.p2!;
     const numRounds = s.rounds.length;
-    // champion's inner arc (later round → full cumulative) vs their outer R128 arc (first match)
-    expect(red(scale(arc(champ, 1)))).toBeGreaterThan(red(scale(arc(champ, numRounds))));
+    const cum = cumulativeOnCourt(s);
+    // from the champion's outer arc (first match) to their inner one (every match so far): each ring is
+    // the step its own running total falls in, so the ramp can only climb on the way in
+    const steps = Array.from({ length: numRounds }, (_, i) => {
+      const depth = numRounds - i;
+      const step = timeStep(cum.through(champ, numRounds - depth), "ATP");
+      expect(scale(arc(champ, depth)), `depth ${depth}`).toBe(TIME_STEPS.dark[step]);
+      return step;
+    });
+    expect(steps).toEqual([...steps].sort((a, b) => a - b));
+  });
+
+  it("paints court time with the tour's own bands and the theme's own ramp", () => {
+    for (const tour of ["ATP", "WTA"] as const) {
+      const s = makeSyntheticSnapshot({ tour, drawSize: 8, seed: 1 });
+      const cum = cumulativeOnCourt(s);
+      for (const theme of ["dark", "light"] as const) {
+        const scale = colorScale("time", s, undefined, "seed", theme);
+        for (const id of Object.keys(s.players)) {
+          const sec = cum.through(id, 0);
+          if (sec > 0) expect(scale(arc(id, s.rounds.length))).toBe(TIME_STEPS[theme][timeStep(sec, tour)]);
+        }
+      }
+    }
   });
 
   it("colours the seed lens in four discrete seeding bands (1–4, 5–8, 9–16, 17–32), same violet family", () => {
@@ -40,6 +65,9 @@ describe("colorScale", () => {
     // violet ⇒ blue channel exceeds green (the warm time ramp is the opposite)
     const [, g, b] = rgbOf(scale(arc("p0")));
     expect(b).toBeGreaterThan(g);
+    // each theme has its own ramp: the same seed, the same step, a different colour
+    expect(scale(arc("p0"))).toBe(SEED_STEPS.dark[3]);
+    expect(colorScale("seed", s, undefined, "seed", "light")(arc("p0"))).toBe(SEED_STEPS.light[3]);
     // unseeded → the neutral fallback, i.e. the exact colour of a null occupant (not a seed band)
     s.players["p3"] = { ...s.players["p3"], seed: null };
     const unseeded = colorScale("seed", s);
@@ -84,15 +112,22 @@ describe("seedTierColor — discrete seeding bands", () => {
     expect(seedTierColor(33)).toBeNull();
   });
   it("gives all four bands distinct colours", () => {
-    expect(new Set([1, 5, 9, 17].map(seedTierColor)).size).toBe(4);
+    expect(new Set([1, 5, 9, 17].map((rank) => seedTierColor(rank))).size).toBe(4);
+    expect(new Set([1, 5, 9, 17].map((rank) => seedTierColor(rank, "light"))).size).toBe(4);
+  });
+  it("puts the top four on the last step and 17–32 on the first, as the key lists them", () => {
+    expect([1, 5, 9, 17].map(seedStep)).toEqual([3, 2, 1, 0]);
+    expect(SEED_BANDS.map((b) => b.label)).toEqual(["1–4", "5–8", "9–16", "17–32"]);
+    expect(SEED_BANDS.map((b) => b.step)).toEqual([1, 5, 9, 17].map(seedStep));
+    expect(seedStep(null)).toBeNull();
+    expect(seedStep(33)).toBeNull();
   });
 });
 
 describe("colorScale time lens — pending vs played", () => {
-  // HEAT (played) returns "rgb(...)"; NEUTRAL (pending / unknown) is the hex "#3a4350".
-  // So a colour starting with "#" is the grey pending tone; "rgb(" is real heat.
-  const PENDING = /^#/;
-  const PLAYED = /^rgb/;
+  // Played arcs take one of the five clay steps; pending / unknown ones the NEUTRAL grey, which is not a step.
+  const PENDING = new RegExp(`^${NEUTRAL.dark}$`);
+  const PLAYED = new RegExp(`^(${TIME_STEPS.dark.join("|")})$`);
 
   it("greys a projected (not-yet-decided) arc instead of forward-filling heat", () => {
     const s = makeSyntheticSnapshot({ tour: "ATP", drawSize: 8, seed: 1 }); // whole draw played
@@ -110,7 +145,7 @@ describe("colorScale time lens — pending vs played", () => {
     const s = makeSyntheticSnapshot({ tour: "ATP", drawSize: 8, seed: 1, completedRounds: 0 });
     const scale = colorScale("time", s);
     const numRounds = s.rounds.length;
-    // p0 has zero on-court time → neutral grey, NOT HEAT(0)'s teal "fresh" tone
+    // p0 has zero on-court time → neutral grey, NOT the lowest step, which is a real value
     expect(scale(arc("p0", numRounds, false))).toMatch(PENDING);
     expect(scale(arc("p0", numRounds, false))).toBe(scale(arc(null)));
   });
@@ -150,11 +185,11 @@ describe("colorScale time lens — pending vs played", () => {
   it("keeps a JUST-STARTED live arc (zero recorded time) coloured, not grey pending", () => {
     // A live match before any duration is logged: cumulativeOnCourt skips matches with no
     // durationSec, so the occupant's through() is 0. The zero-time clause must NOT win over `live`,
-    // or the arc would render grey "not played yet" while also carrying the live hatch + breathing.
+    // or the arc would render grey "not played yet" while also carrying the live hatch and edge.
     const s = makeSyntheticSnapshot({ tour: "ATP", drawSize: 8, seed: 1, completedRounds: 0 }); // nobody has time
     const scale = colorScale("time", s);
     expect(scale.pending!(arc("p0", s.rounds.length, true, true))).toBe(false); // live → not pending
-    expect(scale(arc("p0", s.rounds.length, true, true))).toMatch(PLAYED);      // heat (HEAT(0)), never grey
+    expect(scale(arc("p0", s.rounds.length, true, true))).toBe(TIME_STEPS.dark[0]); // the lowest step, never grey
     // the same arc, NOT live, stays pending grey
     expect(scale.pending!(arc("p0", s.rounds.length, true, false))).toBe(true);
     expect(scale(arc("p0", s.rounds.length, true, false))).toMatch(PENDING);
@@ -210,5 +245,107 @@ describe("no projection wash (seed / country lenses)", () => {
     expect(scale(arc("p0", 1, true))).not.toBe(lit);                 // projected stays neutral…
     expect(scale(arc("p0", 1, true))).toBe(scale(arc(null)));
     expect(scale.pending!(arc("p0", 1, true))).toBe(true);           // …and joins the pending scaffold
+  });
+});
+
+describe("court-time bands", () => {
+  it("men: under 3h, 3 to 6, 6 to 10, 10 to 15, 15h and more", () => {
+    const h = (hours: number) => timeStep(hours * 3600, "ATP");
+    expect([0, 2.99, 3, 5.99, 6, 9.99, 10, 14.99, 15, 40].map(h)).toEqual([0, 0, 1, 1, 2, 2, 3, 3, 4, 4]);
+    expect(timeBandLabels("ATP")).toEqual(["under 3h", "3 to 6h", "6 to 10h", "10 to 15h", "15h+"]);
+  });
+  it("women play best of three, so their bands are shorter: under 2h, 2 to 4, 4 to 6, 6 to 9, 9h and more", () => {
+    const h = (hours: number) => timeStep(hours * 3600, "WTA");
+    expect([0, 1.99, 2, 3.99, 4, 5.99, 6, 8.99, 9, 40].map(h)).toEqual([0, 0, 1, 1, 2, 2, 3, 3, 4, 4]);
+    expect(timeBandLabels("WTA")).toEqual(["under 2h", "2 to 4h", "4 to 6h", "6 to 9h", "9h+"]);
+  });
+  it("has one more step than it has thresholds, and a colour for each in both themes", () => {
+    for (const tour of ["ATP", "WTA"] as const) {
+      expect(timeBandLabels(tour)).toHaveLength(TIME_BANDS[tour].length + 1);
+      expect(TIME_STEPS.dark).toHaveLength(TIME_BANDS[tour].length + 1);
+      expect(TIME_STEPS.light).toHaveLength(TIME_BANDS[tour].length + 1);
+    }
+  });
+});
+
+describe("ramps that survive greyscale", () => {
+  const ramps = { "court time": TIME_STEPS, seeds: SEED_STEPS };
+  const page = { dark: "#0d1014", light: "#f6f4ef" };   // --bg; theme-sync.test.ts ties it to CHROME
+
+  it.each(Object.entries(ramps))("%s: lightness moves one way only, in each theme", (_name, ramp) => {
+    for (const theme of ["dark", "light"] as const) {
+      const lum = ramp[theme].map(luminance);
+      const rising = lum.every((l, i) => i === 0 || l > lum[i - 1]);
+      const falling = lum.every((l, i) => i === 0 || l < lum[i - 1]);
+      expect(rising || falling, `${theme}: ${lum.map((l) => l.toFixed(3)).join(" ")}`).toBe(true);
+      // neighbouring steps are far enough apart to tell apart without hue
+      for (let i = 1; i < lum.length; i++) expect(contrast(ramp[theme][i], ramp[theme][i - 1]), `${theme} step ${i}`).toBeGreaterThan(1.3);
+    }
+  });
+
+  it.each(Object.entries(ramps))("%s: the strongest value is the step furthest from the page", (_name, ramp) => {
+    for (const theme of ["dark", "light"] as const) {
+      const fromPage = ramp[theme].map((c) => contrast(c, page[theme]));
+      expect(fromPage).toEqual([...fromPage].sort((a, b) => a - b));   // climbs with the value
+    }
+  });
+
+  it("neutral sits closer to the page than any step of either ramp", () => {
+    for (const theme of ["dark", "light"] as const) {
+      const neutral = contrast(NEUTRAL[theme], page[theme]);
+      for (const c of [...TIME_STEPS[theme], ...SEED_STEPS[theme]]) expect(contrast(c, page[theme])).toBeGreaterThan(neutral);
+    }
+  });
+});
+
+describe("ink on a fill", () => {
+  const AA = 4.5;
+  const fills = (theme: "dark" | "light") =>
+    [...TIME_STEPS[theme], ...SEED_STEPS[theme], NEUTRAL[theme], COUNTRY_HL[theme]];
+
+  it("reaches 4.5:1 on every step of both ramps, in both themes", () => {
+    for (const theme of ["dark", "light"] as const) {
+      for (const fill of fills(theme)) {
+        expect(contrast(INK[inkOn(fill)], fill), `${theme} ${fill}`).toBeGreaterThanOrEqual(AA);
+      }
+    }
+  });
+
+  it("is light on the deep steps and dark on the pale ones", () => {
+    expect(TIME_STEPS.dark.map(inkOn)).toEqual(["light", "light", "light", "dark", "dark"]);
+    expect(TIME_STEPS.light.map(inkOn)).toEqual(["dark", "dark", "dark", "dark", "light"]);
+    expect(SEED_STEPS.dark.map(inkOn)).toEqual(["light", "light", "dark", "dark"]);
+    expect(SEED_STEPS.light.map(inkOn)).toEqual(["dark", "dark", "dark", "light"]);
+    expect(inkOn(NEUTRAL.dark)).toBe("light");
+    expect(inkOn(NEUTRAL.light)).toBe("dark");
+  });
+
+  it("measures contrast as WCAG does", () => {
+    expect(contrast("#000000", "#ffffff")).toBeCloseTo(21, 5);
+    expect(contrast("#ffffff", "#000000")).toBeCloseTo(21, 5);
+    expect(contrast("#777777", "#777777")).toBe(1);
+    expect(luminance("#ffffff")).toBeCloseTo(1, 5);
+  });
+
+  it("every arc of a draw, in every lens and theme, gets an ink that reaches 4.5:1 on its own fill", () => {
+    // every player in every ring, decided and projected, plus a slot nobody has reached: all the fills a
+    // wheel can show, without leaning on how the wheel lays its arcs out
+    const s = makeSyntheticSnapshot({ tour: "ATP", drawSize: 32, seed: 3 });
+    const depths = Array.from({ length: s.rounds.length + 1 }, (_, depth) => depth);
+    const arcs = [arc(null), ...Object.keys(s.players).flatMap((id) =>
+      depths.flatMap((depth) => [arc(id, depth), arc(id, depth, true), arc(id, depth, true, true)]))];
+    const nation = Object.values(s.players)[0].country;
+    for (const theme of ["dark", "light"] as const) {
+      for (const dim of COLOR_DIMS) {
+        const scale = colorScale(dim, s, nation, "seed", theme);
+        const seen = new Set<string>();
+        for (const a of arcs) {
+          const fill = scale(a);
+          seen.add(fill);
+          expect(contrast(INK[scale.ink(a)], fill), `${theme} ${dim} ${fill}`).toBeGreaterThanOrEqual(AA);
+        }
+        expect(seen.size, `${theme} ${dim} paints more than one fill`).toBeGreaterThan(1);
+      }
+    }
   });
 });

@@ -152,7 +152,7 @@ describe("switching draws", () => {
     await mount("/atp/2026/wimbledon");
     on = true;
     click('[data-tour="WTA"]');
-    expect($(".loading")!.textContent).toContain("WTA");
+    expect($(".loading")!.textContent).toBe("Loading the women’s draw");
     expect(title()).toBe("TennisArc");
     await tick(20);
     expect(title()).toContain("WTA wimbledon 2026");
@@ -487,7 +487,7 @@ describe("retry and refresh", () => {
     expect($(".status-label")!.textContent).toBe("updating…");
     w.resolve(0);
     await tick(5);
-    expect($(".status-label")!.textContent).toMatch(/^updated/);
+    expect($(".status-label")!.textContent).toMatch(/^Updated/);
   });
   it("Retry shows the spinner, re-reads the manifest and refocuses itself on a second failure", async () => {
     net({ snap: () => null });
@@ -527,7 +527,7 @@ describe("retry and refresh", () => {
     await tick(20);
     expect(hits(/atp-roland/)).toBe(n + 1);
     expect(hits(/index\.json/)).toBe(ix + 1);
-    expect($(".status-label")!.textContent).toMatch(/^updated/);
+    expect($(".status-label")!.textContent).toMatch(/^Updated/);
     expect(document.activeElement).toBe($(".status-refresh"));
   });
   it("a refresh brings the header up to date with the manifest, even when the draw itself is unchanged", async () => {
@@ -555,7 +555,7 @@ describe("retry and refresh", () => {
     ok = true;
     click(".status-refresh");
     await tick(20);
-    expect($(".status-label")!.textContent).toMatch(/^updated/);
+    expect($(".status-label")!.textContent).toMatch(/^Updated/);
   });
   it("a refresh that lands after a view switch never repaints the new view", async () => {
     let gate: Promise<unknown> | null = null;
@@ -763,9 +763,12 @@ describe("polling and wall-clock timers", () => {
     await tick(90_000);
     expect(hits(/atp-roland/)).toBe(n + 1);
   });
-  it("a tab return re-reads the manifest, live overlay and points, and brings the age up to date", async () => {
-    net({ index: LIVE, snap: (t, y, s) => ({ ...liveSnap(t, y, s), generatedAt: NOW.toISOString() }) });
+  it("a tab return re-reads the manifest, live overlay and points, and brings the freshness up to date", async () => {
+    // written 44½ minutes ago: the minute spent hidden takes it past the 45 after which live data is doubted
+    const generatedAt = new Date(NOW.getTime() - 44.5 * 60_000).toISOString();
+    net({ index: LIVE, snap: (t, y, s) => ({ ...liveSnap(t, y, s), generatedAt }) });
     await mount();
+    expect($(".status-label")!.textContent).toBe("Updated 11:15");
     const chart = $(".chart svg");
     hide(true);
     hide(false);
@@ -776,26 +779,36 @@ describe("polling and wall-clock timers", () => {
     const ix = hits(/index\.json/),
       lv = hits(/api\/live/);
     hide(false);
-    expect($(".status-label")!.textContent).toBe("updated 1 min ago");
+    expect($(".status-label")!.textContent).toBe("Updated 11:15, may be out of date");
     expect($(".chart svg")).toBe(chart); // the wheel itself says nothing new, so it stays
     await tick(5);
     expect(hits(/index\.json/)).toBe(ix + 1);
     expect(hits(/api\/live/)).toBeGreaterThan(lv);
   });
-  it("the age label ticks in place", async () => {
+  it("the freshness label ticks in place: a live draw's data going out of date is said without a redraw", async () => {
     net({
+      index: LIVE,
       snap: (t, y, s) => {
         const x = snapFor(t, y, s);
-        x.generatedAt = new Date(NOW.getTime() - 60_000).toISOString();
+        x.generatedAt = new Date(NOW.getTime() - 44 * 60_000).toISOString();
         return x;
       },
     });
-    await mount("/atp/2026/wimbledon"); // upcoming: a finished draw has no age to show
-    expect($(".status-label")!.textContent).toBe("updated 1 min ago");
+    await mount();
+    expect($(".status-label")!.textContent).toBe("Updated 11:16"); // a time of day: nothing to count up
     const chart = $(".chart svg");
     await tick(120_000);
-    expect($(".status-label")!.textContent).toBe("updated 3 min ago");
+    expect($(".status-label")!.textContent).toBe("Updated 11:16, may be out of date");
     expect($(".chart svg")).toBe(chart);
+  });
+  it("a finished draw's foot says 'Final results', and an upcoming one's keeps its time as the minutes pass", async () => {
+    await mount(); // roland-garros, complete
+    expect($(".status")!.textContent).toContain("Final results");
+    expect($(".status-refresh")).toBeNull();
+    await mount("/atp/2026/wimbledon"); // upcoming, written on 7 June
+    expect($(".status-label")!.textContent).toBe("Updated 7 Jun at 00:00");
+    await tick(120_000);
+    expect($(".status-label")!.textContent).toBe("Updated 7 Jun at 00:00");
   });
   const sched = (start: number, precise: boolean) =>
     net({

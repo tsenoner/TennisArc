@@ -2,9 +2,12 @@ import type { ColorDim } from "./color";
 import { createDataLoop } from "./controllers/data";
 import { createHelpOverlay } from "./controllers/help-overlay";
 import { createHover } from "./controllers/hover";
+import { createKeys } from "./controllers/keys";
 import { createSlamMenu } from "./controllers/menus";
 import { createNavigation } from "./controllers/navigation";
 import { createPointTicker } from "./controllers/points";
+import { createSearch } from "./controllers/search";
+import { createShare } from "./controllers/share";
 import { currentSnap, drawKey, initialState, shownSnap, type Selection } from "./controllers/state";
 import { whileVisible } from "./controllers/timers";
 import { ancestorId, matchNodeId, nodeAt, parentId, sectionOf } from "./derive/bracket";
@@ -16,6 +19,7 @@ import { parseRoute } from "./route";
 import { pickSlam, slamsForYear } from "./slams";
 import { applyTheme, loadTheme, nextTheme, saveTheme } from "./theme";
 import type { CardModel } from "./render/readout";
+import { drawnIn, latestMatch } from "./render/search";
 import { REGIONS, renderFooter, renderHeader, renderPlaceholder, renderView, type Region } from "./view";
 
 // The page's fixed skeleton: the wheel is a square of its own, and everything else has a place beside it
@@ -23,7 +27,8 @@ import { REGIONS, renderFooter, renderHeader, renderPlaceholder, renderView, typ
 const SHELL =
   `<div data-region="header"></div>` +
   `<main class="stage">` +
-  // tabindex -1: where keyboard focus lands when the control that held it has gone; never tab-reachable
+  // tabindex -1: where keyboard focus lands when the control that held it has gone. Once a draw is in it,
+  // controllers/keys.ts makes the wheel a tab stop of its own (tabindex 0, a role and a name).
   `<div class="sunburst"><div class="chart" data-region="chart" tabindex="-1"></div></div>` +
   `<div class="side"><div class="lens" data-region="lens"></div><div data-region="card"></div>` +
   `<div data-region="list"></div><footer class="status" data-region="foot"></footer></div></main>`;
@@ -52,11 +57,14 @@ export function createApp(root: HTMLElement): () => void {
 
   root.innerHTML = SHELL;
   const hover = createHover(root, signal);
+  const keys = createKeys(root, signal);
   const help = createHelpOverlay({ root, state, signal, drawHeader });
   const slamMenu = createSlamMenu({ root, state, signal, drawHeader });
+  const search = createSearch({ root, state, signal, drawHeader, show: showPlayer });
   const data = createDataLoop({ state, signal, draw });
   const nav = createNavigation({ state, signal, draw, load: (d) => void data.load(d) });
   const points = createPointTicker({ root, state, signal, onGameEnd: () => void data.loadLive() });
+  const share = createShare(signal);
 
   // Never scrolling: a score that arrives while someone reads further down must not pull the page back up.
   const focusQuietly = (el: HTMLElement | null): void => el?.focus({ preventScroll: true });
@@ -102,12 +110,14 @@ export function createApp(root: HTMLElement): () => void {
   let shown: CardModel | null = null; // what the wheel on screen was drawn from
   function draw(): void {
     if (signal.aborted) return; // a fetch that outlived the app
+    nav.syncCard(); // the card a link asked for, then the link for the card on screen
     const snap = shownSnap(state);
     const view = snap ? renderView(state, snap, Date.now(), wheelPx) : renderPlaceholder(state);
     if (document.title !== view.title) document.title = view.title;
     for (const region of REGIONS) paint(region, view.regions[region]);
     shown = view.card;
     hover.attach(shown);
+    keys.attach(shown);
     if (snap) {
       lastDrawMs = Date.now();
       points.apply();
@@ -118,10 +128,11 @@ export function createApp(root: HTMLElement): () => void {
   /** Repaint the top bar alone — all the draw picker needs. */
   function drawHeader(): void { paint("header", renderHeader(state)); }
 
-  /** After picking from the list on a tall screen, bring the wheel (and the card below it) back into view. */
+  /** After picking from the list on a tall screen, bring the wheel (and the card below it) back into view.
+   *  What scrolls there is the stage, or the page itself in a window too small to lock (stage.css). */
   function showWheel(): void {
-    const stage = root.querySelector(".stage")!;
-    if (stage.scrollTop > 0) stage.scrollTo({ top: 0, behavior: "smooth" });
+    for (const el of [root.querySelector(".stage")!, document.documentElement])
+      if (el.scrollTop > 0) el.scrollTo({ top: 0, behavior: "smooth" });
   }
 
   /** Repaint the status chip alone. */
@@ -158,6 +169,7 @@ export function createApp(root: HTMLElement): () => void {
   const actions: Record<string, (el: HTMLElement) => void> = {
     "toggle-menu": () => slamMenu.toggle(),
     "toggle-help": () => help.set(!state.helpOpen),
+    "find-player": () => search.open(),
 
     tour(el) {
       const tour = el.dataset.tour as Tour;
@@ -210,9 +222,11 @@ export function createApp(root: HTMLElement): () => void {
     "open-match"(el) {
       const matchId = el.dataset.match!;
       select({ matchId, nodeId: matchNodeId(shown!.tree, matchId) });
+      if (!el.isConnected) focusOn(".card-close"); // a row the card took the place of: the card has the focus now
       showWheel();
     },
     "close-card": () => closeCard(),
+    share: (el) => share(el, { title: document.title, url: nav.shareUrl() }),
 
     inspect: (el) => inspectArc(el),
     focus(el) { // data-id is "" on the "Full draw" corner
@@ -252,6 +266,20 @@ export function createApp(root: HTMLElement): () => void {
     if (next.matchId !== before) void points.tick();
   }
 
+  /** A player found by name: light their path and put the latest match they have on the card, as a press
+   *  on a row of their road would. Someone with no match yet is only pinned. */
+  function showPlayer(id: string): void {
+    if (!shown?.snap.players[id]) return; // the draw changed under the search
+    const zoomed = state.focusId && nodeAt(shown.tree, state.focusId);
+    if (zoomed && !drawnIn(zoomed, id)) nav.setFocus(undefined); // zoomed in on a part they aren't in
+    state.pinnedId = id;
+    const matchId = latestMatch(shown.snap, id)?.id;
+    if (matchId) select({ matchId, nodeId: matchNodeId(shown.tree, matchId) });
+    else { state.selected = undefined; draw(); }
+    showWheel();
+    focusOn(".card-close"); // on to what was found
+  }
+
   /** Let go of whatever is picked: the match, the player and their lit path. */
   function closeCard(): void {
     state.selected = undefined;
@@ -285,6 +313,13 @@ export function createApp(root: HTMLElement): () => void {
       if (section !== shown!.tree.id) { nav.setFocus(section); draw(); }
       return;
     }
+    if (tick) {
+      // Too thin to tell from its neighbours, let alone to hit the right one: go two rounds closer, with
+      // this player's path lit and their card open. The arc that opens a match is one tap away there.
+      // The zoom goes into history before the card does, so Back closes them in turn, one step each.
+      state.selected = undefined; state.pinnedId = undefined;
+      nav.setFocus(ancestorId(id, (nodeAt(shown!.tree, state.focusId ?? "")?.depth ?? 0) + 2));
+    }
     if (state.colorDim === "country") {
       // The Nations lens lights a nation instead of one player's path. A player with no known country
       // selects their "—" row.
@@ -292,13 +327,8 @@ export function createApp(root: HTMLElement): () => void {
       if (p) state.selectedCountry = nationOf(p.country);
       state.pinnedId = undefined;
     } else state.pinnedId = occupant || undefined;
-    if (tick) {
-      // Too thin to tell from its neighbours, let alone to hit the right one: go two rounds closer, with
-      // this player's path lit and their card open. The arc that opens a match is one tap away there.
-      state.selected = undefined;
-      nav.setFocus(ancestorId(id, (nodeAt(shown!.tree, state.focusId ?? "")?.depth ?? 0) + 2));
-      draw();
-    } else select({ matchId: match, nodeId: id });
+    if (tick) draw();
+    else select({ matchId: match, nodeId: id });
   }
 
   root.addEventListener("click", (e) => {

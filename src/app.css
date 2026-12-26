@@ -6,3 +6,5 @@
 @import "./styles/card.css";
 @import "./styles/panels.css";
 @import "./styles/help.css";
+@import "./styles/a11y.css";
+@import "./styles/search.css";

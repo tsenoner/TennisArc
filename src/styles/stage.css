@@ -1,9 +1,30 @@
 /* The wheel is a square with nothing in front of it, and the side is everything there is to say about it.
    A wide screen puts them next to each other; a tall one, on top of each other. That is the whole layout:
-   it follows the screen's shape, not a list of device widths. */
-.stage { flex: 1; min-height: 0; display: grid; gap: 0 20px;
-  grid-template-columns: minmax(0, 1fr) clamp(300px, 28vw, 400px);
-  padding: 4px max(16px, env(safe-area-inset-right)) env(safe-area-inset-bottom) max(16px, env(safe-area-inset-left)); }
+   it follows the screen's shape, not a list of device widths.
+
+   The wheel is as big as the shorter side of its box, so the box is given all of that side there is:
+   - side by side, the full height under the header. The side column takes only the width the wheel cannot
+     use (300px at least, 440px at most), and the pair is centred in whatever is left over;
+   - on a screen too short for a header row above the wheel (a phone held sideways), the header moves to the
+     top of the side column and the wheel gets the whole height;
+   - stacked, the full width;
+   - and in a window too small for any of this (a desktop zoomed to 400%), the page itself scrolls and the
+     wheel keeps the 280px it needs to be read. */
+#app {
+  --full: 100vh;
+  /* one header row: a control, its 2px track, and 8px above and below (header.css) */
+  --head: calc(var(--tap) + 20px);
+  --pad-l: max(16px, env(safe-area-inset-left, 0px)); --pad-r: max(16px, env(safe-area-inset-right, 0px));
+  --pad-b: env(safe-area-inset-bottom, 0px);
+  /* the tallest the wheel can be beside the side column (16px: the stage's 4px above it and 12px below) */
+  --wheel: calc(var(--full) - var(--head) - 16px - var(--pad-b));
+  --side: clamp(300px, calc(100vw - var(--wheel) - 20px - var(--pad-l) - var(--pad-r)), 440px);
+}
+@supports (height: 100dvh) { #app { --full: 100dvh; } }
+
+.stage { flex: 1; min-height: 0; display: grid; gap: 0 20px; justify-content: center;
+  grid-template-columns: minmax(0, var(--wheel)) var(--side);
+  padding: 4px var(--pad-r) var(--pad-b) var(--pad-l); }
 .sunburst { min-width: 0; min-height: 0; margin-bottom: 12px; display: grid; place-items: center; container-type: size; }
 .chart { position: relative; width: min(100cqw, 100cqh); aspect-ratio: 1; }
 .chart:focus { outline: none; }
@@ -12,14 +33,58 @@
 /* the lens switch stays put while the list under it scrolls */
 .lens { position: sticky; top: 0; z-index: 2; padding-bottom: 10px; background: var(--bg); }
 
-@media (orientation: portrait) {
-  .stage { display: block; overflow-y: auto; overscroll-behavior: contain; padding-inline: 8px; }
-  /* leave room under the wheel for the start of what follows, so it is plain that there is more */
-  .sunburst { height: min(100vw - 16px, 60dvh); margin-bottom: 8px; }
-  .side { overflow: visible; max-width: 640px; margin-inline: auto; padding-inline: 8px; }
+/* ---- a phone held sideways: no row to spare above the wheel ---- */
+@media (orientation: landscape) and (min-width: 640px) and (min-height: 300px) and (max-height: 500px) {
+  #app { display: grid; grid-template: auto minmax(0, 1fr) / minmax(0, var(--wheel)) var(--side); gap: 0 20px; justify-content: center;
+    --wheel: calc(var(--full) - 8px - env(safe-area-inset-top, 0px) - var(--pad-b));
+    padding: calc(4px + env(safe-area-inset-top, 0px)) var(--pad-r) var(--pad-b) var(--pad-l); }
+  /* the stage's two children take their places in the app's own grid, next to the header */
+  .stage { display: contents; }
+  [data-region="header"] { grid-area: 1 / 2; min-width: 0; }
+  .sunburst { grid-area: 1 / 1 / span 2; margin-bottom: 4px; }
+  .side { grid-area: 2 / 2; }
+  .controls { padding: 0 0 4px; }
 }
 
-.loading { height: 100%; display: flex; align-items: center; justify-content: center; color: var(--dim); }
+/* ---- stacked: a tall screen, or one too narrow or too short for the pair ---- */
+@media (orientation: portrait), (max-width: 639.98px), (max-height: 299.98px) {
+  .stage { display: block; overflow-y: auto; overscroll-behavior: contain;
+    padding-inline: max(8px, env(safe-area-inset-left, 0px)) max(8px, env(safe-area-inset-right, 0px)); }
+  /* leave room under the wheel for the start of what follows, so it is plain that there is more: but never
+     so much that the wheel can't be read */
+  .sunburst { height: min(100vw - 16px, max(60dvh, 280px)); margin-bottom: 8px; }
+  .side { overflow: visible; max-width: 640px; margin-inline: auto; padding-inline: 8px; }
+  /* the wheel is part of what scrolls here, whichever way the screen is held (see wheel.css) */
+  .stage .chart > svg { touch-action: pan-y pinch-zoom; }
+}
+
+/* a tablet held upright has the width for the card and the list next to each other, so an open card
+   doesn't push the list off the screen. The lens switch runs across both and still sticks. */
+@media (orientation: portrait) and (min-width: 700px) {
+  .side:has(> [data-region="card"]:not(:empty)) { max-width: 880px; }
+  .side:has(> [data-region="card"]:not(:empty)) > [data-region="card"] { float: left; width: calc(50% - 12px); }
+  .side:has(> [data-region="card"]:not(:empty)) > [data-region="list"] { margin-left: calc(50% + 12px); }
+  .side > .status { clear: both; }
+}
+
+/* ---- stacked and under 500px high: too small to lock. The page scrolls, header and all, where everywhere
+   else only the stage or the side column does (base.css). ---- */
+@media (orientation: portrait) and (max-height: 499.98px), (max-width: 639.98px) and (max-height: 499.98px), (max-height: 299.98px) {
+  html, body { height: auto; overflow: visible; }
+  #app { height: auto; min-height: var(--full); }
+  .stage { flex: 1 0 auto; overflow: visible; }
+}
+
+/* Until the draw arrives its square already holds the wheel's outline, so nothing moves when it does. The
+   note sits where the champion's name will. Both fade in once: a draw that arrives quickly never flashes them. */
+.loading { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: var(--dim); }
+.loading-rings { position: absolute; inset: 0; }
+.loading-rings i { position: absolute; border: 1px solid var(--line); border-radius: 50%; }
+.loading-note { position: relative; padding: 3px 10px; border-radius: 999px; background: var(--bg); font-size: var(--fs-xs); }
+@keyframes loading-in { from { opacity: 0; } }
+@media (prefers-reduced-motion: no-preference) {
+  .loading-rings, .loading-note { animation: loading-in .6s ease-out both; }
+}
 .load-error { flex-direction: column; gap: 14px; text-align: center; padding: 0 24px; }
 
 .status { padding: 16px 2px 4px; color: var(--dim); font-size: var(--fs-xs); }
