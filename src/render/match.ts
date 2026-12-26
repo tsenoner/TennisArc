@@ -2,7 +2,7 @@
 import type { MatchInsight } from "../derive/insight";
 import { slotWords } from "../derive/schedule";
 import { isInProgress, isUpcoming, otherSide, setTiebreak, setWinner, type SetScore, type Side } from "../model";
-import { cardHead, escapeHtml, flagImg, icon, NEW_TAB, seedTag } from "./html";
+import { cardHead, escapeHtml, fitName, flagImg, icon, NEW_TAB, seedTag } from "./html";
 import { SHARE_BUTTON, SHARE_NOTE } from "./share";
 
 export interface MatchCardOptions {
@@ -80,9 +80,9 @@ function playerRow(ins: MatchInsight, side: Side): string {
     // a slot nobody holds yet is text, said in full: where its player comes from, never a person to open
     (p.id
       // The name is there twice, whole and as the family name alone, and the row shows whichever fits
-      // (.mc-fit in card.css): five sets on a phone leave no room for a first name.
+      // (.fit in base.css): five sets on a phone leave no room for a first name.
       ? `<span>${flagImg(p.country, 14, p.country)}</span><button class="mc-name" data-action="player" data-player="${escapeHtml(p.id)}" aria-label="${name}">` +
-        `<span class="mc-fit" data-short="${escapeHtml(p.short)}"><span class="nm-full">${name}</span></span></button>`
+        `${fitName(p.name, p.short)}</button>`
       : `<span class="mc-name mc-open">${name}</span>`) +
     seedTag(p.seed) +
     (ins.live?.serving === side ? mark("mc-serve", "serving") : "") +

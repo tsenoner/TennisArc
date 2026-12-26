@@ -56,6 +56,10 @@ export const segBtn = (action: string, key: string, value: string, label: string
   `<button class="ctrl${on ? " active" : ""}" data-action="${action}" data-${key}="${value}" aria-pressed="${on}">${label}</button>`;
 
 /** The seed that follows a name; "" for the unseeded. */
+/** A name written whole and in a shorter form; the page shows whichever fits its line (.fit in base.css). */
+export const fitName = (full: string, short: string): string =>
+  `<span class="nm fit" data-short="${escapeHtml(short)}"><span class="nm-full">${escapeHtml(full)}</span></span>`;
+
 export const seedTag = (seed: number | null | undefined): string => (seed != null ? ` <span class="seed">${seed}</span>` : "");
 
 /** A card's top line: what it is about (`title` and `extra` are HTML) and the ✕ that puts it away. */

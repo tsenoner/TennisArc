@@ -6,7 +6,8 @@
 .row-who { display: flex; align-items: center; gap: 8px; min-width: 0; }
 @media (hover: hover) { .row:not(.row-pinned):hover { background: var(--hover); } }
 
-.lb-row { grid-template-columns: 18px minmax(0, 1fr) 56px 44px; }
+/* the bar gives way on a narrow list, so a long family name is still whole on the smallest phone */
+.lb-row { grid-template-columns: 18px minmax(0, 1fr) clamp(28px, 12%, 56px) 44px; }
 .lb-row .bar i { background: var(--accent); }
 .lb-time { text-align: right; font-variant-numeric: tabular-nums; }
 

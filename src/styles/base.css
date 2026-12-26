@@ -92,6 +92,18 @@ a { color: inherit; text-underline-offset: 3px; }
 .bar i { display: block; height: 100%; background: var(--dim); }
 .rank { color: var(--dim); text-align: right; font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
 .nm, .mc-name, .road-who { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* A name that is there twice, "Felix Auger-Aliassime" and "Auger-Aliassime" or "Wimbledon 2026" and "Wim 2026",
+   and shows whichever fits, measured rather than guessed from the screen's width. The box is one line high
+   and as wide as the whole form at most. The short form comes first and takes no room of its own, so the
+   whole one sits on the first line whenever it fits and leaves the short one nothing. When it doesn't fit it
+   wraps out of sight and the short form has the line to itself, cut only if even that is too long.
+   A player's short form is generated (.fit, from fitName in render/html.ts), so the name is in the page once
+   and is read out once; the draw title's (.dd-now) carries an icon and is an element of its own. */
+.dd-now, .fit { display: flex; flex-wrap: wrap; align-content: flex-start; min-width: 0; height: 1.45em; line-height: 1.45; overflow: hidden; white-space: nowrap; }
+.nm-full, .nm-short { display: inline-flex; align-items: center; gap: 6px; height: 100%; }
+.nm-full { flex: none; }
+.nm-short, .fit::before { flex: 1 0 0; width: 0; min-width: 0; overflow: hidden; }
+.fit::before { content: attr(data-short); content: attr(data-short) / ""; text-overflow: ellipsis; }
 /* live, or (in the match card) serving: the ball, ringed so it shows on a light surface too */
 .live-dot, .mc-serve { display: inline-block; flex: none; width: 8px; height: 8px; border-radius: 50%;
   background: var(--ball); box-shadow: 0 0 0 1px var(--ball-ring); }

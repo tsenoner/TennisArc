@@ -16,17 +16,25 @@ const SLAM_ROUNDS = [
   { index: 6, name: "Final", size: 2, matchIds: [] },
 ];
 const rows: LeaderRow[] = [
-  { playerId: "a", name: "Carlos Alcaraz", country: "ESP", sec: 12000, provisional: false },
-  { playerId: "b", name: "Jannik <Sinner>", country: "ITA", sec: 6000, provisional: true },
-  { playerId: "c", name: "Casper Ruud", country: "NOR", sec: 3000, provisional: false },
+  { playerId: "a", name: "Carlos Alcaraz", short: "Alcaraz", country: "ESP", sec: 12000, provisional: false },
+  { playerId: "b", name: "Jannik <Sinner>", short: "<Sinner>", country: "ITA", sec: 6000, provisional: true },
+  { playerId: "c", name: "Casper Ruud", short: "Ruud", country: "NOR", sec: 3000, provisional: false },
 ];
+
+describe("a name in a list", () => {
+  it("is written whole and as the family name alone, so the row can show whichever fits; the text is there once", () => {
+    const html = renderLeaderboard(rows, null);
+    expect(html).toContain(`<span class="nm fit" data-short="Alcaraz"><span class="nm-full">Carlos Alcaraz</span></span>`);
+    expect(html.match(/Carlos Alcaraz/g)).toHaveLength(1);
+  });
+});
 
 describe("renderSeedPanel", () => {
   const prog: SeedProgress = {
     mode: "seed", total: 32, remaining: 1,
     rows: [
-      { rank: 1, seed: 1, playerId: "a", name: "Sinner", elo: 2107.6, roundReached: 7, alive: true, upset: false },
-      { rank: 6, seed: 6, playerId: "b", name: "Medvedev", elo: 1980.2, roundReached: 1, alive: false, upset: true },
+      { rank: 1, seed: 1, playerId: "a", name: "Sinner", short: "Sinner", elo: 2107.6, roundReached: 7, alive: true, upset: false },
+      { rank: 6, seed: 6, playerId: "b", name: "Medvedev", short: "Medvedev", elo: 1980.2, roundReached: 1, alive: false, upset: true },
     ],
   };
   it("shows the seeds-in count, the champion, ELO, and a fallen seed's exit round (not the giant-killer)", () => {
@@ -49,8 +57,8 @@ describe("renderSeedPanel", () => {
     const eloProg: SeedProgress = {
       mode: "elo", total: 32, remaining: 2,
       rows: [
-        { rank: 1, seed: null, playerId: "c", name: "Surger", elo: 2010, roundReached: 2, alive: true, upset: false },
-        { rank: 2, seed: 3, playerId: "d", name: "Djokovic", elo: 1990, roundReached: 1, alive: false, upset: false },
+        { rank: 1, seed: null, playerId: "c", name: "Surger", short: "Surger", elo: 2010, roundReached: 2, alive: true, upset: false },
+        { rank: 2, seed: 3, playerId: "d", name: "Djokovic", short: "Djokovic", elo: 1990, roundReached: 1, alive: false, upset: false },
       ],
     };
     const html = renderSeedPanel(eloProg, SLAM_ROUNDS, null);
@@ -63,7 +71,7 @@ describe("renderSeedPanel", () => {
 
 describe("renderCountryPanel", () => {
   const rows: NationRow[] = [
-    { country: "ITA", entrants: 4, stillIn: 1, players: [{ id: "x", name: "Sinner", roundReached: 5, alive: true }] },
+    { country: "ITA", entrants: 4, stillIn: 1, players: [{ id: "x", name: "Sinner", short: "Sinner", roundReached: 5, alive: true }] },
   ];
   it("renders a nation row with flag, counts and select action; expands the selected one", () => {
     const html = renderCountryPanel(rows, "ITA", SLAM_ROUNDS, null);
@@ -225,7 +233,7 @@ describe("the lens lists of a finished draw", () => {
   it("never say 'still in': the seeds are named for how far they got, a nation for how many it sent", () => {
     const prog: SeedProgress = {
       mode: "seed", total: 32, remaining: 1,
-      rows: [{ rank: 1, seed: 1, playerId: "a", name: "Sinner", elo: 2107.6, roundReached: 7, alive: true, upset: false }],
+      rows: [{ rank: 1, seed: 1, playerId: "a", name: "Sinner", short: "Sinner", elo: 2107.6, roundReached: 7, alive: true, upset: false }],
     };
     const seeds = renderSeedPanel(prog, SLAM_ROUNDS, null, true);
     expect(seeds).toContain("<h2>How far the seeds got</h2>");

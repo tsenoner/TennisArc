@@ -42,7 +42,7 @@ describe("renderMatchCard — the scoreboard", () => {
     const name = rows(card())[0].querySelector<HTMLElement>("button.mc-name")!;
     expect(name.textContent).toBe("Carlos Alcaraz");
     expect(name.getAttribute("aria-label")).toBe("Carlos Alcaraz");
-    expect(name.querySelector<HTMLElement>(".mc-fit")!.dataset.short).toBe("Alcaraz");
+    expect(name.querySelector<HTMLElement>(".fit")!.dataset.short).toBe("Alcaraz");
   });
   it("makes each name a way to that player; an open slot is only text", () => {
     const el = card({ p2: { id: null, name: "To be decided", short: "To be decided", country: "", seed: null }, winner: null, status: "scheduled", score: null });
