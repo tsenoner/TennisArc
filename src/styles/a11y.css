@@ -1,0 +1,26 @@
+/* The wheel by keyboard (controllers/keys.ts). One arc is active while the wheel has the keyboard, and it
+   wears a double line: a band in the ink colour with a gap in the page colour drawn down its middle. One of
+   the two shows on any arc colour, in either theme, and a double line is not the single line of the match
+   on the card (.arc-sel), so the two are told apart by shape. Shown only to someone using keys: when the
+   wheel was tabbed to, or after the first arrow key on a wheel that a click had focused. */
+.arc-focus, .arc-focus-gap { display: none; fill: none; stroke-linejoin: round; pointer-events: none; }
+.arc-focus { stroke: var(--text); stroke-width: 6.5; }
+.arc-focus-gap { stroke: var(--bg); stroke-width: 2.5; }
+.chart:focus-visible .arc-focus, .chart:focus-visible .arc-focus-gap,
+.chart.keys-on .arc-focus, .chart.keys-on .arc-focus-gap { display: inline; }
+
+/* Forced colours (Windows contrast themes). The page's own colours are replaced, but a drawing keeps the
+   ones it was given, and a filled dot loses its fill. So what carries state here is named in system
+   colours: the match on the card, the arc the keys are on, a match being played, and who is serving. */
+@media (forced-colors: active) {
+  .arc-sel { stroke: CanvasText; stroke-width: 3; }
+  .arc-focus { stroke: Highlight; }
+  .arc-focus-gap { stroke: Canvas; }
+  /* a live arc: full strength, hatched in the text colour, so it never rests on a tint alone */
+  .arc.live { opacity: 1; animation: none; stroke: CanvasText; stroke-width: 1px; }
+  .live-hatch-line { stroke: CanvasText; opacity: 1; }
+  .arc.suspended { stroke: CanvasText; }
+  .live-dot, .mc-serve { forced-color-adjust: none; box-shadow: none; }
+  .live-dot { background: Highlight; }
+  .mc-serve { background: CanvasText; }
+}
