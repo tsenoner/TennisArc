@@ -80,7 +80,8 @@ function playerRow(ins: MatchInsight, side: Side): string {
     // a slot nobody holds yet is text, said in full: where its player comes from, never a person to open
     (p.id
       // The name is there twice, whole and as the family name alone, and the row shows whichever fits
-      // (.fit in base.css): five sets on a phone leave no room for a first name.
+      // (.fit in base.css): five sets on a phone leave no room for a first name. The label is for a browser
+      // that reads generated text out: there the button would say the family name twice.
       ? `<span>${flagImg(p.country, 14, p.country)}</span><button class="mc-name" data-action="player" data-player="${escapeHtml(p.id)}" aria-label="${name}">` +
         `${fitName(p.name, p.short)}</button>`
       : `<span class="mc-name mc-open">${name}</span>`) +
