@@ -22,11 +22,12 @@
    guessed from the screen's width: this box is one line high and as wide as the full form at most. The
    short form comes first and takes no room of its own, so the full one sits on the first line whenever it
    fits and leaves the short one nothing. When it doesn't fit it wraps out of sight, and the short form
-   has the line to itself. */
-.dd-now { display: flex; flex-wrap: wrap; align-content: flex-start; min-width: 0; height: 1.45em; line-height: 1.45; overflow: hidden; white-space: nowrap; }
+   has the line to itself.
+   A player's name on the match card fits the same way (.mc-fit, card.css): whole, or the family name alone. */
+.dd-now, .mc-fit { display: flex; flex-wrap: wrap; align-content: flex-start; min-width: 0; height: 1.45em; line-height: 1.45; overflow: hidden; white-space: nowrap; }
 .nm-full, .nm-short { display: inline-flex; align-items: center; gap: 6px; height: 100%; }
 .nm-full { flex: none; }
-.nm-short { flex: 1 0 0; width: 0; min-width: 0; overflow: hidden; }
+.nm-short, .mc-fit::before { flex: 1 0 0; width: 0; min-width: 0; overflow: hidden; }
 .dd-pop { position: absolute; top: calc(100% + 6px); left: 0; z-index: 50; display: grid; gap: 2px; width: 240px; padding: 8px;
   border-radius: var(--r-l); background: var(--panel); box-shadow: var(--pop); }
 .dd-pop .yr-row { justify-content: space-between; }

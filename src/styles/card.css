@@ -31,13 +31,11 @@
 .mc-name { font-size: 16px; font-weight: 600; text-align: left; }
 button.mc-name { align-self: stretch; }
 /* The name is there twice, "Felix Auger-Aliassime" and "Auger-Aliassime", and shows whichever fits, measured
-   rather than guessed from the screen (the draw's title does the same, header.css): this box is one line
-   high and as wide as the whole name at most. The family name comes first and takes no room of its own, so
-   the whole name sits on the first line whenever it fits; when it doesn't it wraps out of sight and the
-   family name has the line, cut only if even that is too long. */
-.mc-fit { display: flex; flex-wrap: wrap; align-content: flex-start; min-width: 0; height: 1.45em; line-height: 1.45; overflow: hidden; }
-.mc-fit::before { content: attr(data-short); flex: 1 0 0; width: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.mc-fit .nm-full { flex: none; }
+   rather than guessed from the screen. It is the draw title's box (.dd-now and .nm-full in header.css, which
+   hold the rules): the whole name sits on the one line whenever it fits, and otherwise wraps out of sight
+   and leaves the line to the family name, cut only if even that is too long. Here the short form is
+   generated, so the name is in the page once. */
+.mc-fit::before { content: attr(data-short); text-overflow: ellipsis; }
 /* a slot nobody holds yet says where its player comes from: in full, and not dressed as a person */
 .mc-name.mc-open { padding: 4px 0; color: var(--dim); font-size: var(--fs-m); font-weight: 500; line-height: 1.25;
   white-space: normal; overflow: visible; }
@@ -64,8 +62,7 @@ button.mc-name { align-self: stretch; }
   .mc-name { font-size: 15px; }
   .mc-set { min-width: 20px; padding-left: 6px; }
   .mc-game { padding-left: 8px; }
-  .mc-chip { display: block; margin: 0 0 2px; font-size: 11px; line-height: 1; }
-  .mc-chip[hidden] { display: none; }
+  .mc-chip:not([hidden]) { display: block; margin: 0 0 2px; font-size: 11px; line-height: 1; }
 }
 
 .match-card p { font-size: var(--fs-s); color: var(--dim); }

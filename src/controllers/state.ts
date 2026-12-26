@@ -63,13 +63,12 @@ export function shownSnap(s: AppState): Snapshot | undefined {
   // place (controllers/data.ts), so the same pair is the same draw, and whoever asks whether the data
   // changed since the last draw (controllers/keys.ts) can tell by comparing the two.
   const patch = s.livePatch[drawKey(s)];
-  if (overlaid?.snap !== snap || overlaid.patch !== patch) overlaid = { snap, patch, shown: applyLivePatch(snap, patch) };
-  return overlaid.shown;
+  let made = overlaid.get(snap);
+  if (!made || made.patch !== patch) overlaid.set(snap, made = { patch, shown: applyLivePatch(snap, patch) });
+  return made.shown;
 }
-let overlaid: { snap: Snapshot; patch: Record<string, Partial<Match>> | undefined; shown: Snapshot } | undefined;
+/** The last overlay of each snapshot, let go of with the snapshot itself. */
+const overlaid = new WeakMap<Snapshot, { patch: AppState["livePatch"][string] | undefined; shown: Snapshot }>();
 
-/** One match of it: the same gate and overlay, without rebuilding the snapshot around it. */
-export function shownMatch(s: AppState, id: string): Match | undefined {
-  const m = currentSnap(s)?.matches[id];
-  return m && isLiveView(s) ? { ...m, ...s.livePatch[drawKey(s)]?.[id] } : m;
-}
+/** One match of it, as shown: the same gate and the same overlay. */
+export const shownMatch = (s: AppState, id: string): Match | undefined => shownSnap(s)?.matches[id];
