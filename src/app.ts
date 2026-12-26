@@ -2,6 +2,7 @@ import type { ColorDim } from "./color";
 import { createDataLoop } from "./controllers/data";
 import { createHelpOverlay } from "./controllers/help-overlay";
 import { createHover } from "./controllers/hover";
+import { createKeys } from "./controllers/keys";
 import { createSlamMenu } from "./controllers/menus";
 import { createNavigation } from "./controllers/navigation";
 import { createPointTicker } from "./controllers/points";
@@ -23,7 +24,8 @@ import { REGIONS, renderFooter, renderHeader, renderPlaceholder, renderView, typ
 const SHELL =
   `<div data-region="header"></div>` +
   `<main class="stage">` +
-  // tabindex -1: where keyboard focus lands when the control that held it has gone; never tab-reachable
+  // tabindex -1: where keyboard focus lands when the control that held it has gone. Once a draw is in it,
+  // controllers/keys.ts makes the wheel a tab stop of its own (tabindex 0, a role and a name).
   `<div class="sunburst"><div class="chart" data-region="chart" tabindex="-1"></div></div>` +
   `<div class="side"><div class="lens" data-region="lens"></div><div data-region="card"></div>` +
   `<div data-region="list"></div><footer class="status" data-region="foot"></footer></div></main>`;
@@ -52,6 +54,7 @@ export function createApp(root: HTMLElement): () => void {
 
   root.innerHTML = SHELL;
   const hover = createHover(root, signal);
+  const keys = createKeys(root, signal);
   const help = createHelpOverlay({ root, state, signal, drawHeader });
   const slamMenu = createSlamMenu({ root, state, signal, drawHeader });
   const data = createDataLoop({ state, signal, draw });
@@ -90,6 +93,7 @@ export function createApp(root: HTMLElement): () => void {
     for (const region of REGIONS) paint(region, view.regions[region]);
     shown = view.card;
     hover.attach(shown);
+    keys.attach(shown);
     if (snap) {
       lastDrawMs = Date.now();
       points.apply();
