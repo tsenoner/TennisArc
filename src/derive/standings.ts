@@ -1,7 +1,7 @@
 // Tournament-wide tallies folded from the match list: court time, seeds, nations, who is out.
 import type { Match, Player, Snapshot } from "../model";
 import { isInProgress, isPlaceholderPlayer, isPlayed, loserId, winnerId } from "../model";
-import { eloFavourite, nationOf, surfaceElo } from "./player";
+import { eloFavourite, nationOf, surfaceElo, surname } from "./player";
 
 export interface PlayerTime {
   sec: number;
@@ -105,6 +105,7 @@ export function cumulativeOnCourt(s: Snapshot): CumulativeTime {
 export interface LeaderRow {
   playerId: string;
   name: string;
+  short: string;          // the family name, for a line the whole name doesn't fit
   country: string;
   sec: number;
   provisional: boolean;
@@ -125,7 +126,7 @@ export type SeedSort = "seed" | "elo";
 export interface SeedRow {
   rank: number;           // the badge number: seed# (seed sort) or ELO position 1..32 (elo sort)
   seed: number | null;    // tournament seed (null = unseeded; only reachable under the elo sort)
-  playerId: string; name: string;
+  playerId: string; name: string; short: string;
   elo: number | null;     // surface ELO for the slam surface
   roundReached: number;   // deepest round index reached (winner → roundIndex + 1)
   alive: boolean;         // still in the draw
@@ -176,13 +177,13 @@ export function seedProgress(s: Snapshot, sort: SeedSort = "seed"): SeedProgress
 
   const rows: SeedRow[] = pool.map((p) => ({
     rank: badge(p), seed: p.seed ?? null,
-    playerId: p.id, name: p.name, elo: surfaceElo(p, surface),
+    playerId: p.id, name: p.name, short: surname(p), elo: surfaceElo(p, surface),
     roundReached: reached.get(p.id) ?? 0, alive: !out.has(p.id), upset: upsetLosers.has(p.id),
   }));
   return { mode: sort, total: rows.length, remaining: rows.filter((r) => r.alive).length, rows };
 }
 
-export interface NationPlayer { id: string; name: string; roundReached: number; alive: boolean; }
+export interface NationPlayer { id: string; name: string; short: string; roundReached: number; alive: boolean; }
 export interface NationRow { country: string; entrants: number; stillIn: number; players: NationPlayer[]; }
 
 /** Per-country breakdown: entrants, players still in, and each player's furthest round. */
@@ -211,7 +212,7 @@ export function countryBreakdown(s: Snapshot): NationRow[] {
     const alive = !out.has(p.id);
     row.entrants++;
     if (alive) row.stillIn++;
-    row.players.push({ id: p.id, name: p.name, roundReached: reached.get(p.id) ?? 0, alive });
+    row.players.push({ id: p.id, name: p.name, short: surname(p), roundReached: reached.get(p.id) ?? 0, alive });
   }
   for (const row of byCountry.values()) row.players.sort((a, b) => b.roundReached - a.roundReached);
   return [...byCountry.values()].sort(
@@ -229,6 +230,7 @@ export function timeLeaderboard(s: Snapshot, time: Map<string, PlayerTime>, limi
       return {
         playerId: id,
         name: p?.name ?? id,
+        short: p ? surname(p) : id,
         country: p?.country ?? "",
         sec: v.sec,
         provisional: v.provisional,

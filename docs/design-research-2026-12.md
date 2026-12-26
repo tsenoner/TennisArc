@@ -285,6 +285,7 @@ It proves the layout rule and the stable wheel, and closing a match clears the l
 - **PR #228, a match card beside the wheel and one layout for every screen.** Wheel sizes before and after: phone 362 to 374px, 360px screen 332 to 344, 320px screen 292 to 304, phone held sideways 153 to 310 (382 after PR #230), tablet 500 to 708, 1280px 654 to 734, 1440px 754 to 834, 1920px 934 to 1014.
 - **PR #229, a wheel you can read.** The wheel is drawn at its true size, no name is under 11px (names shorten through a ladder of forms instead), outer rings too thin for text become tick rings that zoom on tap, rounds are named by position, and an arc opens the match of its ring.
 - **PR #230, eight improvements built in parallel.** Player search, links that carry the open match and player with Back closing one layer at a time, a Share button, the on-court list and champion line, every match state in words, stepped colour ramps with a worded key and per-arc label ink, a two-row phone header, keyboard control of the wheel with spoken results, and the data requested while the bundle downloads.
-- **A fourth round, names that fit the match card on a phone.** The card writes each name whole and as the family name alone and shows whichever fits.
+- **PR #231, names that fit the match card on a phone.** The card writes each name whole and as the family name alone and shows whichever fits.
+- **A fifth round, names that fit the side lists.** The same fitting for the court-time, seed and nation lists, found by sweeping every screen size for cut-off text.
 
 Not done from the plan: the round-depth filter (#195), the phone section pager (#196), share images (Open Graph), one token source across CSS and TypeScript (#190), and the browser test suite in the repository (#199).

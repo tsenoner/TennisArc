@@ -9,7 +9,7 @@ import {
   isUndecidedInPlay, isUpcoming, otherSide, setTiebreak, setWinner, winnerId,
   type Match, type Round, type SetScore, type Side, type Snapshot,
 } from "../model";
-import { escapeHtml, flagImg, formatDuration, seedTag, segBtn } from "./html";
+import { escapeHtml, fitName, flagImg, formatDuration, seedTag, segBtn } from "./html";
 
 /** How many matches "Next" names: enough for the rest of a day's order of play, short enough to scan. */
 const NEXT_LIMIT = 6;
@@ -120,7 +120,7 @@ export function renderLeaderboard(rows: LeaderRow[], pinned: string | null): str
           return (
             `<li><button ${playerRow(r.playerId, "row lb-row", pinned)}>` +
             `<span class="rank">${i + 1}</span>` +
-            `<span class="row-who">${flagImg(r.country, 11, r.country)}<span class="nm">${escapeHtml(r.name)}</span>` +
+            `<span class="row-who">${flagImg(r.country, 11, r.country)}${fitName(r.name, r.short)}` +
             `</span>` +
             `<span class="bar" aria-hidden="true"><i style="width:${w}%"></i></span>` +
             `<span class="lb-time">${formatDuration(r.sec)}${r.provisional ? "*" : ""}</span>` +
@@ -170,7 +170,7 @@ export function renderSeedPanel(prog: SeedProgress, rounds: Round[], pinned: str
       return (
         `<li><button ${playerRow(r.playerId, `row sp-row${r.alive ? " on" : ""}`, pinned)}>` +
         `<span class="rank">${r.rank}</span>` +
-        `<span class="row-who"><span class="nm">${escapeHtml(r.name)}</span>${tag}</span>` +
+        `<span class="row-who">${fitName(r.name, r.short)}${tag}</span>` +
         `<span class="sp-meta">${bolt}${elov}${where}</span>` +
         `</button></li>`
       );
@@ -200,7 +200,7 @@ export function renderCountryPanel(
       if (!on) return head + "</li>";
       const expand = r.players
         .map((p) =>
-          `<li><button ${playerRow(p.id, "row ct-pl", pinned)}><span class="nm">${escapeHtml(p.name)}</span>` +
+          `<li><button ${playerRow(p.id, "row ct-pl", pinned)}>${fitName(p.name, p.short)}` +
           `<span class="sp-rd${p.alive ? " alive" : ""}">${escapeHtml(roundAbbrev(p.roundReached, rounds))}</span></button></li>`)
         .join("");
       return head + `<ul class="ct-expand">${expand}</ul></li>`;

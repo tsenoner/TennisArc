@@ -73,7 +73,7 @@ function renderSlamPicker(opts: { tour: Tour; index?: SlamIndex; year?: number; 
     `<div class="dd only-narrow">` +
     `<button class="ctrl dd-trig" data-action="toggle-menu" aria-haspopup="true" aria-expanded="${!!opts.slamOpen}">` +
     // Both forms of the title, the short one first: the stylesheet shows the full one whenever it fits and
-    // the short one only when it doesn't (.dd-now in header.css). A screen reader always hears the full one.
+    // the short one only when it doesn't (.dd-now in base.css). A screen reader always hears the full one.
     `<span class="dd-now"><span class="nm-short" aria-hidden="true">${title(cur?.abbr ?? "Slam")}</span>` +
     `<span class="nm-full">${title(cur?.name ?? "Grand Slam")}</span></span></button>` +
     (opts.slamOpen ? `<div class="dd-pop" role="menu" aria-label="Grand Slam">${inner(true)}</div>` : "") +
