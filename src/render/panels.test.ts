@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
+import { scoreLine } from "../derive/insight";
+import { surname } from "../derive/player";
 import type { LeaderRow, NationRow, SeedProgress } from "../derive/standings";
-import { renderCountryPanel, renderLeaderboard, renderSeedPanel } from "./panels";
+import { makeSyntheticSnapshot } from "../fixtures/synthetic";
+import { otherSide, type Match, type Snapshot } from "../model";
+import { onNow, renderChampionLine, renderCountryPanel, renderLeaderboard, renderOnNow, renderSeedPanel } from "./panels";
 
 const SLAM_ROUNDS = [
   { index: 0, name: "Round of 128", size: 128, matchIds: [] },
@@ -90,5 +94,152 @@ describe("renderLeaderboard", () => {
     expect(html).toContain("3h20"); // 12000s = 200m = 3h20
     expect(html).toContain("*"); // provisional marker on the live leader
     expect(html).toContain("width:100%");
+  });
+});
+
+// Monday noon of a slam's second week (tests run in UTC), and a 16 draw with its first round played:
+// the four quarterfinals have both players, the semifinals and the final nobody yet.
+const NOW = Date.UTC(2026, 6, 6, 12, 0) / 1000;
+const at = (h: number, m = 0, day = 0) => NOW + (day * 24 + h - 12) * 3600 + m * 60;
+const midSlam = (): Snapshot => makeSyntheticSnapshot({ tour: "ATP", drawSize: 16, seed: 3, completedRounds: 1 });
+const set = (s: Snapshot, id: string, over: Partial<Match>): Match => Object.assign(s.matches[id], over);
+/** A quarterfinal being played, one held over, one with a published slot, and one with only its round's nominal day. */
+function busyDay(): Snapshot {
+  const s = midSlam();
+  set(s, "1-0", { status: "live", score: [{ p1: 6, p2: 7, tb: 5 }, { p1: 3, p2: 2 }] });
+  set(s, "1-1", { status: "suspended", score: [{ p1: 6, p2: 3 }, { p1: 2, p2: 2 }], scheduledStart: at(15, 40), scheduledCourt: "Court 12" });
+  set(s, "1-2", { status: "scheduled", scheduledStart: at(17), scheduledPrecise: true, scheduledCourt: "Centre <Court>" });
+  set(s, "1-3", { status: "notstarted", scheduledStart: at(11, 0, 1) });
+  return s;
+}
+const names = (s: Snapshot, id: string) => [s.matches[id].p1!, s.matches[id].p2!].map((p) => surname(s.players[p].name));
+const rowOf = (html: string, id: string) => html.split("<li>").find((r) => r.includes(`data-match="${id}"`)) ?? "";
+
+describe("renderOnNow", () => {
+  it("names what is on in three parts, in order: on court now, suspended, next", () => {
+    const s = busyDay(), html = renderOnNow(s, NOW);
+    const [live, held, next] = ["On court now", "Suspended", "Next"].map((h) => html.indexOf(`${h}</h2>`));
+    expect(live).toBeGreaterThan(-1);
+    expect(held).toBeGreaterThan(live);
+    expect(next).toBeGreaterThan(held);
+    // one row per match, each under its own heading, each a button that opens that match
+    expect(html.match(/<button class="on-row" data-action="open-match" data-match="[^"]+"/g)).toHaveLength(3);
+    expect(html.indexOf('data-match="1-0"')).toBeGreaterThan(live);
+    expect(html.indexOf('data-match="1-0"')).toBeLessThan(held);
+    expect(html.indexOf('data-match="1-1"')).toBeGreaterThan(held);
+    expect(html.indexOf('data-match="1-1"')).toBeLessThan(next);
+    expect(html.indexOf('data-match="1-2"')).toBeGreaterThan(next);
+    expect(html).not.toContain('data-match="1-3"'); // a round's nominal day is not a published slot
+    expect(html).not.toContain("data-occupant");    // a match row previews nobody's path
+  });
+
+  it("a live row carries both names with flag and seed, the sets so far, and the round", () => {
+    const s = busyDay(), row = rowOf(renderOnNow(s, NOW), "1-0");
+    const [a, b] = names(s, "1-0");
+    const m = s.matches["1-0"];
+    expect(row).toContain(`<span class="nm">${a}</span> <span class="seed">${s.players[m.p1!].seed}</span>`);
+    expect(row).toContain(`<span class="nm">${b}</span> <span class="seed">${s.players[m.p2!].seed}</span>`);
+    expect(row.match(/<img class="flag"/g)).toHaveLength(2);
+    expect(row).toContain(`<span class="on-rd">QF</span>`);
+    // player 1 lost the tiebreak 5-7: the 5 sits on their 6, and the set is player 2's
+    expect(row).toContain(`<span class="on-set">6<sup>5</sup></span><span class="on-set">3</span>`);
+    expect(row).toContain(`<span class="on-set won">7</span><span class="on-set">2</span>`);
+    // and the same in a sentence, since the columns read out as a string of digits
+    expect(row).toContain(`aria-label="Quarterfinal: ${a} against ${b}, 6-7(5) 3-2"`);
+  });
+
+  it("a suspended row says when it resumes, when that is known", () => {
+    const s = busyDay();
+    const [a, b] = names(s, "1-1");
+    const row = rowOf(renderOnNow(s, NOW), "1-1");
+    expect(row).toContain(`<span class="on-note">Resumes Today 15:40, Court 12</span>`);
+    expect(row).toContain(`aria-label="Quarterfinal: ${a} against ${b}, 6-3 2-2, resumes Today 15:40, Court 12"`);
+    delete s.matches["1-1"].scheduledStart;
+    expect(rowOf(renderOnNow(s, NOW), "1-1")).not.toContain("Resumes");
+  });
+
+  it("a next row gives its time and court, escaped", () => {
+    const row = rowOf(renderOnNow(busyDay(), NOW), "1-2");
+    expect(row).toContain(`<span class="on-slot"><span>Today 17:00</span><span class="on-court">Centre &lt;Court&gt;</span></span>`);
+    expect(row).not.toContain("Centre <Court>");
+  });
+
+  it("leaves a part out, heading and all, when nothing is in it", () => {
+    const quiet = midSlam();
+    expect(renderOnNow(quiet, NOW)).toBe(""); // nothing live, held over or given a slot
+    const onlyLive = midSlam();
+    set(onlyLive, "1-0", { status: "live", score: [{ p1: 1, p2: 0 }] });
+    const html = renderOnNow(onlyLive, NOW);
+    expect(html).toContain("On court now");
+    expect(html).not.toContain("Suspended");
+    expect(html).not.toContain("Next");
+    expect(html.match(/<h2>/g)).toHaveLength(1);
+  });
+});
+
+describe("onNow", () => {
+  it("next is the soonest six with a published slot that still stands and someone to name", () => {
+    const s = makeSyntheticSnapshot({ tour: "ATP", drawSize: 16, seed: 3, completedRounds: 0 });
+    const first = s.rounds[0].matchIds; // eight, all with both players
+    first.forEach((id, i) => set(s, id, { status: "scheduled", scheduledStart: at(20 - i), scheduledPrecise: true }));
+    set(s, "1-0", { status: "notstarted", scheduledStart: at(12, 30), scheduledPrecise: true }); // nobody has reached it
+    set(s, first[7], { scheduledStart: at(1) });                                                 // 11h ago: the slot has lapsed
+    const { live, suspended, next } = onNow(s, NOW);
+    expect(live).toEqual([]);
+    expect(suspended).toEqual([]);
+    expect(next.map((m) => m.id)).toEqual([6, 5, 4, 3, 2, 1].map((i) => first[i]));
+  });
+
+  it("a match the feed already decided is not on court, whatever its status still says", () => {
+    const s = midSlam();
+    set(s, "1-0", { status: "live", winner: "p1" });
+    expect(onNow(s, NOW).live).toEqual([]);
+  });
+});
+
+describe("renderChampionLine", () => {
+  it("names the champion and the final's score, read from the winner's side, on a button that opens the final", () => {
+    const s = makeSyntheticSnapshot({ tour: "ATP", drawSize: 8, seed: 3 });
+    const final = s.matches[s.rounds[s.rounds.length - 1].matchIds[0]];
+    const champ = s.players[final[final.winner!]!], runnerUp = s.players[final[otherSide(final.winner!)]!];
+    const html = renderChampionLine(s);
+    expect(html).toContain(`data-action="open-match" data-match="${final.id}"`);
+    expect(html).toContain(`<b>${champ.name}</b> beat ${surname(runnerUp.name)} in the final, ` +
+      `<span class="champ-score">${scoreLine(final.score, final.winner!)}</span>`);
+    expect(html).not.toContain("still in");
+  });
+
+  it("says how a final that was not played out ended, and nothing while there is no winner", () => {
+    const s = makeSyntheticSnapshot({ tour: "ATP", drawSize: 8, seed: 3 });
+    const final = s.matches[s.rounds[s.rounds.length - 1].matchIds[0]];
+    final.status = "retired";
+    expect(renderChampionLine(s)).toContain("</span> (retired)");
+    Object.assign(final, { status: "walkover", score: null });
+    expect(renderChampionLine(s)).toContain("in the final by walkover</span>");
+    final.winner = null;
+    expect(renderChampionLine(s)).toBe("");
+  });
+});
+
+describe("the lens lists of a finished draw", () => {
+  it("never say 'still in': the seeds are named for how far they got, a nation for how many it sent", () => {
+    const prog: SeedProgress = {
+      mode: "seed", total: 32, remaining: 1,
+      rows: [{ rank: 1, seed: 1, playerId: "a", name: "Sinner", elo: 2107.6, roundReached: 7, alive: true, upset: false }],
+    };
+    const seeds = renderSeedPanel(prog, SLAM_ROUNDS, null, true);
+    expect(seeds).toContain("<h2>How far the seeds got</h2>");
+    expect(seeds).not.toContain("1 / 32");
+    expect(renderSeedPanel({ ...prog, mode: "elo" }, SLAM_ROUNDS, null, true)).toContain("<h2>How far the top 32 by Elo got</h2>");
+    const nations: NationRow[] = [
+      { country: "ITA", entrants: 4, stillIn: 1, players: [] },
+      { country: "NOR", entrants: 1, stillIn: 0, players: [] },
+    ];
+    const html = renderCountryPanel(nations, undefined, SLAM_ROUNDS, null, true);
+    expect(html).toContain("<b>4</b> players");
+    expect(html).toContain("<b>1</b> player<");
+    for (const out of [seeds, html]) expect(out).not.toContain("still in");
+    // while it is being played, both still count who is left
+    expect(renderCountryPanel(nations, undefined, SLAM_ROUNDS, null)).toContain("<b>1</b> of 4 still in");
   });
 });

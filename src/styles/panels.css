@@ -31,3 +31,33 @@
 .ct-row.on { box-shadow: inset 3px 0 0 var(--country); font-weight: 700; }
 .ct-expand { margin: 2px 0 8px 32px; }
 .ct-pl { grid-template-columns: minmax(0, 1fr) auto; }
+
+/* What is on, at the top of a live draw's list. A row per match: its round, the two players one above the
+   other, then the sets so far (or, before it starts, when and where). */
+.on-now, .champion { margin-bottom: 12px; }
+.on-now h2 { display: flex; align-items: center; gap: 7px; }
+.on-now li + li { border-top: 1px solid var(--hairline); }
+.on-row { display: grid; grid-template-columns: 30px minmax(0, 1fr) auto; column-gap: 8px; align-items: center;
+  width: 100%; min-height: max(48px, var(--tap)); padding: 4px 8px; border-radius: var(--r-s);
+  text-align: left; font-size: 14px; line-height: 20px; }
+@media (hover: hover) { .on-row:hover { background: var(--hover); } }
+.on-rd, .on-court, .on-note { color: var(--dim); font-size: var(--fs-xs); }
+.on-who, .on-slot { display: grid; min-width: 0; }
+.on-p { display: flex; align-items: center; gap: 6px; min-width: 0; font-weight: 600; }
+.on-tbd { color: var(--dim); font-weight: 400; }
+/* a CSS table, so the two players' sets line up in columns whatever a tiebreak adds to one of them */
+.on-score { display: table; color: var(--dim); font-variant-numeric: tabular-nums; }
+.on-sets { display: table-row; }
+.on-set { display: table-cell; min-width: 20px; padding-left: 6px; text-align: right; }
+.on-set.won { color: var(--text); font-weight: 700; }
+.on-set sup { font-size: 11px; font-weight: 500; vertical-align: 5px; line-height: 0; }
+.on-slot { text-align: right; font-size: var(--fs-s); font-variant-numeric: tabular-nums; }
+.on-note { grid-column: 2 / -1; }
+
+/* a finished draw in one line; it wraps where the names and the score are long */
+.champ-row { grid-template-columns: auto minmax(0, 1fr); padding-block: 6px; line-height: 1.35; }
+.champ-score { white-space: nowrap; font-variant-numeric: tabular-nums; }
+
+/* The foot of the list. The label is a flex item, so (unlike the button around it) it can take ::first-letter. */
+.status-label::first-letter { text-transform: uppercase; }
+.status-final { margin-bottom: 6px; }

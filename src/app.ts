@@ -218,6 +218,7 @@ export function createApp(root: HTMLElement): () => void {
     "open-match"(el) {
       const matchId = el.dataset.match!;
       select({ matchId, nodeId: matchNodeId(shown!.tree, matchId) });
+      if (!el.isConnected) focusOn(".card-close"); // a row the card took the place of: the card has the focus now
       showWheel();
     },
     "close-card": () => closeCard(),
