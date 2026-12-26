@@ -1,6 +1,6 @@
 // Naming people: the tip that follows the pointer, the pinned player's card, and the centre pill.
 import { nodeAt, roundAbbrev, type SunNode } from "../derive/bracket";
-import { fromSide } from "../derive/insight";
+import { fromSide, openSlotName } from "../derive/insight";
 import { birthFacts, surfaceElo, surname, surnameOf } from "../derive/player";
 import { formatScheduled } from "../derive/schedule";
 import type { PlayerTime } from "../derive/standings";
@@ -65,12 +65,18 @@ export function renderPlayerCard(s: Snapshot, id: string, time: PlayerTime | und
     .sort((a, b) => b.roundIndex - a.roundIndex)
     .map((m) => {
       const { rival, won, score, slot } = fromSide(s, m, id, nowSec);
+      // Who won is said, not only coloured: in words before the rival for a screen reader, and by the
+      // weight of the score for the eye. A slot nobody holds yet says where its player comes from.
+      const how = won === null ? (rival ? "against " : "") : won ? "beat " : "lost to ";
+      const who = rival ? surname(rival) : openSlotName(s, m, m.p2 === id ? "p1" : "p2");
+      const inPlay = won !== null || !isInProgress(m.status) ? "" : m.status === "live" ? "Live " : "Suspended ";
       const result = m.status === "walkover" ? "Walkover"
-        : (score || (slot ? formatScheduled(slot.start, null, { nowSec }) : "")) + (m.status === "retired" ? " ret." : "");
+        : escapeHtml(inPlay + (score || (slot ? formatScheduled(slot.start, null, { nowSec }) : ""))) +
+          (m.status === "retired" ? ` <span aria-hidden="true">ret.</span><span class="sr-only">retired</span>` : "");
       return `<li><button class="road${won ? " won" : ""}" data-action="open-match" data-match="${escapeHtml(m.id)}">` +
         `<span class="road-rd">${escapeHtml(roundAbbrev(m.roundIndex, s.rounds))}</span>` +
-        `<span class="road-who">${flagImg(rival?.country ?? "", 10)} ${escapeHtml(rival ? surname(rival) : "To be decided")}${seedTag(rival?.seed)}</span>` +
-        `<span class="road-score">${escapeHtml(result)}</span></button></li>`;
+        `<span class="road-who${rival ? "" : " open"}">${how ? `<span class="sr-only">${how}</span>` : ""}${flagImg(rival?.country ?? "", 10)} ${escapeHtml(who)}${seedTag(rival?.seed)}</span>` +
+        `<span class="road-score">${result}</span></button></li>`;
     }).join("");
   return (
     `<section class="card player-card" aria-label="${escapeHtml(p.name)}">` +

@@ -3,7 +3,7 @@ import {
   isInProgress, isPlayed, otherSide, setTiebreak, setWinner, winnerId,
   type Match, type MatchStatus, type Player, type SetScore, type Side, type Snapshot,
 } from "../model";
-import { eloFavourite } from "./player";
+import { eloFavourite, surname } from "./player";
 import { scheduledInfo, type ScheduledInfo } from "./schedule";
 
 /** A score read from one side: "6-4 6-7(5) 7-5". The bracketed number is the tiebreak loser's points. */
@@ -13,19 +13,53 @@ export const scoreLine = (score: SetScore[] | null, side: Side): string =>
     return `${set[side]}-${set[otherSide(side)]}${loser != null ? `(${loser})` : ""}`;
   }).join(" ");
 
+/** What a feed writes where it has nobody to name: a bracket code ("R64P3", "QF2", "WSF1") or a stand-in word. */
+const STAND_IN_NAME = /^(?:w?(?:r\d+p\d+|[qs]f\d+|f\d+)|qualifier|lucky loser|bye|tb[adc]|to be (?:decided|determined|announced|confirmed))$/i;
+
+/** The person in a slot, or null while there is none: an empty slot, an id the draw doesn't know, or a
+ *  stand-in. A stand-in has such a name AND nothing else that makes a player (country, seed, ranking,
+ *  rating), so a real person is never dropped for their name. Every place that prints a name asks here. */
+export function knownPlayer(s: Snapshot, id: string | null | undefined): Player | null {
+  const p = id ? s.players[id] : undefined;
+  if (!p) return null;
+  const standIn = STAND_IN_NAME.test(p.name.trim()) && p.country === "" && p.seed == null && p.ranking == null && p.elo == null;
+  return standIn ? null : p;
+}
+
+/** What a slot reads when nothing is known about who will fill it. */
+export const OPEN_SLOT = "To be decided";
+
+/** The match whose winner comes into `side` of `m`. A match's feeders are the matches that name it as their
+ *  next, in slot order: the first feeds player 1, the second player 2. (A lone feeder goes by its slot.) */
+function feeder(s: Snapshot, m: Match, side: Side): Match | undefined {
+  const into = Object.values(s.matches).filter((f) => f.nextMatchId === m.id).sort((a, b) => a.slot - b.slot);
+  return into.length === 2 ? into[side === "p1" ? 0 : 1] : into.find((f) => (f.slot % 2 === 0) === (side === "p1"));
+}
+
+/** What to call a slot nobody holds yet: where its player comes from, as far as that is known. "Winner of
+ *  Zverev v Fritz", "Winner of Zverev v to be decided", or only "To be decided". The match card and a
+ *  player's road both read it here, so they say the same. */
+export function openSlotName(s: Snapshot, m: Match, side: Side): string {
+  const from = feeder(s, m, side);
+  const names = [from?.p1, from?.p2].map((id) => knownPlayer(s, id)).filter((p) => p !== null).map((p) => surname(p.name));
+  return names.length ? `Winner of ${names[0]} v ${names[1] ?? "to be decided"}` : OPEN_SLOT;
+}
+
 /** One match from one player's side: whom they met, and how it went (`won` is null while undecided). */
 export interface MatchSide { rival: Player | undefined; won: boolean | null; score: string; slot: ScheduledInfo | null; }
 /** With no player the score reads from player 1's side and there is no rival to name. */
 export function fromSide(s: Snapshot, m: Match, playerId: string | null, nowSec: number): MatchSide {
   const me: Side = playerId && m.p2 === playerId ? "p2" : "p1";
   return {
-    rival: playerId ? s.players[m[otherSide(me)] ?? ""] : undefined,
+    rival: (playerId && knownPlayer(s, m[otherSide(me)])) || undefined,
     won: winnerId(m) === null ? null : m.winner === me,
     score: scoreLine(m.score, me),
     slot: scheduledInfo(m, nowSec, s.tournament.slam),
   };
 }
 
+/** One side of the card. `id` is null while nobody holds the slot; `name` then says where its player
+ *  comes from (openSlotName), never a stand-in's code. */
 export interface InsightSide {
   id: string | null; name: string; country: string;
   seed: number | null;
@@ -46,12 +80,10 @@ export interface MatchInsight {
   live: { serving?: Side } | null;
 }
 
-function insightSide(s: Snapshot, pid: string | null): InsightSide {
-  const p = pid ? s.players[pid] : null;
-  return {
-    id: p ? pid : null, name: p?.name ?? "To be decided", country: p?.country ?? "",
-    seed: p?.seed ?? null,
-  };
+function insightSide(s: Snapshot, m: Match, side: Side): InsightSide {
+  const p = knownPlayer(s, m[side]);
+  return p ? { id: m[side], name: p.name, country: p.country, seed: p.seed }
+    : { id: null, name: openSlotName(s, m, side), country: "", seed: null };
 }
 
 /** Derive a rich, narrative match insight (the ratings' favourite, what stood out) for one match.
@@ -62,11 +94,16 @@ export function matchInsight(s: Snapshot, m: Match, nowSec: number): MatchInsigh
   const surface = s.tournament.surface;
   const badges: string[] = [];
   const favourite = eloFavourite(s.players[m.p1 ?? ""], s.players[m.p2 ?? ""], surface);
-  const upset = !!(m.winner && favourite && m.winner !== favourite.side);
+  // a decided winner beats a status that lags behind it (the rule isUndecidedInPlay states)
+  const status: MatchStatus = m.winner && isInProgress(m.status) ? "finished" : m.status;
+  // Only a match played to its end says anything about how it was won: a retirement or a walkover is no
+  // upset, no comeback and no straight-sets win, whatever the sets read when it stopped.
+  const playedOut = status === "finished";
+  const upset = !!(playedOut && m.winner && favourite && m.winner !== favourite.side);
   if (m.winner && m.score?.length) {
     const took = m.score.map(setWinner); // a set cut short is nobody's
-    if (took[0] === otherSide(m.winner)) badges.push("From a set down");
-    if (took.every((side) => side === m.winner)) badges.push("Straight sets");
+    if (playedOut && took[0] === otherSide(m.winner)) badges.push("From a set down");
+    if (playedOut && took.every((side) => side === m.winner)) badges.push("Straight sets");
     const tb = m.score.filter((_, i, all) => setTiebreak(all, i)).length;
     if (tb) badges.push(`${tb} tiebreak${tb > 1 ? "s" : ""}`);
   }
@@ -82,10 +119,9 @@ export function matchInsight(s: Snapshot, m: Match, nowSec: number): MatchInsigh
 
   return {
     roundName: s.rounds[m.roundIndex]?.name ?? "", surface,
-    // a decided winner beats a status that lags behind it (the rule isUndecidedInPlay states)
-    status: m.winner && isInProgress(m.status) ? "finished" : m.status, winner: m.winner, score: m.score,
+    status, winner: m.winner, score: m.score,
     durationSec: m.durationSec, durationProvisional: m.durationProvisional,
-    p1: insightSide(s, m.p1), p2: insightSide(s, m.p2), favourite, upset, badges,
+    p1: insightSide(s, m, "p1"), p2: insightSide(s, m, "p2"), favourite, upset, badges,
     aces: m.stats?.aces ?? null, doubleFaults: m.stats?.doubleFaults ?? null,
     scheduled: scheduledInfo(m, nowSec, s.tournament.slam),
     live: m.status === "live" && !m.winner && m.flash != null ? { serving: m.serving } : null,

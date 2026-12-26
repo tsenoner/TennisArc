@@ -2,8 +2,8 @@
 import type { MatchInsight } from "../derive/insight";
 import { surname } from "../derive/player";
 import { formatScheduled } from "../derive/schedule";
-import { otherSide, setTiebreak, setWinner, type SetScore, type Side } from "../model";
-import { cardHead, escapeHtml, flagImg, formatDuration, icon, NEW_TAB, seedTag } from "./html";
+import { isUpcoming, otherSide, setTiebreak, setWinner, type SetScore, type Side } from "../model";
+import { cardHead, escapeHtml, flagImg, icon, NEW_TAB, seedTag } from "./html";
 
 export interface MatchCardOptions {
   /** The section to zoom into, or null for no button (matchCard in view.ts decides). */
@@ -15,14 +15,46 @@ export interface MatchCardOptions {
 /** What the current game reads while its points aren't known. controllers/points.ts fills them in. */
 export const NO_POINTS = "–";
 
-/** The card's top-right corner: what is happening, in one word where possible. */
-function statusTag(ins: MatchInsight, nowSec: number): string {
-  if (ins.status === "live") return `<span class="mc-state mc-live"><span class="live-dot" aria-hidden="true"></span>Live</span>`;
-  if (ins.status === "suspended") return `<span class="mc-state mc-susp"><span class="pause" aria-hidden="true"></span>Suspended</span>`;
-  if (ins.status === "walkover") return `<span class="mc-state">Walkover</span>`;
-  if (ins.scheduled)
-    return `<span class="mc-state mc-sched">${escapeHtml(formatScheduled(ins.scheduled.start, null, { nowSec }))}</span>`;
-  return ins.durationSec != null && ins.winner ? `<span class="mc-state">${formatDuration(ins.durationSec)}</span>` : "";
+/** "3h 46m", "45m", "2h": a length of time as it is said. */
+const spoken = (sec: number): string => {
+  const min = Math.round(sec / 60), h = Math.floor(min / 60), m = min % 60;
+  return h ? `${h}h${m ? ` ${m}m` : ""}` : `${m}m`;
+};
+
+/** A slot as the header says it: formatScheduled's own wording, with tomorrow spelled out. */
+const slotWords = (start: number, nowSec: number): string =>
+  formatScheduled(start, null, { nowSec }).replace(/^Tmrw\b/, "Tomorrow");
+
+/** How the match stands, in words. Every state has some: the card never leaves it to a colour, a dot or a
+ *  bare number. A live clock would be up to a refresh behind, so time on court is only said once play has
+ *  stopped, and "about" marks one that is an estimate until the measured minutes arrive. */
+export function matchState(ins: MatchInsight, nowSec: number): string {
+  const took = ins.durationSec != null ? `, ${ins.durationProvisional ? "about " : ""}${spoken(ins.durationSec)}` : "";
+  switch (ins.status) {
+    case "live": {
+      // the set being played: the open one, or the first before a game is on the board. Between two sets
+      // (or after the last, until the result lands) there is none to name.
+      const sets = ins.score ?? [], open = sets.length > 0 && setWinner(sets[sets.length - 1]) === null;
+      return open || !sets.length ? `Live, set ${Math.max(1, sets.length)}` : "Live";
+    }
+    case "suspended":
+      // today's slot needs only its time; any other day keeps its word
+      return ins.scheduled
+        ? `Suspended, resumes ${slotWords(ins.scheduled.start, nowSec).replace(/^Today /, "").replace(/^Tomorrow/, "tomorrow")}`
+        : "Suspended";
+    case "walkover": return "Walkover";
+    case "retired": return `Retired${took}`;
+    case "finished": return ins.winner ? `Final score${took}` : "Finished, result not known";
+    default: return ins.scheduled ? slotWords(ins.scheduled.start, nowSec) : "Not scheduled yet";
+  }
+}
+
+/** The state, with the mark that goes with it while play is on or paused (the words carry it alone). */
+function stateTag(ins: MatchInsight, nowSec: number): string {
+  const [tone, mark] = ins.status === "live" ? [" mc-live", `<span class="live-dot" aria-hidden="true"></span>`]
+    : ins.status === "suspended" ? [" mc-susp", `<span class="pause" aria-hidden="true"></span>`]
+    : [isUpcoming(ins.status) && ins.scheduled ? " mc-sched" : "", ""];
+  return `<span class="mc-state${tone}">${mark}${escapeHtml(matchState(ins, nowSec))}</span>`;
 }
 
 /** One set for one side. The tiebreak number is the loser's points, so it sits on the loser's games:
@@ -34,19 +66,30 @@ function setCell(score: SetScore[], i: number, side: Side): string {
   return `<td class="mc-set${winner === side ? " won" : ""}">${set[side]}${loser != null ? `<sup>${loser}</sup>` : ""}</td>`;
 }
 
+/** A word in a row's corner that stands for a longer one, which is its accessible name. */
+const mark = (cls: string, name: string, text = ""): string => `<span class="${cls}" role="img" aria-label="${name}">${text}</span>`;
+
 function playerRow(ins: MatchInsight, side: Side): string {
   const p = ins[side], name = escapeHtml(p.name);
   const won = ins.winner === side, lost = ins.winner === otherSide(side);
-  const note = lost && ins.status === "retired" ? `<span class="mc-note">retired</span>` : "";
+  // How it ended, where the winner's tick would be, on the row of the player who stopped. With the tick on
+  // the other row, a retirement or a walkover never reads as an ordinary win.
+  const end = !lost ? "" : ins.status === "retired" ? mark("mc-end", "retired", "ret.")
+    : ins.status === "walkover" ? mark("mc-end", "walkover", "w/o") : "";
+  // nothing was played in a walkover, so it has no set columns, whatever the feed sent along
+  const score = ins.status === "walkover" ? [] : ins.score ?? [];
   return (
     `<tr class="${won ? "mc-won" : lost ? "mc-lost" : ""}">` +
-    `<th scope="row"><span class="mc-who"><span>${flagImg(p.country, 14, p.country)}</span>` +
-    (p.id ? `<button class="mc-name" data-action="player" data-player="${escapeHtml(p.id)}">${name}</button>` : `<span class="mc-name">${name}</span>`) +
+    `<th scope="row"><span class="mc-who">` +
+    // a slot nobody holds yet is text, said in full: where its player comes from, never a person to open
+    (p.id
+      ? `<span>${flagImg(p.country, 14, p.country)}</span><button class="mc-name" data-action="player" data-player="${escapeHtml(p.id)}">${name}</button>`
+      : `<span class="mc-name mc-open">${name}</span>`) +
     seedTag(p.seed) +
-    (ins.live?.serving === side ? `<span class="mc-serve" role="img" aria-label="serving"></span>` : "") +
-    (won ? `<span class="mc-tick" role="img" aria-label="winner"></span>` : "") + note +
+    (ins.live?.serving === side ? mark("mc-serve", "serving") : "") +
+    (won ? mark("mc-tick", "won") : "") + end +
     `</span></th>` +
-    (ins.score ?? []).map((_, i, all) => setCell(all, i, side)).join("") +
+    score.map((_, i, all) => setCell(all, i, side)).join("") +
     // the current game, written IN PLACE by controllers/points.ts (data-side addressing)
     (ins.live
       ? `<td class="mc-game"><span class="mc-chip" data-side="${side}" hidden></span><span class="mc-pts" data-side="${side}">${NO_POINTS}</span></td>` : "") +
@@ -63,24 +106,22 @@ function statRow(label: string, v: [number, number] | null): string {
     `<span class="bar" aria-hidden="true"><i style="width:${share}%"></i></span></div>`;
 }
 
-/** What the ratings expected, in a sentence — and whether it happened. */
+/** What the ratings expected, in one sentence, and whether a match played to its end went against them.
+ *  (A retirement or a walkover is never an upset: matchInsight decides that.) */
 function favouriteLine(ins: MatchInsight): string {
   if (!ins.favourite) return "";
   const { side, pct } = ins.favourite;
-  const text = `${surname(ins[side].name)} ${ins.winner ? "was" : "is"} the ${pct}% favourite on ${ins.surface.toLowerCase()} Elo.`;
+  const over = ins.winner !== null || !(isUpcoming(ins.status) || ins.status === "live" || ins.status === "suspended");
+  const text = `${surname(ins[side].name)} ${over ? "was" : "is"} the ${pct}% favourite on ${ins.surface.toLowerCase()} Elo.`;
   return `<p class="mc-fav">${ins.upset ? "<b>Upset.</b> " : ""}${escapeHtml(text)}</p>`;
 }
 
 /** The selected match. Everything is on the card: it has its own place beside (or below) the wheel, so
  *  there is nothing to expand, and opening it never moves or covers the draw. */
 export function renderMatchCard(ins: MatchInsight, { zoomTo, sofaUrl, nowSec }: MatchCardOptions): string {
-  const when = ins.scheduled
-    ? `<p class="mc-when">${ins.scheduled.resume ? "Resumes" : "Starts"} ${escapeHtml(formatScheduled(ins.scheduled.start, ins.scheduled.court, { nowSec, full: true }))}. Times can change.</p>`
-    : "";
-  // A live clock would be up to a refresh behind, so it is only shown once play has stopped; "about" marks
-  // a finished match whose time is an estimate until the measured minutes arrive.
-  const facts = ins.durationSec != null && ins.winner && ins.durationProvisional
-    ? [`About ${formatDuration(ins.durationSec)}`, ...ins.badges] : ins.badges;
+  // the top line: which round (and where, when a court is known), then how it stands
+  const round = ins.roundName + (ins.scheduled?.court ? `, ${ins.scheduled.court}` : "");
+  const when = ins.scheduled ? `<p class="mc-when">Times can change.</p>` : "";
   const stats = statRow("Aces", ins.aces) + statRow("Double faults", ins.doubleFaults);
   const zoom = zoomTo === null ? ""
     : `<button class="btn" data-key="zoom" data-action="focus" data-id="${escapeHtml(zoomTo)}">${icon("zoomIn")}Zoom in here</button>`;
@@ -88,10 +129,10 @@ export function renderMatchCard(ins: MatchInsight, { zoomTo, sofaUrl, nowSec }: 
     ? `<a class="btn" href="${escapeHtml(sofaUrl)}" ${NEW_TAB}>SofaScore${icon("external")}</a>` : "";
   return (
     `<section class="card match-card" aria-label="${escapeHtml(`${ins.roundName}: ${ins.p1.name} against ${ins.p2.name}`)}">` +
-    cardHead(escapeHtml(ins.roundName), "match", statusTag(ins, nowSec)) +
+    cardHead(escapeHtml(round), "match", stateTag(ins, nowSec)) +
     `<table class="mc-score"><tbody>${playerRow(ins, "p1")}${playerRow(ins, "p2")}</tbody></table>` +
-    when + favouriteLine(ins) +
-    (facts.length ? `<p class="mc-facts">${escapeHtml(facts.join(", "))}</p>` : "") +
+    favouriteLine(ins) + when +
+    (ins.badges.length ? `<p class="mc-facts">${escapeHtml(ins.badges.join(", "))}</p>` : "") +
     (stats ? `<dl class="mc-stats">${stats}</dl>` : "") +
     (zoom || link ? `<div class="card-actions">${zoom}${link}</div>` : "") +
     `</section>`
