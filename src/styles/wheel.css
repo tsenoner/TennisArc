@@ -50,14 +50,13 @@
 .sunburst.arc-dim-mode .arc.arc-hl + .arc-hatch { opacity: 1; }
 
 /* write-once arc labels (dominant-baseline centres the text on its path, not above it) */
-.arc-label { fill: var(--arc-text); font-weight: 700; paint-order: stroke; stroke: var(--arc-halo); stroke-width: 2.4px;
+.arc-label { fill: var(--arc-text); paint-order: stroke; stroke: var(--arc-halo); stroke-width: 2px;
   dominant-baseline: central; pointer-events: none; }
-
-.arc-radial { font-weight: 500; }   /* outer spokes (R128/R64): same halo thickness as the rest, for even legibility */
+.arc-label.is-out { fill-opacity: .78; }   /* out of the draw: the name steps back, the colour stays */
 
 /* upcoming match: the on-arc order-of-play tag — teal like the card's start time; pointer-events:none and the
-   halo come from .arc-label (taps fall through to the arc). Compound, so its weight beats .arc-radial's */
-.arc-label.arc-sched { fill: var(--teal-text); font-weight: 600; }
+   halo come from .arc-label (taps fall through to the arc). */
+.arc-label.arc-sched { fill: var(--teal-text); }
 
 /* A RESUME slot (suspended match, held over) takes the amber of its own arc outline, so a paused
    arc tells ONE colour story instead of two — and teal keeps its single meaning, "an upcoming
@@ -65,8 +64,7 @@
 .arc-label.arc-sched.arc-resume { fill: var(--amber); }
 
 /* round axis (R128 … Final) pinned to 12 o'clock on each ring */
-.ring-label { fill: var(--dim); font-weight: 700; letter-spacing: .03em; paint-order: stroke;
-  stroke: var(--bg); stroke-width: 2.6px; pointer-events: none; }
+.ring-label { fill: var(--dim); dominant-baseline: central; pointer-events: none; }
 
 /* The four corners a circle leaves in its square: the zoom controls (render/quarters.ts). The press target
    is ::before, cut along the disc's edge — generous, and never taking a tap meant for an arc. The text
@@ -74,7 +72,10 @@
 .corner { position: absolute; z-index: 1; width: 40%; height: 40%;
   display: flex; flex-direction: column; gap: 1px; line-height: 1.15; font-size: var(--fs-s); pointer-events: none; }
 .corner::before { content: ""; position: absolute; inset: 0; pointer-events: auto;
-  clip-path: polygon(0 0, 100% 0, 100% 5%, 75% 13%, 50% 28%, 38% 38%, 28% 50%, 13% 75%, 5% 100%, 0 100%); }
+  /* Points on a circle a little wider than the wheel (51% of the square), so no chord between them crosses
+     it. They are percentages of this box, so they hold for the 40% above and no other share. */
+  clip-path: polygon(0 0, 100% 0, 87.5% 3.1%, 75% 7.7%, 62.5% 13.9%, 50% 21.9%, 42% 28.2%, 34.8% 34.8%,
+    28.2% 42%, 21.9% 50%, 13.9% 62.5%, 7.7% 75%, 3.1% 87.5%, 0 100%); }
 .corner.tl, .corner.tr { top: 0; }
 .corner.bl, .corner.br { bottom: 0; flex-direction: column-reverse; }
 .corner.tl, .corner.bl { left: 0; align-items: flex-start; }

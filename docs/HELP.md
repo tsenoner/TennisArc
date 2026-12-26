@@ -39,6 +39,11 @@ an arc, or drag a finger sideways across the wheel, to light up that player's wh
   previous section, or back out to the full draw. The centre disc zooms out too.
 - **Pinch** to magnify the page.
 
+A name is never cut off or shrunk until it can't be read: where it doesn't fit its arc it is
+written shorter (**D-Fokina**, then **DAV**). On a small screen the outermost rings are too
+fine for names, so they are thin bands of colour: **tap a band** to zoom in on that part of
+the draw, where the names fit.
+
 The switch by the wheel sets what the colours mean and which list you see:
 
 - **Court time** — how long each player has spent on court so far.

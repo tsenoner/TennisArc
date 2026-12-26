@@ -149,8 +149,8 @@ describe("picking a player from a list", () => {
     expect(root.querySelector(".arc-sel")!.getAttribute("d")).toBeFalsy();   // nothing outlined yet
     click(road[0]);
     expect(root.querySelector(".match-card h2")!.textContent).toBe("Final");
-    expect(root.querySelector(".arc-sel")!.getAttribute("d"))
-      .toBe(root.querySelector('path.arc[data-id="r"]')!.getAttribute("d"));
+    const d = (id: string) => root.querySelector(`path.arc[data-id="${id}"]`)!.getAttribute("d")!;
+    expect(root.querySelector(".arc-sel")!.getAttribute("d")).toBe(d("r.0") + d("r.1")); // a final is its two finalists
     expect(document.activeElement).toBe(root.querySelector(".card-close")); // the pressed row is gone; focus isn't
   });
 
@@ -589,28 +589,44 @@ describe("finalist pill + tip", () => {
 
 // the depth-2 arc "r.0.0" of the 8-draw fixture: a quarter — non-leaf, never the root
 const qArc = (root: HTMLElement) => root.querySelector<HTMLElement>('path.arc[data-id="r.0.0"]')!;
+/** Zoom to the quarter r.0.0 the way a reader does: a second tap on an arc goes to its match's part of the
+ *  draw, and a first-round player's match is the quarter's own. */
+function zoomQuarter(root: HTMLElement): void {
+  const leaf = () => root.querySelector<HTMLElement>('path.arc[data-id="r.0.0.0"]')!;
+  click(leaf()); click(leaf());
+}
 const esc = () => window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
 // jsdom's history.back() traverses asynchronously — mock it so focus exits stay deterministic
 const mockBack = () => vi.spyOn(history, "back").mockImplementation(() => {});
 
 describe("tap-again zoom + hub zoom-out (focus grammar)", () => {
-  it("re-tapping the selected non-leaf arc focuses that section; the card then offers the way out", async () => {
+  it("re-tapping the selected arc zooms to its match's part of the draw; the corners are the way out", async () => {
     const root = await mountApp();
     mockBack();
-    click(qArc(root));                                                // tap 1: select
-    expect(root.querySelector(".match-card")).not.toBeNull();
-    expect(root.querySelector('.corner[data-id=""]')).toBeNull();                 // not focused yet
-    click(qArc(root));                                                // tap 2: zoom to its own section
-    expect(root.querySelector('.corner[data-id=""]')).not.toBeNull();             // focused…
-    expect(root.querySelector('path.arc[data-id="r"]')).toBeNull();   // …arcs outside the section gone
-    expect(root.querySelector(".match-card")).not.toBeNull();        // selection survives the zoom
-    const zoomBtn = root.querySelector<HTMLElement>('.card-actions [data-action="focus"]')!;
-    expect(zoomBtn.textContent).toBe("Zoom out");
-    expect(zoomBtn.dataset.id).toBe("");                              // routed through setFocus(undefined)…
-    click(zoomBtn);
-    expect(root.querySelector('.corner[data-id=""]')).toBeNull();                 // …which exits the zoom
-    expect(root.querySelector(".match-card")).not.toBeNull();        // but is NOT the nuclear reset:
+    click(qArc(root));                                                // tap 1: a semifinalist → their semifinal
+    expect(root.querySelector(".match-card h2")!.textContent).toBe("Semifinal");
+    expect(root.querySelector('.corner[data-id=""]')).toBeNull();     // not focused yet
+    click(qArc(root));                                                // tap 2: the half that semifinal is in
+    expect(zoomedTo(root)).toBe("Top half");
+    expect(root.querySelector('path.arc[data-id="r"]')).toBeNull();   // …arcs outside it gone
+    expect(root.querySelector(".match-card")).not.toBeNull();         // selection survives the zoom
+    expect(root.querySelector('.card-actions [data-action="focus"]')).toBeNull(); // already there: nothing to offer
+    click(root.querySelector<HTMLElement>('.corner[data-id=""]')!);
+    expect(root.querySelector('.corner[data-id=""]')).toBeNull();     // out again…
+    expect(root.querySelector(".match-card")).not.toBeNull();         // …and that is NOT the nuclear reset:
     expect(litArcs(root).length).toBeGreaterThan(0);                  // match + pin both survive
+  });
+
+  it("an arc opens the match of its ring, whichever of the two players is tapped", async () => {
+    const root = await mountApp();
+    const arc = (id: string) => root.querySelector<HTMLElement>(`path.arc[data-id="${id}"]`)!;
+    expect(arc("r.0.0").dataset.match).toBe(arc("r.0.1").dataset.match);       // the two semifinalists of one semifinal
+    expect(arc("r.0.0").dataset.match).not.toBe(arc("r.1.0").dataset.match);
+    click(arc("r.0.0")); click(arc("r.0.1"));                                   // the other player: same match, no zoom
+    expect(root.querySelector(".match-card h2")!.textContent).toBe("Semifinal");
+    expect(zoomedTo(root)).toBeUndefined();
+    const d = (id: string) => arc(id).getAttribute("d")!;
+    expect(root.querySelector(".arc-sel")!.getAttribute("d")).toBe(d("r.0.0") + d("r.0.1"));
   });
 
   it("re-tapping a selected LEAF zooms to its parent (a leaf's section IS its match)", async () => {
@@ -626,7 +642,7 @@ describe("tap-again zoom + hub zoom-out (focus grammar)", () => {
   it("tapping the hub zooms out one level at a time, down to the full draw", async () => {
     const root = await mountApp();
     mockBack();
-    click(qArc(root)); click(qArc(root));                             // focus r.0.0
+    zoomQuarter(root);                                           // focus r.0.0
     click(qArc(root));                                                // hub tap → out to r.0
     expect(zoomedTo(root)).toBe("Top half");
     expect(root.querySelector('path.arc[data-id="r.0.1"]')).not.toBeNull(); // sibling back in view
@@ -635,42 +651,47 @@ describe("tap-again zoom + hub zoom-out (focus grammar)", () => {
     expect(root.querySelector('path.arc[data-id="r"]')).not.toBeNull();
   });
 
-  it("keeps 'Zoom in here' for a match selected while focused ELSEWHERE — never a surprise reset", async () => {
+  it("offers 'Zoom in here' for a match deeper than the view, and nothing once the view is there", async () => {
     const root = await mountApp();
     mockBack();
-    const half = () => root.querySelector<HTMLElement>('path.arc[data-id="r.0"]')!;
-    click(half()); click(half());                                     // focus the Top half
-    expect(root.querySelector('.card-actions [data-action="focus"]')!.textContent).toBe("Zoom out"); // at its own section
-    click(root.querySelector<HTMLElement>('path.arc[data-id="r.0.0.0"]')!); // select a match deeper in
+    click(qArc(root)); click(qArc(root));                             // a semifinal, and the half it is in
+    expect(zoomedTo(root)).toBe("Top half");
+    click(root.querySelector<HTMLElement>('path.arc[data-id="r.0.0.0"]')!); // a match deeper in
     const zoom = root.querySelector<HTMLElement>('.card-actions [data-action="focus"]')!;
-    expect(zoom.textContent).toBe("Zoom in here");                          // NOT inverted to "Zoom out"
-    expect(zoom.dataset.id).toBe("r.0.0");                            // targets the match's own section
-    click(zoom);                                                      // …and drills into it
+    expect(zoom.textContent).toBe("Zoom in here");
+    expect(zoom.dataset.id).toBe("r.0.0");                            // the match's own part of the draw
+    click(zoom);
     expect(zoomedTo(root)).toMatch(/'s quarter$/);
-    // the still-selected leaf now sits INSIDE the focused quarter: there is nothing deeper to
-    // zoom into, and a "Zoom out" here would eject to the full draw — so the button is gone
-    // (the corners and the hub handle the step-out). See the dedicated leaf-inside-focus case below.
+    // the view is that match's part now: a button here could only eject to the full draw, and the corners
+    // and the centre already lead out
     expect(root.querySelector('.card-actions [data-action="focus"]')).toBeNull();
   });
 
-  it("'Zoom in here' drills into the selected node's own section even when the focused view doesn't show it", async () => {
+  it("'Zoom in here' goes to the match's own part of the draw even when the view doesn't show it", async () => {
     const root = await mountApp();
     mockBack();
-    click(root.querySelector<HTMLElement>('path.arc[data-id="r.1.0"]')!);   // select a quarter…
-    click(root.querySelector<HTMLElement>('.corner[data-id="r.0.0"]')!); // …then zoom another
-    expect(root.querySelector('path.arc[data-id="r.1.0"]')).toBeNull();     // so its arc isn't drawn
-    expect(root.querySelector<HTMLElement>('.card-actions [data-action="focus"]')!.dataset.id).toBe("r.1.0"); // not its parent, r.1
+    click(root.querySelector<HTMLElement>('path.arc[data-id="r.1.0.0"]')!); // a first-round match in one quarter…
+    click(root.querySelector<HTMLElement>('.corner[data-id="r.0.0"]')!);    // …then zoom another
+    expect(root.querySelector('path.arc[data-id="r.1.0.0"]')).toBeNull();   // so its arcs aren't drawn
+    expect(root.querySelector<HTMLElement>('.card-actions [data-action="focus"]')!.dataset.id).toBe("r.1.0");
   });
 
-  it("hides the zoom control for a leaf selected INSIDE its already-focused section (no eject-to-full-draw)", async () => {
+  it("offers no zoom for a match the view is already on, whichever of its players is picked", async () => {
     const root = await mountApp();
     mockBack();
-    click(qArc(root)); click(qArc(root));                             // focus the quarter r.0.0
-    expect(root.querySelector('.card-actions [data-action="focus"]')!.textContent).toBe("Zoom out"); // AT the focused node itself
-    click(root.querySelector<HTMLElement>('path.arc[data-id="r.0.0.0"]')!);  // select a leaf inside it
-    expect(root.querySelector(".match-card")).not.toBeNull();       // the card still names the leaf's match…
-    expect(root.querySelector('.corner[data-id=""]')).not.toBeNull();            // …still focused on the quarter…
-    expect(root.querySelector('.card-actions [data-action="focus"]')).toBeNull();               // …but no surprise "Zoom out" to eject with
+    zoomQuarter(root);
+    click(root.querySelector<HTMLElement>('path.arc[data-id="r.0.0.1"]')!);  // the other player of that match
+    expect(root.querySelector(".match-card")).not.toBeNull();
+    expect(root.querySelector('.corner[data-id=""]')).not.toBeNull();        // still zoomed
+    expect(root.querySelector('.card-actions [data-action="focus"]')).toBeNull();
+  });
+
+  it("a tap on the final's arc again does nothing: its part of the draw is the whole draw", async () => {
+    const root = await mountApp();
+    const half = () => root.querySelector<HTMLElement>('path.arc[data-id="r.0"]')!;
+    click(half()); click(half());
+    expect(root.querySelector(".match-card h2")!.textContent).toBe("Final");
+    expect(zoomedTo(root)).toBeUndefined();
   });
 
   it("the final has no section of its own: no zoom button, and an #r address is no zoom", async () => {
@@ -694,10 +715,10 @@ describe("the corners of a zoomed wheel", () => {
     const root = await mountApp();
     mockBack();
     const arc = () => root.querySelector<HTMLElement>('path.arc[data-id="r.0.0.0"]')!;
-    click(arc()); click(arc());
-    expect(corners(root)).toEqual({ tl: "", tr: "r.0.0", bl: "r.1.1.1", br: "r.0.0.1" });
+    click(arc()); click(arc());                                       // a quarterfinalist, then their quarter
+    expect(corners(root)).toEqual({ tl: "", tr: "r.0", bl: "r.1.1", br: "r.0.1" });
     click(root.querySelector(".corner.br")!);
-    expect(corners(root)).toEqual({ tl: "", tr: "r.0.0", bl: "r.0.0.0", br: "r.0.1.0" });
+    expect(corners(root)).toEqual({ tl: "", tr: "r.0", bl: "r.0.0", br: "r.1.0" });
     click(root.querySelector('.corner[data-id=""]')!);
     expect(zoomedTo(root)).toBeUndefined();
     expect(root.querySelector('path.arc[data-id="r"]')).not.toBeNull(); // full draw restored
@@ -706,7 +727,7 @@ describe("the corners of a zoomed wheel", () => {
   it("a half has no level between it and the full draw, so it offers just the one way out", async () => {
     const root = await mountApp();
     const push = vi.spyOn(history, "pushState");
-    click(qArc(root)); click(qArc(root));                             // focus r.0.0 (1 push)
+    zoomQuarter(root);                                           // focus r.0.0 (1 push)
     click(root.querySelector(".corner.tr")!);                         // out to the half
     expect(zoomedTo(root)).toBe("Top half");
     expect(corners(root)).toEqual({ tl: "", bl: "r.1", br: "r.1" });
@@ -734,9 +755,10 @@ describe("focus history discipline (V1-simple: one entry per focus session)", ()
     const replace = vi.spyOn(history, "replaceState");
     const back = mockBack();
 
-    click(qArc(root));                                       // select only —
+    const leaf = () => root.querySelector<HTMLElement>('path.arc[data-id="r.0.0.0"]')!;
+    click(leaf());                                           // select only —
     expect(push).not.toHaveBeenCalled();                     // selection is not focus
-    click(qArc(root));                                       // re-tap → enter focus
+    click(leaf());                                           // re-tap → enter focus
     expect(push).toHaveBeenCalledTimes(1);
     // the focus hash rides on the FULL view URL (path + query), not a bare "#…"
     expect(push).toHaveBeenLastCalledWith({ f: "r.0.0" }, "", "/atp/2026/roland-garros#r.0.0");
@@ -755,11 +777,11 @@ describe("focus history discipline (V1-simple: one entry per focus session)", ()
     const root = await mountApp();
     const push = vi.spyOn(history, "pushState");
     mockBack();
-    click(qArc(root)); click(qArc(root));                    // enter focus → push #1
+    zoomQuarter(root);                                  // enter focus → push #1
     expect(push).toHaveBeenCalledTimes(1);
     click(root.querySelector<HTMLElement>('.corner[data-id=""]')!); // clear focus (pin + selection survive)
     expect(root.querySelector('.corner[data-id=""]')).toBeNull();
-    click(qArc(root));                                       // selection survived → re-tap re-enters focus
+    click(root.querySelector<HTMLElement>('path.arc[data-id="r.0.0.0"]')!); // selection survived → re-tap re-enters focus
     expect(root.querySelector('.corner[data-id=""]')).not.toBeNull();
     expect(push).toHaveBeenCalledTimes(2);                   // a FRESH push, not a replace — ownsEntry was reset
   });
@@ -767,7 +789,7 @@ describe("focus history discipline (V1-simple: one entry per focus session)", ()
   it("a tour switch while focused pushes the un-zoomed view, leaving the zoomed entry behind", async () => {
     const root = await mountApp();
     const back = mockBack();
-    click(qArc(root)); click(qArc(root));                    // focused
+    zoomQuarter(root);                                  // focused
     expect(location.hash).toBe("#r.0.0");
     const push = vi.spyOn(history, "pushState");
     click(root.querySelector<HTMLElement>('[data-action="tour"][data-tour="ATP"]')!);
@@ -813,7 +835,7 @@ describe("startup history scrub (no deep-link restore — the URL must not lie)"
     // focus then clear with jsdom's REAL (async) history.back(): it lands on the scrubbed
     // entry, whose popstate must normalize to "no focus" — before the scrub, the stale
     // hash/{f} would have silently turned the clear into "zoom back to a stale section"
-    click(qArc(root)); click(qArc(root));
+    zoomQuarter(root);              
     expect(location.hash).toBe("#r.0.0");
     click(root.querySelector<HTMLElement>('.corner[data-id=""]')!);
     await waitFor(() => { if (location.hash) throw new Error("entry not popped yet"); });
@@ -929,7 +951,7 @@ describe("URL routing (shareable deep links)", () => {
   it("a lens switch made WHILE zoomed survives exiting the zoom (no silent revert)", async () => {
     const root = await mountApp();                          // roland-garros, time lens
     mockBack();
-    click(qArc(root)); click(qArc(root));                   // zoom into the quarter r.0.0
+    zoomQuarter(root);                                 // zoom into the quarter r.0.0
     setLens(root, "seed");                                  // recolour the zoomed view → seed (replace, keeps zoom)
     expect(root.querySelector(".seed-panel")).not.toBeNull();
     expect(root.querySelector('.corner[data-id=""]')).not.toBeNull();   // still zoomed
@@ -970,7 +992,7 @@ describe("ESC ladder (one layer per press, zoom last)", () => {
     const root = await mountApp();
     mockBack();
     setLens(root, "country");
-    click(qArc(root)); click(qArc(root));                                          // nation + match + zoom
+    zoomQuarter(root);                                                        // nation + match + zoom
     click(root.querySelector<HTMLElement>('[data-action="toggle-menu"]')!);
 
     esc(); expect(root.querySelector(".dd-pop")).toBeNull();
@@ -1010,7 +1032,7 @@ describe("centre pill while focused", () => {
   it("restores the pill naming the focused occupant (their on-arc hub label is dropped)", async () => {
     const root = await mountApp();                                    // finished slam → decided focus occupant shows on every lens
     mockBack();
-    click(qArc(root)); click(qArc(root));                             // focus the quarter
+    zoomQuarter(root);                                           // focus the quarter
     const occ = qArc(root).dataset.occupant!;                         // focused hub's occupant
     const name = SNAP.players[occ].name.split(" ").slice(-1)[0];
     expect(root.querySelector(".center-id")!.textContent).toContain(name);  // pill restored in focus mode
@@ -1042,7 +1064,7 @@ describe("centre pill while focused", () => {
   it("shows a DECIDED focused occupant's pill on all three lenses (finished slam)", async () => {
     const root = await mountApp();                                    // default SNAP fully played → focus occupant decided
     mockBack();
-    click(qArc(root)); click(qArc(root));                             // focus the quarter
+    zoomQuarter(root);                                           // focus the quarter
     const name = SNAP.players[qArc(root).dataset.occupant!].name.split(" ").slice(-1)[0];
     for (const dim of ["time", "seed", "country"]) {
       setLens(root, dim);
@@ -1060,7 +1082,7 @@ describe("centre pill while focused", () => {
     installFetchStub({ snap: () => live });
     const root = await mountApp();
     mockBack();
-    click(qArc(root)); click(qArc(root));                            // focus the unplayed (projected) quarter
+    zoomQuarter(root);                                          // focus the unplayed (projected) quarter
     setLens(root, "seed");
     expect(root.querySelector(".center-id.projected")).toBeNull();     // no predicted player, ever
     const pill = root.querySelector(".center-id.center-sec");

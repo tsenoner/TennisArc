@@ -1,19 +1,19 @@
 // One draw, start to finish: app state + snapshot → the HTML of each page region, plus what the hover layer
 // needs to name people on the wheel. Pure — createApp swaps the results in and owns every side effect.
 import { colorScale } from "./color";
-import { drawKey, isFinishedView, type AppState, type Selection } from "./controllers/state";
+import { drawKey, isFinishedView, type AppState } from "./controllers/state";
 import {
-  buildSunburst, labelAnchors, nodeAt, parentId, quarterOwners, roundAbbrev, sectionId, sectionName, siblingId, type SunNode,
+  buildSunburst, labelAnchors, matchNodeId, nodeAt, parentId, quarterOwners, roundAbbrev, sectionName, sectionOf, siblingId, type SunNode,
 } from "./derive/bracket";
 import { matchInsight } from "./derive/insight";
-import { surname, surnameOf } from "./derive/player";
+import { nameForms, surname, surnameOf } from "./derive/player";
 import { formatScheduledArc, scheduledInfo, type ArcSched } from "./derive/schedule";
 import {
   countryBreakdown, eliminatedSet, seedProgress, timeLeaderboard, timeOnCourt, type PlayerTime,
 } from "./derive/standings";
 import { sofascoreMatchUrl } from "./deeplink";
 import { flagAssetUrl } from "./flags";
-import { layout, type LayoutArc } from "./layout";
+import { isTick, layout, type LayoutArc } from "./layout";
 import type { Match, Snapshot } from "./model";
 import { renderControls, renderLegend, renderLensBar } from "./render/controls";
 import { icon, NEW_TAB } from "./render/html";
@@ -23,8 +23,6 @@ import { renderQuarterCorners, renderZoomCorners } from "./render/quarters";
 import { renderCenterId, renderCenterSection, renderPlayerCard, type CardModel } from "./render/readout";
 import { renderSunburst, type RingLabel, type SunburstLabels } from "./render/sunburst";
 
-const SIZE = 700;
-
 /** The page's regions. Each is swapped only when its own HTML changed, so a live score reaching the wheel
  *  leaves the list's scroll position, focus and hover alone. */
 export const REGIONS = ["header", "chart", "lens", "card", "list", "foot"] as const;
@@ -33,17 +31,17 @@ export interface View { title: string; regions: Record<Region, string>; card: Ca
 
 /** The page for a loaded draw. `nowMs` is THE wall-clock reference for every time-dependent label on it
  *  (never generatedAt — a wedged refresh must not make stale data claim "Today"), so the card and the
- *  on-arc tags always agree. */
-export function renderView(state: AppState, snap: Snapshot, nowMs: number): View {
+ *  on-arc tags always agree. `wheelPx` is the side of the square the wheel is drawn in, as it is on screen. */
+export function renderView(state: AppState, snap: Snapshot, nowMs: number, wheelPx: number): View {
   const nowSec = Math.floor(nowMs / 1000);
   const time = timeOnCourt(snap);
   const tree = buildSunburst(snap);
-  const arcs = layout(tree, SIZE / 2 - 8, state.focusId);
+  const arcs = layout(tree, wheelPx / 2 - 2, state.focusId); // 2px: room for the selected match's outline (.arc-sel)
   const color = colorScale(state.colorDim, snap, state.selectedCountry, state.seedSort, state.theme);
   const match = (state.selected && snap.matches[state.selected.matchId]) || null;
   const focus = state.focusId ? nodeAt(tree, state.focusId) : undefined;
   const pinned = state.pinnedId && snap.players[state.pinnedId] ? state.pinnedId : null;
-  const wheel = renderSunburst(arcs, color, SIZE, {
+  const wheel = renderSunburst(arcs, color, wheelPx, {
     labels: wheelLabels(state, snap, tree, nowSec),
     rings: ringLabels(arcs, snap),
     eliminated: eliminatedSet(snap),
@@ -54,14 +52,18 @@ export function renderView(state: AppState, snap: Snapshot, nowMs: number): View
       header: renderHeader(state),
       chart: wheel + centrePill(state, snap, tree, focus) + corners(state, snap, tree),
       lens: renderLensBar(state.colorDim),
-      card: match ? matchCard(state.selected!, state.focusId, snap, tree, match, nowSec)
+      card: match ? matchCard(state.focusId, snap, tree, match, nowSec)
         : pinned ? renderPlayerCard(snap, pinned, time.get(pinned), nowSec) : "",
       list: renderLegend(state.colorDim, state.seedSort, arcs.some(color.pending)) + lensList(state, snap, time, pinned),
       foot: renderFooter(state, snap, nowMs),
     },
-    card: { snap, tree, nowSec, pinned, match, selectedArc: match ? state.selected!.nodeId : null },
+    card: { snap, tree, nowSec, pinned, match, outline: outlineOf(tree, match) },
   };
 }
+
+/** A match on the wheel is its two players, side by side in its round's ring: their arcs. */
+const outlineOf = (tree: SunNode, match: Match | null): string[] =>
+  (match && nodeAt(tree, matchNodeId(tree, match.id))?.children.map((c) => c.id)) || [];
 
 /** The page while there is no draw to show: still loading, or failed with a way to retry. */
 export const renderPlaceholder = (state: AppState): View => ({
@@ -113,7 +115,7 @@ function ringLabels(arcs: LayoutArc[], snap: Snapshot): RingLabel[] {
   const rings = new Map<number, RingLabel>();
   for (const a of arcs) {
     if (a.depth >= 1 && !rings.has(a.depth))
-      rings.set(a.depth, { y: (a.y0 + a.y1) / 2, label: roundAbbrev(snap.rounds.length - a.depth, snap.rounds) });
+      rings.set(a.depth, { y: (a.y0 + a.y1) / 2, label: roundAbbrev(snap.rounds.length - a.depth, snap.rounds), minor: isTick(a) });
   }
   return [...rings.values()];
 }
@@ -130,7 +132,7 @@ function wheelLabels(state: AppState, snap: Snapshot, tree: SunNode, nowSec: num
     anchors,
     // Unmapped nations have no bundled SVG: show the visible ISO code, never an emoji —
     // WebKit won't paint colour emoji on an SVG textPath (iOS), so it would just vanish.
-    text: (id) => (country ? snap.players[id]?.country ?? "" : surnameOf(snap, id) || id),
+    forms: (id) => (country ? [[snap.players[id]?.country ?? ""]] : nameForms(surnameOf(snap, id) || id)),
     image: country ? (id) => flagAssetUrl(snap.players[id]?.country ?? "") : undefined,
     // The court is on the card only; arcs stay compact. Lens-independent by design.
     sched(matchId) {
@@ -151,17 +153,11 @@ function lensList(state: AppState, snap: Snapshot, time: Map<string, PlayerTime>
   return renderLeaderboard(timeLeaderboard(snap, time), pinned);
 }
 
-function matchCard(
-  { nodeId }: Selection, focusId: string | undefined, snap: Snapshot, tree: SunNode, match: Match, nowSec: number,
-): string {
-  // "Zoom in here" targets the selected node's own section — looked up in the full tree, because a
-  // focused wheel may not draw it. Three button states, keyed off whether the view already sits there:
-  //  • unfocused, or focused elsewhere → drills into the section.
-  //  • focused EXACTLY on the selected node → zooms back out.
-  //  • selected node is a LEAF inside its already-focused parent section → no button: there is nothing
-  //    to zoom into, and zooming out would eject to the full draw.
-  const section = sectionId(tree, nodeId);
-  const zoomTo = section === tree.id ? null : focusId !== section ? section : nodeId === section ? "" : null;
+function matchCard(focusId: string | undefined, snap: Snapshot, tree: SunNode, match: Match, nowSec: number): string {
+  // "Zoom in here" goes to the match's own part of the draw, unless that is what the wheel shows already
+  // (the corners are the way out) or it is the whole draw.
+  const section = sectionOf(snap, tree, match.id);
+  const zoomTo = section !== tree.id && section !== focusId ? section : null;
   const player = (id: string | null) => (id && snap.players[id]) || null;
   return renderMatchCard(matchInsight(snap, match, nowSec), { zoomTo, sofaUrl: sofascoreMatchUrl(match, player(match.p1), player(match.p2)), nowSec });
 }
@@ -173,7 +169,7 @@ function matchCard(
 function centrePill(state: AppState, snap: Snapshot, tree: SunNode, focus: SunNode | undefined): string {
   const hub = focus ?? tree;
   const p = hub.occupant && !hub.projected ? snap.players[hub.occupant] : undefined;
-  if (p) return renderCenterId(p.country, surname(p.name));
+  if (p) return renderCenterId(p.country, surname(p));
   return focus && state.colorDim === "seed" ? renderCenterSection(sectionName(snap, tree, focus.id).title) : "";
 }
 

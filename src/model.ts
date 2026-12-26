@@ -232,6 +232,14 @@ export interface SlamIndex {
   slams: AvailableSlam[];
 }
 
+const ROUND_NAME: Record<number, string> = { 2: "Final", 4: "Semifinal", 8: "Quarterfinal" };
+/** One name per round, from how many players are left in it: the sources say "R64", "1/32" and "Round of 64"
+ *  for the same thing, and a season's files don't agree with the next. */
+export const roundNames = (rounds: Round[]): Round[] => rounds.map((r, i) => {
+  const players = 2 ** (rounds.length - i);
+  return { ...r, name: ROUND_NAME[players] ?? `Round of ${players}` };
+});
+
 /** Canonical per-slam snapshot path under the data root, shared by ingest (writer) and app (reader). */
 export function snapshotPath(tour: Tour, year: number, slam: string): string {
   return `slams/${year}/${tour.toLowerCase()}-${slam}.json`;

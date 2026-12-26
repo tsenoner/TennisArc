@@ -1,4 +1,5 @@
 // Facts about one player: age, ratings, display name, nation.
+import { nameTokens } from "../names";
 import type { Player, Side, Snapshot } from "../model";
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -42,10 +43,57 @@ export function birthFacts(birthdate: string | null, refISO: string): BirthFacts
   };
 }
 
-/** The last word of a full name — the form every space-starved label uses. */
-export const surname = (name: string): string => name.split(" ").pop() || name;
+/** Second given names seen in the draws, for a player whose slug doesn't say which words are the family's:
+ *  "Alejandro Davidovich Fokina", but "Juan Manuel Cerundolo". */
+const GIVEN = new Set(("agustin alberto andres carlos caterina daniel elahi hsiou ignacio john lily luca maitane manuel " +
+  "maria martin martín pablo sophie").split(" "));
+
+/** The family name, as fans say it: all of it, without a "Jr". A name alone doesn't say where the given names
+ *  end; SofaScore's slug does, since it starts with the family name ("cerundolo-juan-manuel"). */
+export function surname(player: string | Pick<Player, "name" | "sofaSlug">): string {
+  const { name, sofaSlug } = typeof player === "string" ? { name: player, sofaSlug: null } : player;
+  const words = name.replace(/\(.*?\)/g, " ").split(/\s+/).filter((w) => w && !/^(jr|sr)\.?$/i.test(w));
+  const slug = sofaSlug?.split("-") ?? [];
+  for (let i = 1; i < words.length; i++) { // the longest tail of the name that the slug starts with
+    if (nameTokens(words.slice(i).join(" ")).every((t, k) => t === slug[k])) return words.slice(i).join(" ");
+  }
+  let i = words.length > 1 ? 1 : 0;
+  while (i < words.length - 1 && GIVEN.has(words[i].toLowerCase())) i++;
+  return words.slice(i).join(" ") || name;
+}
+
+const PARTICLE = /^(da|de|del|della|den|der|di|la|van|von)$/i;
+/** A family name of several parts the way Wimbledon's scoreboards shorten it, "D-Fokina" or "A-Aliassime", with
+ *  particles as their initials, "vd Zandschulp". "" when there is only one part. */
+export function shortSurname(family: string): string {
+  const parts = family.split(/[\s-]+/);
+  const last = parts.pop()!;
+  if (!parts.length) return "";
+  if (!parts.every((w) => PARTICLE.test(w))) return `${parts[0][0]}-${last}`;
+  return parts.length > 1 ? `${parts.map((w) => w[0].toLowerCase()).join("")} ${last}` : ""; // "de Minaur" is short as it is
+}
+
+/** The three letters a scoreboard has room for: "ALC", "DEM". */
+export const nameCode = (family: string): string => family.replace(/[^\p{L}]/gu, "").slice(0, 3).toUpperCase();
+
+/** The ways to write a family name where room is short, best first; each is one line or two. Never cut: all
+ *  of it, then broken at a space or hyphen, then the scoreboard's short form, then its three letters. */
+export function nameForms(family: string): string[][] {
+  const forms = [[family]];
+  const breaks = [...family.matchAll(/[\s-]/g)].map((m) => m.index!);
+  if (breaks.length) {
+    const half = family.length / 2;
+    const at = breaks.reduce((best, i) => (Math.abs(i - half) < Math.abs(best - half) ? i : best));
+    forms.push([family.slice(0, family[at] === "-" ? at + 1 : at), family.slice(at + 1)]);
+  }
+  const short = shortSurname(family);
+  if (short) forms.push([short]);
+  if (family.length > 3) forms.push([nameCode(family)]);
+  return forms;
+}
+
 /** The same for a player id; "" for an open slot. */
-export const surnameOf = (s: Snapshot, id: string | null | undefined): string => surname(s.players[id ?? ""]?.name ?? "");
+export const surnameOf = (s: Snapshot, id: string | null | undefined): string => { const p = s.players[id ?? ""]; return p ? surname(p) : ""; };
 
 /** Display bucket for a player's nation: blank/unknown countries group under "—". ONE policy
  *  shared by the panel rows (countryBreakdown), the wheel spotlight (colorScale) and the

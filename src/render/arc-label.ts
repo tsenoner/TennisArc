@@ -1,116 +1,70 @@
-// Fitting text onto one arc: along the ring where it is wide enough, else outward along a spoke.
-import type { LayoutArc } from "../layout";
+// Fitting text onto one arc: along the ring where the arc is wider than it is deep, else outwards along a
+// spoke. Never smaller than can be read, never cut: a text that doesn't fit gives way to its next shorter form,
+// and in the end to nothing.
+import { AXIS, TAU, type Box } from "../layout";
 import { escapeHtml } from "./html";
+import { STRETCHES, textWidth, type Stretch } from "./text-width";
 
-/** What an SVG label needs in two places: its path in <defs>, and the text that rides it. */
+/** What an SVG label needs in two places: a curved one's path in <defs>, and the text. */
 export interface LabelSink { defs: string[]; texts: string[]; }
 
-/** A label and its optional alternatives: `full`, a richer form used when it fits the one-line budget
- *  at the preferred font; `short`, used instead of truncating as a last resort (a chopped "Tmrw 14…"
- *  is worse than a clean "Tmrw"). `cls` adds classes (e.g. " arc-sched"). */
-export interface LabelForms { text: string; short?: string; full?: string; cls?: string; }
+/** The ways to write one label, best first; each is one line or two. */
+export type Forms = readonly (readonly string[])[];
+
+export const MIN_FONT = 11;
+const COMFORTABLE = 12.5;  // narrow letters are worth it up to here, not beyond
+const LINE = 1.12;         // line height
+const MARGIN = 4;         // kept clear at the two ends of a line, together
+
+export interface Fit { lines: readonly string[]; size: number; stretch: Stretch; }
+
+/** The first form that is readable in `along` × `across` px, and how to set it. */
+export function fitText(forms: Forms, along: number, across: number, max: number): Fit | null {
+  for (const lines of forms) {
+    const cap = Math.min(max, across / (lines.length === 1 ? 1.02 : lines.length * LINE));
+    if (cap < MIN_FONT || lines.some((l) => !l)) continue;
+    let best: Fit | null = null;
+    for (const stretch of STRETCHES) {
+      const size = Math.min(cap, along / Math.max(...lines.map((l) => textWidth(l, stretch))));
+      if (size >= MIN_FONT && size > (best?.size ?? 0) + 0.1) best = { lines, size, stretch };
+      if (best && best.size >= Math.min(cap, COMFORTABLE)) break;
+    }
+    if (best) return best;
+  }
+  return null;
+}
 
 /** Polar → SVG coordinates around the chart centre; angle 0 is 12 o'clock, clockwise. */
-export const pt = (r: number, ang: number): string =>
+const pt = (r: number, ang: number): string =>
   `${(r * Math.sin(ang)).toFixed(2)},${(-r * Math.cos(ang)).toFixed(2)}`;
 
-/** Fit `label` onto arc `a` through the curved/radial cascade and emit it into `out`. An empty label
- *  (a player with no country on the Country lens) emits nothing. */
-export function emitArcLabel(out: LabelSink, a: LayoutArc, label: LabelForms): void {
-  const { short, full, cls = "" } = label;
-  let text = label.text;
-  if (!text) return;
+export const fontAttrs = ({ size, stretch }: Fit): string =>
+  `font-size="${size.toFixed(1)}"` + (stretch === 100 ? "" : ` style="font-stretch:${stretch}%"`);
+
+/** Fit a label onto arc `a` and emit it into `out`; nothing when no form of it fits. */
+export function emitArcLabel(out: LabelSink, a: Box & { id: string }, forms: Forms, cls = ""): void {
   const rc = (a.y0 + a.y1) / 2;
-  const span = a.x1 - a.x0;
-  const mid = (a.x0 + a.x1) / 2;
-  const radial = a.y1 - a.y0;
-  const idb = a.id.replace(/[^a-z0-9]/gi, "");
-  const big = span > Math.PI ? 1 : 0;
-  const apad = Math.min(0.03, span * 0.12);
-  const s0 = a.x0 + apad, s1 = a.x1 - apad;
-  const chord = rc * (s1 - s0);               // usable tangential length for fitting
-  const revT = mid > Math.PI / 2 && mid < 3 * Math.PI / 2;  // curved flips on the bottom half
-  const revR = mid > Math.PI;                 // radial (spoke) flips on the left half
-  const fitOrShort = (l: string, budget: number): string =>
-    l.length <= budget ? l : short && short.length <= budget ? short : truncate(l, budget);
-  const emit = (id: string, path: string, line: string, size: number, mod = "") => {
-    out.defs.push(`<path id="${id}" d="${path}"></path>`);
-    out.texts.push(
-      `<text class="arc-label${mod}${cls}" font-size="${size.toFixed(1)}">` +
-      `<textPath href="#${id}" startOffset="50%" text-anchor="middle">${escapeHtml(line)}</textPath></text>`,
-    );
-  };
-  const curved = (r: number, line: string, size: number, id: string) =>
-    emit(id, revT
-      ? `M${pt(r, s1)} A${r},${r} 0 ${big} 0 ${pt(r, s0)}`
-      : `M${pt(r, s0)} A${r},${r} 0 ${big} 1 ${pt(r, s1)}`, line, size);
-  const radialAt = (ang: number, line: string, size: number, id: string) =>
-    emit(id, revR
-      ? `M${pt(a.y1 - 2, ang)} L${pt(a.y0 + 2, ang)}`
-      : `M${pt(a.y0 + 2, ang)} L${pt(a.y1 - 2, ang)}`, line, size, " arc-radial");
-  if (radial > rc * span) {
-    // RADIAL — text runs OUTWARDS along the ring depth (R128, R64). A ring wide enough for two
-    // columns (R64) gets a SECOND radial row so long names show in full without rotating to a
-    // curve; the thinnest ring (R128) keeps a single spoke.
-    const rf = Math.min(11, Math.max(7.5, radial * 0.24));
-    const rbudget = Math.max(2, Math.floor((radial - 4) / (rf * 0.6)));
-    if (full && full.length <= rbudget) text = full;
-    const [l1, l2] = splitTwo(text);
-    const colW = rf * 1.05;
-    if (rc * span >= 2 * colW && text.length > rbudget) {
-      const off = (colW * 0.5) / rc;            // angular offset for two side-by-side columns
-      // order columns by which half of the wheel we're on (matches the revR reading flip), so
-      // the first row never lands above the second in the top-left / bottom-right quarters
-      radialAt(revR ? mid + off : mid - off, fitOrShort(l1, rbudget), rf, `lr1${idb}`);
-      radialAt(revR ? mid - off : mid + off, fitOrShort(l2, rbudget), rf, `lr2${idb}`);
-    } else {
-      radialAt(mid, fitOrShort(text, rbudget), rf, `lr${idb}`);
+  // near the centre the opening at 12 o'clock is narrower than the round's name in it: keep off that
+  const x0 = Math.max(a.x0, AXIS / rc), x1 = Math.min(a.x1, TAU - AXIS / rc);
+  const width = rc * (x1 - x0), depth = a.y1 - a.y0, mid = (x0 + x1) / 2;
+  const spoke = depth > rc * (a.x1 - a.x0);
+  const fit = spoke ? fitText(forms, depth - MARGIN, width, 13) : fitText(forms, width - MARGIN, depth - 2, 15);
+  if (!fit) return;
+  const { lines, size } = fit;
+  const attrs = `class="arc-label${cls}" ${fontAttrs(fit)} text-anchor="middle"`;
+  const step = size * LINE;
+  lines.forEach((line, i) => {
+    const shift = (i - (lines.length - 1) / 2) * step; // across the line, downwards as it is read
+    if (spoke) {
+      const left = mid > Math.PI;  // read outwards on the right half, inwards on the left
+      const deg = (mid * 180) / Math.PI - 90 + (left ? 180 : 0);
+      out.texts.push(`<text ${attrs} transform="rotate(${deg.toFixed(2)})" x="${(left ? -rc : rc).toFixed(1)}" y="${shift.toFixed(1)}">${escapeHtml(line)}</text>`);
+      return;
     }
-  } else {
-    // CURVED — text follows the ring (R32 inward): one line → two lines (≥3 chars) → truncate.
-    const fs = Math.min(13, Math.max(8, radial * 0.42));
-    const budget = Math.floor(chord / (fs * 0.58));
-    if (full && full.length <= budget) text = full;
-    const [l1, l2] = splitTwo(text);
-    const f2 = Math.min(fs, 10);                // slightly smaller so two lines fit narrow rings
-    const budget2 = Math.floor(chord / (f2 * 0.58));
-    const fitFs = chord / (text.length * 0.58); // font size at which the whole name fills one line
-    if (text.length <= budget) {
-      curved(rc, text, fs, `lp${idb}`);        // fits on one line at full size
-    } else if (radial >= 2.3 * f2 && l1.length >= 3 && l2.length >= 3 && l1.length <= budget2 && l2.length <= budget2) {
-      const gap = f2 * 0.62;                     // two curved lines — whole name, no mid-word break
-      const upper = Math.cos(mid) > 0;           // top half → first line on the outer ring
-      curved(upper ? rc + gap : rc - gap, l1, f2, `la${idb}`);
-      curved(upper ? rc - gap : rc + gap, l2, f2, `lb${idb}`);
-    } else if (fitFs >= 8) {
-      curved(rc, text, Math.min(fs, fitFs), `lp${idb}`); // shrink one line to show the full short name ("Halys")
-    } else {
-      curved(rc, fitOrShort(text, budget), fs, `lp${idb}`); // truncate — last resort (or the short form)
-    }
-  }
-}
-
-/** Truncate a label to a character budget with an ellipsis (never empty). */
-function truncate(s: string, budget: number): string {
-  if (s.length <= budget) return s;
-  if (budget <= 1) return s.slice(0, 1);
-  return s.slice(0, budget - 1) + "…";
-}
-
-/** Split a name into two lines, preferring a space/hyphen near the middle, else mid-word. */
-function splitTwo(s: string): [string, string] {
-  const mid = s.length / 2;
-  let best = -1, bestDist = Infinity;
-  for (let i = 1; i < s.length - 1; i++) {
-    if (s[i] === " " || s[i] === "-") {
-      const dist = Math.abs(i - mid);
-      if (dist < bestDist) { bestDist = dist; best = i; }
-    }
-  }
-  if (best > 0) {
-    const cut = s[best] === "-" ? best + 1 : best; // keep a hyphen on the first line, drop a space
-    return [s.slice(0, cut).trim(), s.slice(best + 1).trim()];
-  }
-  const m = Math.ceil(s.length / 2);
-  return [s.slice(0, m), s.slice(m)];
+    const under = mid > Math.PI / 2 && mid < 1.5 * Math.PI; // the bottom half runs the other way round, to stay upright
+    const r = under ? rc + shift : rc - shift, big = x1 - x0 > Math.PI ? 1 : 0;
+    const id = `l${i}-${a.id.replace(/\W/g, "")}`;
+    out.defs.push(`<path id="${id}" d="M${pt(r, under ? x1 : x0)} A${r.toFixed(1)},${r.toFixed(1)} 0 ${big} ${under ? 0 : 1} ${pt(r, under ? x0 : x1)}"></path>`);
+    out.texts.push(`<text ${attrs}><textPath href="#${id}" startOffset="50%">${escapeHtml(line)}</textPath></text>`);
+  });
 }

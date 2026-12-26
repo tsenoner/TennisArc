@@ -7,7 +7,7 @@ import { createNavigation } from "./controllers/navigation";
 import { createPointTicker } from "./controllers/points";
 import { currentSnap, drawKey, initialState, shownSnap, type Selection } from "./controllers/state";
 import { whileVisible } from "./controllers/timers";
-import { matchNodeId, parentId, sectionId } from "./derive/bracket";
+import { ancestorId, matchNodeId, nodeAt, parentId, sectionOf } from "./derive/bracket";
 import { nationOf } from "./derive/player";
 import { msToNextSchedChange } from "./derive/schedule";
 import type { SeedSort } from "./derive/standings";
@@ -62,6 +62,24 @@ export function createApp(root: HTMLElement): () => void {
   const focusQuietly = (el: HTMLElement | null): void => el?.focus({ preventScroll: true });
   const focusOn = (selector: string): void => focusQuietly(root.querySelector(selector));
 
+  // The wheel is drawn in real pixels, so it has to know its size: 11 then means 11 on every screen.
+  const chart = root.querySelector<HTMLElement>(".chart")!;
+  let wheelPx = chart.clientWidth || 700; // 700 where nothing is laid out (tests)
+  if ("ResizeObserver" in window) {
+    // A drag of the window's edge or a turn of the phone changes the size dozens of times: the wheel scales
+    // with its box meanwhile, and is drawn afresh once, when the size has settled.
+    let settle = 0;
+    const sized = new ResizeObserver(() => {
+      clearTimeout(settle);
+      settle = window.setTimeout(() => {
+        const px = chart.clientWidth;
+        if (px && px !== wheelPx) { wheelPx = px; draw(); }
+      }, 120);
+    });
+    sized.observe(chart);
+    signal.addEventListener("abort", () => { clearTimeout(settle); sized.disconnect(); });
+  }
+
   // ---- painting ----
   const painted: Partial<Record<Region, string>> = {};
   /** Swap one region's HTML in, unless it is what is already there. Focus inside it moves to the same
@@ -85,7 +103,7 @@ export function createApp(root: HTMLElement): () => void {
   function draw(): void {
     if (signal.aborted) return; // a fetch that outlived the app
     const snap = shownSnap(state);
-    const view = snap ? renderView(state, snap, Date.now()) : renderPlaceholder(state);
+    const view = snap ? renderView(state, snap, Date.now(), wheelPx) : renderPlaceholder(state);
     if (document.title !== view.title) document.title = view.title;
     for (const region of REGIONS) paint(region, view.regions[region]);
     shown = view.card;
@@ -197,7 +215,7 @@ export function createApp(root: HTMLElement): () => void {
     "close-card": () => closeCard(),
 
     inspect: (el) => inspectArc(el),
-    focus(el) { // data-id is "" on the "Full draw" corner and the card's "Zoom out"
+    focus(el) { // data-id is "" on the "Full draw" corner
       nav.setFocus(el.dataset.id);
       draw();
     },
@@ -256,21 +274,31 @@ export function createApp(root: HTMLElement): () => void {
       // The zoomed section's own arc is the hub: tapping it zooms OUT one level.
       nav.setFocus(parentId(id));
       draw();
-    } else if (id && id === state.selected?.nodeId) {
-      // Tap-again-to-zoom: re-tapping the selected arc focuses its own section. State-based, not
-      // timing-based — no double-tap window to race. Selection and pin survive, so the card stays.
-      nav.setFocus(sectionId(shown!.tree, id));
-      draw();
-    } else {
-      if (state.colorDim === "country") {
-        // The Nations lens lights a nation instead of one player's path. A player with no known country
-        // selects their "—" row.
-        const p = shown?.snap.players[occupant ?? ""];
-        if (p) state.selectedCountry = nationOf(p.country);
-        state.pinnedId = undefined;
-      } else state.pinnedId = occupant || undefined;
-      select({ matchId: match, nodeId: id });
+      return;
     }
+    const tick = el.classList.contains("tick");
+    if (!tick && id && id === state.selected?.nodeId && match === state.selected.matchId) {
+      // Tap-again-to-zoom: re-tapping the selected arc goes to its match's part of the draw. State-based,
+      // not timing-based — no double-tap window to race. Selection and pin survive, so the card stays.
+      // The final's part is the whole draw: nothing to go to.
+      const section = sectionOf(shown!.snap, shown!.tree, match);
+      if (section !== shown!.tree.id) { nav.setFocus(section); draw(); }
+      return;
+    }
+    if (state.colorDim === "country") {
+      // The Nations lens lights a nation instead of one player's path. A player with no known country
+      // selects their "—" row.
+      const p = shown?.snap.players[occupant ?? ""];
+      if (p) state.selectedCountry = nationOf(p.country);
+      state.pinnedId = undefined;
+    } else state.pinnedId = occupant || undefined;
+    if (tick) {
+      // Too thin to tell from its neighbours, let alone to hit the right one: go two rounds closer, with
+      // this player's path lit and their card open. The arc that opens a match is one tap away there.
+      state.selected = undefined;
+      nav.setFocus(ancestorId(id, (nodeAt(shown!.tree, state.focusId ?? "")?.depth ?? 0) + 2));
+      draw();
+    } else select({ matchId: match, nodeId: id });
   }
 
   root.addEventListener("click", (e) => {

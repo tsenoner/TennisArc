@@ -6,7 +6,7 @@ import { otherSide, setTiebreak, setWinner, type SetScore, type Side } from "../
 import { cardHead, escapeHtml, flagImg, formatDuration, icon, NEW_TAB, seedTag } from "./html";
 
 export interface MatchCardOptions {
-  /** The section to drill into, "" to zoom back out, null for no button (matchCard in view.ts decides). */
+  /** The section to zoom into, or null for no button (matchCard in view.ts decides). */
   zoomTo: string | null;
   sofaUrl: string | null;
   nowSec: number;
@@ -83,7 +83,7 @@ export function renderMatchCard(ins: MatchInsight, { zoomTo, sofaUrl, nowSec }: 
     ? [`About ${formatDuration(ins.durationSec)}`, ...ins.badges] : ins.badges;
   const stats = statRow("Aces", ins.aces) + statRow("Double faults", ins.doubleFaults);
   const zoom = zoomTo === null ? ""
-    : `<button class="btn" data-key="zoom" data-action="focus" data-id="${escapeHtml(zoomTo)}">${icon(zoomTo ? "zoomIn" : "zoomOut")}${zoomTo ? "Zoom in here" : "Zoom out"}</button>`;
+    : `<button class="btn" data-key="zoom" data-action="focus" data-id="${escapeHtml(zoomTo)}">${icon("zoomIn")}Zoom in here</button>`;
   const link = sofaUrl
     ? `<a class="btn" href="${escapeHtml(sofaUrl)}" ${NEW_TAB}>SofaScore${icon("external")}</a>` : "";
   return (

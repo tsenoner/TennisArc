@@ -20,14 +20,12 @@
     "elo:check-points": "tsx research/points/engine.ts --check"
   },
   "dependencies": {
-    "d3-hierarchy": "^3.1.2",
     "d3-interpolate": "^3.0.1",
     "d3-shape": "^3.2.0",
     "flag-icons": "^7.5.0",
     "marked": "^18.0.5"
   },
   "devDependencies": {
-    "@types/d3-hierarchy": "^3.1.7",
     "@types/d3-interpolate": "^3.0.4",
     "@types/d3-shape": "^3.1.6",
     "@types/node": "^25.9.2",

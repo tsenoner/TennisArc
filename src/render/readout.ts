@@ -14,14 +14,14 @@ export interface CardModel {
   nowSec: number;
   pinned: string | null;
   match: Match | null;       // selected: decides whether one path or both contenders' light up
-  selectedArc: string | null; // the arc it was picked from, outlined on the wheel
+  outline: string[];         // the arcs of the selected match's two players, outlined on the wheel
 }
 
 /** What one match says about one of its players (or, undecided, about both): a sentence, then the score. */
 function matchLines(s: Snapshot, m: Match, playerId: string | null, nowSec: number): string[] {
   const round = s.rounds[m.roundIndex]?.name ?? "";
   const { rival, won, score, slot } = fromSide(s, m, playerId, nowSec);
-  const name = rival ? surname(rival.name) : "";
+  const name = rival ? surname(rival) : "";
   if (won === null) {
     const state = isInProgress(m.status) ? m.status : slot ? formatScheduled(slot.start, slot.court, { nowSec })
       : isUpcoming(m.status) ? "not scheduled yet" : "over, result to follow"; // the live feed can't name who won a retirement
@@ -33,19 +33,19 @@ function matchLines(s: Snapshot, m: Match, playerId: string | null, nowSec: numb
 
 const lines = (text: string[]): string => text.filter(Boolean).map((t) => `<p>${escapeHtml(t)}</p>`).join("");
 
-/** The tip beside the pointer: who the arc is, and what happened there. An arc nobody has won yet names
- *  both contenders, never the predicted one. */
+/** The tip beside the pointer: who the arc is, and how the match of its ring went for them, or stands. An
+ *  arc nobody has won yet names both contenders, never the predicted one. */
 export function renderTip({ snap, tree, nowSec }: CardModel, arcId: string): string {
   const node = nodeAt(tree, arcId);
-  const m = node && snap.matches[node.matchId];
+  if (!node) return "";
+  const p = node.projected ? undefined : snap.players[node.occupant ?? ""];
+  const m = snap.matches[node.opens];
   if (!m) return "";
-  if (node.projected) {
+  if (!p) {
     const [a, b] = [surnameOf(snap, m.p1), surnameOf(snap, m.p2)];
     const title = a && b ? `${a} – ${b}` : a || b ? `${a || b} – to be decided` : "To be decided";
     return `<b>${escapeHtml(title)}</b>` + lines(matchLines(snap, m, null, nowSec));
   }
-  const p = snap.players[node.occupant ?? ""];
-  if (!p) return "";
   return `<b>${flagImg(p.country, 11)} ${escapeHtml(p.name)}${seedTag(p.seed)}</b>` + lines(matchLines(snap, m, p.id, nowSec));
 }
 
@@ -69,7 +69,7 @@ export function renderPlayerCard(s: Snapshot, id: string, time: PlayerTime | und
         : (score || (slot ? formatScheduled(slot.start, null, { nowSec }) : "")) + (m.status === "retired" ? " ret." : "");
       return `<li><button class="road${won ? " won" : ""}" data-action="open-match" data-match="${escapeHtml(m.id)}">` +
         `<span class="road-rd">${escapeHtml(roundAbbrev(m.roundIndex, s.rounds))}</span>` +
-        `<span class="road-who">${flagImg(rival?.country ?? "", 10)} ${escapeHtml(rival ? surname(rival.name) : "To be decided")}${seedTag(rival?.seed)}</span>` +
+        `<span class="road-who">${flagImg(rival?.country ?? "", 10)} ${escapeHtml(rival ? surname(rival) : "To be decided")}${seedTag(rival?.seed)}</span>` +
         `<span class="road-score">${escapeHtml(result)}</span></button></li>`;
     }).join("");
   return (

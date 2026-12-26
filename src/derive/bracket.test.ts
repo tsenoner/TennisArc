@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildSunburst, labelAnchors, nodeAt, parentId, quarterOwners, sectionId, roundAbbrev, sectionName, type SunNode, matchNodeId, siblingId } from "./bracket";
+import { ancestorId, buildSunburst, labelAnchors, nodeAt, parentId, quarterOwners, roundAbbrev, sectionName, sectionOf, type SunNode, matchNodeId, siblingId } from "./bracket";
 import { makeSyntheticSnapshot } from "../fixtures/synthetic";
 import { winnerId } from "../model";
 
@@ -186,9 +186,10 @@ describe("nodeAt / parentId", () => {
   it("is undefined for ids the draw doesn't have", () => {
     for (const id of ["", "x", "x.0", "r.2", "r.0.0.0.0.0", "r.foo"]) expect(nodeAt(tree, id), id).toBeUndefined();
   });
-  it("zooms a node to its own section and a leaf to its match", () => {
-    expect(sectionId(tree, "r.1")).toBe("r.1");
-    expect(sectionId(tree, "r.1.0.1")).toBe("r.1.0");
+  it("names the ancestor at a depth, and the node itself when it is no deeper", () => {
+    expect(ancestorId("r.1.0.1", 2)).toBe("r.1.0");
+    expect(ancestorId("r.1.0.1", 0)).toBe("r");
+    expect(ancestorId("r.1", 4)).toBe("r.1");
   });
   it("names the enclosing section, and nothing above the root", () => {
     expect(parentId("r.1.0")).toBe("r.1");
@@ -212,6 +213,51 @@ describe("bracket edge cases", () => {
     const s = makeSyntheticSnapshot({ tour: "ATP", drawSize: 4, seed: 1 });
     s.players.p0.name = "Jannik Sinner";
     expect(sectionName(s, buildSunburst(s), "r.0.0").title).toBe("Sinner");
+  });
+});
+
+describe("the match an arc stands for", () => {
+  it("is the one its player plays in that ring's round; an open slot has only its own", () => {
+    const s = makeSyntheticSnapshot({ tour: "ATP", drawSize: 8, seed: 3, completedRounds: 1 });
+    const root = buildSunburst(s);
+    const walk = (n: SunNode, parent?: SunNode): void => {
+      expect(n.opens, n.id).toBe(parent && !n.projected ? parent.matchId : n.matchId);
+      n.children.forEach((c) => walk(c, n));
+    };
+    walk(root);
+    // so the two players of a match open it, from the same ring
+    const [a, b] = root.children[0].children[0].children;
+    expect(a.opens).toBe(b.opens);
+    expect([s.matches[a.opens].p1, s.matches[a.opens].p2].sort()).toEqual([a.occupant, b.occupant].sort());
+  });
+});
+
+describe("a result the next match doesn't list yet", () => {
+  it("keeps the winner's arc on the match they won, until the next one names them", () => {
+    const s = makeSyntheticSnapshot({ tour: "ATP", drawSize: 8, seed: 3, completedRounds: 1 });
+    const semi = Object.values(s.matches).find((m) => s.matches[m.nextMatchId ?? ""]?.nextMatchId === null)!;
+    const won = Object.values(s.matches).find((m) => m.nextMatchId === semi.id && winnerId(m) === semi.p1)!;
+    const lagging = { ...s, matches: { ...s.matches, [semi.id]: { ...semi, p1: null } } }; // as a live result leaves it
+    const arc = (snap: typeof s) => nodeAt(buildSunburst(snap), matchNodeId(buildSunburst(snap), won.id))!;
+    expect(arc(s).opens).toBe(semi.id);
+    expect(arc(lagging).opens).toBe(won.id);
+  });
+});
+
+describe("sectionOf", () => {
+  it("is the match's own part of the draw, down to one with three rounds in it", () => {
+    const s = makeSyntheticSnapshot({ tour: "ATP", drawSize: 128, seed: 3 });
+    const root = buildSunburst(s);
+    const at = (id: string) => sectionOf(s, root, nodeAt(root, id)!.matchId);
+    expect(at("r")).toBe("r");                         // the final: the whole draw
+    expect(at("r.1.0")).toBe("r.1.0");                 // a quarterfinal: its quarter
+    expect(at("r.1.0.1.0")).toBe("r.1.0.1.0");         // a last-16 match: its eight players
+    expect(at("r.1.0.1.0.1.1")).toBe("r.1.0.1.0");     // a first-round match: the same eight, not two
+  });
+  it("never goes past the quarters of a small draw", () => {
+    const s = makeSyntheticSnapshot({ tour: "ATP", drawSize: 8, seed: 3 });
+    const root = buildSunburst(s);
+    expect(sectionOf(s, root, nodeAt(root, "r.0.1")!.matchId)).toBe("r.0.1");
   });
 });
 

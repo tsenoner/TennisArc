@@ -11,7 +11,7 @@ const text = (html: string) => html.replace(/<[^>]*>/g, "|").replace(/\|[\s|]*/g
 const tipFor = (s: Snapshot, matchId: string, playerId?: string | null) => {
   const tree = buildSunburst(s), own = matchNodeId(tree, matchId);
   const arc = playerId ? nodeAt(tree, own)!.children.find((c) => c.occupant === playerId)!.id : own;
-  return text(renderTip({ snap: s, tree, nowSec: NOW, pinned: null, match: null, selectedArc: null }, arc));
+  return text(renderTip({ snap: s, tree, nowSec: NOW, pinned: null, match: null, outline: [] }, arc));
 };
 const name = (s: Snapshot, id: string | null) => s.players[id!].name;
 

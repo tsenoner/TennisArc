@@ -6,7 +6,10 @@ import { eliminatedSet } from "./standings";
 
 export interface SunNode {
   id: string;                 // unique path id, e.g. "r", "r.0", "r.0.1" (for focus/zoom)
-  matchId: string;            // the match this node represents (leaf → its round-0 match)
+  matchId: string;            // the match that fills this node (leaf → its round-0 match)
+  opens: string;              // the match it stands for on the wheel: the one its player plays in this ring's
+                              // round, so the ring called R16 opens last-16 matches. An open slot has only its
+                              // own, and so has a winner the next match doesn't list yet
   occupant: string | null;    // playerId (decided winner or projected); null = unknown (both feeders TBD)
   projected: boolean;         // occupant is a projection, not a decided result
   live: boolean;              // this node's match is in progress (provisional time accruing, no winner yet)
@@ -45,10 +48,13 @@ export function matchNodeId(root: SunNode, matchId: string): string {
   return "";
 }
 
-/** The section a node zooms into: its own when it has children, else its parent — a leaf's section is
- *  its match. */
-export const sectionId = (root: SunNode, id: string): string =>
-  nodeAt(root, id)?.children.length ? id : parentId(id);
+/** The section that contains `id` at `depth`; `id` itself when it is no deeper. */
+export const ancestorId = (id: string, depth: number): string => id.split(".").slice(0, depth + 1).join(".");
+
+/** The section to zoom into for a match: everyone who could reach it. An early round's few players would make
+ *  a wheel of three arcs, so it shows at least the eight around them, or the quarter in a small draw. */
+export const sectionOf = (s: Snapshot, root: SunNode, matchId: string): string =>
+  ancestorId(matchNodeId(root, matchId), Math.max(2, s.rounds.length - 3));
 
 /** Build the champion-centred sunburst tree from the flat match list. */
 export function buildSunburst(s: Snapshot): SunNode {
@@ -62,12 +68,14 @@ export function buildSunburst(s: Snapshot): SunNode {
   if (!final) throw new Error("no final match (nextMatchId === null) in snapshot");
 
   const leaf = (m: Match, occupant: string | null, depth: number, id: string): SunNode =>
-    ({ id, matchId: m.id, occupant, projected: false, live: false, suspended: false, depth, children: [] });
+    ({ id, matchId: m.id, opens: m.id, occupant, projected: false, live: false, suspended: false, depth, children: [] });
   const build = (m: Match, depth: number, id: string): SunNode => {
     const fed = feeders.get(m.id)?.sort((a, b) => a.slot - b.slot);
     const children = fed
       ? fed.map((f, i) => build(f, depth + 1, `${id}.${i}`))
       : [leaf(m, m.p1, depth + 1, `${id}.0`), leaf(m, m.p2, depth + 1, `${id}.1`)];
+    // a result can be known before the next match lists its winner: until then the arc keeps the match it won
+    for (const c of children) if (!c.projected && (c.occupant === m.p1 || c.occupant === m.p2)) c.opens = m.id;
     const decided = winnerId(m);
     // `live` requires no decided result yet (SunNode.live = "in progress, no winner"): a data-lag
     // match — winner already set while status still reads "live" — must NOT be both decided and
@@ -76,7 +84,7 @@ export function buildSunburst(s: Snapshot): SunNode {
     // here is deliberate — live and suspended get distinct visual tiers.
     const undecided = decided === null;
     return {
-      id, matchId: m.id,
+      id, matchId: m.id, opens: m.id,
       // undecided → the favourite of the two feeders' own occupants (themselves decided or projected)
       occupant: decided ?? projectFavorite(
         s.players, children[0].occupant, children[1] ? children[1].occupant : m.p2, s.tournament.surface),
@@ -157,7 +165,7 @@ export function quarterOwners(s: Snapshot, root: SunNode): QuarterOwner[] {
       const sp = p.seed ?? Infinity, so = owner.seed ?? Infinity;
       if (sp < so || (sp === so && (p.ranking ?? Infinity) < (owner.ranking ?? Infinity))) owner = p;
     }
-    const short = owner ? surname(owner.name) : `Quarter ${i + 1}`;
+    const short = owner ? surname(owner) : `Quarter ${i + 1}`;
     return {
       nodeId: q.id,
       title: owner ? `${short}'s quarter` : short, short,
