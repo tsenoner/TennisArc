@@ -93,6 +93,15 @@ describe("renderMatchCard — around the score", () => {
     expect([zoom("")!.textContent, zoom("")!.dataset.id]).toEqual(["Zoom out", ""]);
     expect(zoom(null)).toBeNull();
   });
+  it("always offers Share, with a place beside it to say what happened", () => {
+    for (const el of [card(), card({}, { zoomTo: null })]) {
+      const actions = el.querySelector(".card-actions")!;
+      expect(actions.querySelector('button[data-action="share"]')!.textContent).toBe("Share");
+      const note = actions.querySelector(".share-note")!;
+      expect(note.getAttribute("role")).toBe("status");
+      expect(note.textContent).toBe("");                                   // silent until Share has something to say
+    }
+  });
   it("escapes the SofaScore address and opens it safely", () => {
     const a = card({}, { sofaUrl: 'https://x/"><img src=x onerror=1>' }).querySelector<HTMLAnchorElement>("a")!;
     expect(a.getAttribute("href")).toBe('https://x/"><img src=x onerror=1>');

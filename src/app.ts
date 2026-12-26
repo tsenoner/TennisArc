@@ -5,6 +5,7 @@ import { createHover } from "./controllers/hover";
 import { createSlamMenu } from "./controllers/menus";
 import { createNavigation } from "./controllers/navigation";
 import { createPointTicker } from "./controllers/points";
+import { createShare } from "./controllers/share";
 import { currentSnap, drawKey, initialState, shownSnap, type Selection } from "./controllers/state";
 import { whileVisible } from "./controllers/timers";
 import { matchNodeId, parentId, sectionId } from "./derive/bracket";
@@ -57,6 +58,7 @@ export function createApp(root: HTMLElement): () => void {
   const data = createDataLoop({ state, signal, draw });
   const nav = createNavigation({ state, signal, draw, load: (d) => void data.load(d) });
   const points = createPointTicker({ root, state, signal, onGameEnd: () => void data.loadLive() });
+  const share = createShare(signal);
 
   // Never scrolling: a score that arrives while someone reads further down must not pull the page back up.
   const focusQuietly = (el: HTMLElement | null): void => el?.focus({ preventScroll: true });
@@ -84,6 +86,7 @@ export function createApp(root: HTMLElement): () => void {
   let shown: CardModel | null = null; // what the wheel on screen was drawn from
   function draw(): void {
     if (signal.aborted) return; // a fetch that outlived the app
+    nav.syncCard(); // the card a link asked for, then the link for the card on screen
     const snap = shownSnap(state);
     const view = snap ? renderView(state, snap, Date.now()) : renderPlaceholder(state);
     if (document.title !== view.title) document.title = view.title;
@@ -195,6 +198,7 @@ export function createApp(root: HTMLElement): () => void {
       showWheel();
     },
     "close-card": () => closeCard(),
+    share: (el) => share(el, { title: document.title, url: nav.shareUrl() }),
 
     inspect: (el) => inspectArc(el),
     focus(el) { // data-id is "" on the "Full draw" corner and the card's "Zoom out"

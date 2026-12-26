@@ -1,8 +1,10 @@
-// URL ⇄ view state. The shareable view is a Route: path = which draw, query = lens + seed sort. Zoom is
-// a second history axis layered onto it as the URL hash, and is session-only: entering focus pushes ONE
-// entry (…#r.0.0), changing level replaces it, clearing pops it via history.back() — so browser Back /
-// iOS back-swipe always exits focus in a single step, and the shared view rides along untouched.
-import { buildSunburst, nodeAt } from "../derive/bracket";
+// URL ⇄ view state. The shareable view is a Route: path = which draw, query = lens + seed sort + what is
+// on the card (?match=, ?p=). Two things open OVER a view, and each is a layer of history of its own:
+// the zoom (the URL hash, session-only) and the card. Opening a layer pushes ONE entry, changing it
+// (another level, another match) replaces that entry, and closing it from the page hands the entry back
+// via history.back() — so browser Back / iOS back-swipe closes the newest layer in a single step and
+// stays on the site, and the shared view rides along untouched.
+import { buildSunburst, matchNodeId, nodeAt } from "../derive/bracket";
 import { buildRoute, parseRoute, resolveRoute, type Route } from "../route";
 import { currentSnap, drawKey, type AppState, type DrawRef } from "./state";
 
@@ -18,13 +20,26 @@ export interface Navigation {
   lensChanged(): void;
   /** Zoom to a section; "", "r" and unresolvable ids all mean "no focus". Callers draw() themselves. */
   setFocus(id: string | undefined): void;
+  /** Keep the card and the address in step; draw() calls it first. Opens the match and the player a link
+   *  asked for once its draw is here to vouch for them (an id it doesn't know is dropped, and scrubbed
+   *  from the address), and afterwards records whatever card the page has opened, changed or closed. */
+  syncCard(): void;
+  /** The address of what is on screen, to send to someone: the view and its card, without the zoom
+   *  (which a fresh visit doesn't restore). */
+  shareUrl(): string;
 }
 
 export function createNavigation(
   { state, signal, draw, load }: { state: AppState; signal: AbortSignal; draw: () => void; load: (d: DrawRef) => void },
 ): Navigation {
-  let ownsEntry = false;   // we pushed the focus entry we're sitting on (cleared on pop/scrub/reset)
-  let exitingZoom = false; // the next popstate is our own zoom-clear back() — keep the view, drop focus
+  // How many of the entries under this one are ours to hand back: one per layer (card, zoom) that was
+  // opened HERE. A layer that came with a link has none, so closing it rewrites the address in place.
+  // Never more than there are: too few costs a spare Back step, one too many would leave the site.
+  let depth = 0;
+  let popping = false; // a history.back() of ours has yet to land — its popstate keeps the view
+  let owed = 0;        // layers closed meanwhile: one more back() each, issued as the last one lands
+  let carded = false;  // the address already accounts for the card on screen
+  let asked: Pick<Route, "match" | "player"> | null = null; // what a link wants open, until its draw loads
 
   // ZOOM deep-link restore is deliberately NOT implemented (zoom is session-only): a pre-existing
   // #focus hash (a reloaded or shared URL) would lie about the unfocused first render — and worse,
@@ -34,8 +49,34 @@ export function createNavigation(
   if (location.hash || history.state) scrubHash();
 
   const viewUrl = (): string =>
-    buildRoute({ tour: state.tour, year: state.year, slam: state.slam, view: state.colorDim, sub: state.seedSort }) +
-    (state.focusId ? `#${state.focusId}` : "");
+    buildRoute({
+      tour: state.tour, year: state.year, slam: state.slam, view: state.colorDim, sub: state.seedSort,
+      match: state.selected?.matchId ?? asked?.match, player: state.pinnedId ?? asked?.player,
+    }) + (state.focusId ? `#${state.focusId}` : "");
+  const here = (): string => location.pathname + location.search + location.hash;
+  const hasCard = (): boolean => !!(state.selected || state.pinnedId);
+
+  // What an entry remembers: its zoom, so a later Back lands on an honest entry, and its depth — written
+  // only when it isn't what a zoom alone implies (one entry), so a plain zoom entry is still just { f }.
+  const entry = (d = depth): { f?: string; d?: number } | null => {
+    const f = state.focusId;
+    const e = { ...(f ? { f } : {}), ...(d !== (f ? 1 : 0) ? { d } : {}) };
+    return Object.keys(e).length ? e : null;
+  };
+  const rewrite = (d = depth): void => history.replaceState(entry(d), "", viewUrl());
+
+  /** A layer opened over the view: one entry of its own, so Back closes it. */
+  const opened = (): void => { depth++; history.pushState(entry(), "", viewUrl()); };
+  /** A layer closed from the page. The caller draw()s synchronously, so scrub it from the address NOW —
+   *  otherwise the URL still names it for a frame — then hand its entry back. The entry we are about to
+   *  back() onto encodes whatever was on screen BEFORE the layer opened (a lens change or another match
+   *  picked since only replaced the layer's entry), so flag it: its popstate must keep the current view.
+   *  One back() at a time: browsers disagree on what two in a row do. */
+  const closed = (): void => {
+    if (depth) depth--; else { rewrite(); return; } // it came with the link: nothing of ours to pop
+    rewrite();
+    if (popping) owed++; else { popping = true; history.back(); }
+  };
 
   // Write the canonical URL for the current view. `push` adds a Back-able entry; otherwise it replaces
   // in place. A no-op when the URL already matches, so a redundant click (re-selecting the active tour)
@@ -43,18 +84,18 @@ export function createNavigation(
   const syncUrl = (push: boolean): void => {
     if (!state.year) return; // still the loading state: no resolved view to write yet
     const url = viewUrl();
-    if (url === location.pathname + location.search + location.hash) return;
-    const entry = state.focusId ? { f: state.focusId } : null;
-    if (push) history.pushState(entry, "", url);
-    else history.replaceState(entry, "", url);
+    if (url === here()) return;
+    if (push) history.pushState(entry(), "", url);
+    else history.replaceState(entry(), "", url);
   };
 
   // Leaving the current draw drops every per-draw selection and exits any focus session — state only.
-  // The caller pushes the new view URL, so a focus entry we were on simply stays behind in the
+  // The caller pushes the new view URL, so a zoom or card entry we were on simply stays behind in the
   // back-stack (Back returns to it). No history.back() teardown: popping and then pushing a new view
   // would race the async popstate.
   const resetSelection = (): void => {
-    state.focusId = undefined; ownsEntry = false;
+    state.focusId = undefined; depth = 0;
+    asked = null; carded = false;
     state.selected = undefined;
     state.selectedCountry = undefined; state.pinnedId = undefined;
     state.loadFailed = false; // the Retry state is per-view: a switched-to draw starts from the spinner
@@ -68,40 +109,45 @@ export function createNavigation(
     return id && id !== "r" && snap && nodeAt(buildSunburst(snap), id) ? id : undefined;
   };
 
-  // Browser Back/Forward (and the history.back() setFocus issues on clearing zoom): the
-  // browser has already moved, so RESTORE the whole view from the URL — never write history
-  // here (that would duplicate the entry). Both axes are honoured: the path + query give the
-  // resource + lens/sort, the hash (or {f} state) gives the focus. A view switch reloads the
+  // Browser Back/Forward (and the history.back() issued on closing a layer): the
+  // browser has already moved, so RESTORE the whole view from the URL — never push history
+  // here (that would duplicate the entry). Every axis is honoured: the path + query give the
+  // resource + lens/sort + card, the hash (or {f} state) gives the focus. A view switch reloads the
   // snapshot if it isn't already cached; a focus id that no longer resolves normalizes away
   // and the stale hash is scrubbed so the URL stays honest. iOS back-swipe lands here too.
   window.addEventListener("popstate", (e) => {
     if (!state.index) return;   // nothing to resolve against yet
     state.slamMenuOpen = false; // a Back/Forward navigation dismisses the open menu
-    if (exitingZoom) {
-      // Our own zoom-clear history.back(). We stepped out to STAY on the current view, so keep the
-      // lens, sort and draw — only drop focus — and rewrite the landed entry's URL to the current view
-      // (it held the pre-zoom lens) so the URL stays honest.
-      exitingZoom = false;
-      state.focusId = undefined; ownsEntry = false;
-      history.replaceState(null, "", viewUrl());
+    if (popping) {
+      // Our own layer-closing history.back(). We stepped out to STAY on the current view, so keep all of
+      // it — the layer is already gone from state — and rewrite the landed entry's URL to the current
+      // view (it held the lens and the card from before the layer) so the URL stays honest.
+      rewrite(depth + owed);
+      if (owed) { owed--; history.back(); } else popping = false;
       draw();
       return;
     }
-    const { view, sub, ...to } = resolveRoute(parseRoute(location.pathname, location.search), state.index);
+    const { view, sub, match, player, ...to } = resolveRoute(parseRoute(location.pathname, location.search), state.index);
     const drawChanged = drawKey(to) !== drawKey(state);
     if (drawChanged) resetSelection();
     Object.assign(state, to, { colorDim: view, seedSort: sub });
-    state.focusId = normalizeFocus((e.state as { f?: string } | null)?.f ?? location.hash.slice(1));
-    ownsEntry = !!state.focusId;
-    if (!state.focusId && location.hash) scrubHash();
+    const landed = e.state as { f?: string; d?: number } | null;
+    state.focusId = normalizeFocus(landed?.f ?? location.hash.slice(1));
+    depth = landed?.d ?? (state.focusId ? 1 : 0);
+    if (!state.focusId && location.hash) history.replaceState(entry(), "", location.pathname + location.search);
+    // The card is the entry's too: Back from an open card closes it, Forward reopens it. syncCard (in
+    // draw) opens it, as soon as the draw it belongs to is loaded.
+    state.selected = undefined; state.pinnedId = undefined;
+    asked = { match, player }; carded = false;
     draw();
     if (drawChanged && !currentSnap(state)) load(state);
   }, { signal });
 
   return {
     settle(want) {
-      const { tour, year, slam } = resolveRoute(want, state.index!);
+      const { tour, year, slam, match, player } = resolveRoute(want, state.index!);
       Object.assign(state, { tour, year, slam });
+      asked = { match, player }; // kept in the address until the draw loads and syncCard can check them
       if (year) history.replaceState(null, "", viewUrl());
     },
     switchDraw({ tour, year, slam }) {
@@ -111,24 +157,37 @@ export function createNavigation(
       draw();
       load(state);
     },
-    lensChanged: () => syncUrl(!state.focusId),
+    lensChanged: () => syncUrl(!depth),
+    shareUrl: () => location.origin + viewUrl().split("#")[0],
     setFocus(id) {
       const next = normalizeFocus(id);
-      if (next === state.focusId) return;
+      const was = state.focusId;
+      if (next === was) return;
       state.focusId = next;
-      if (next) {
-        if (ownsEntry) history.replaceState({ f: next }, "", viewUrl()); // level change — still one entry
-        else { history.pushState({ f: next }, "", viewUrl()); ownsEntry = true; } // entering focus
-      } else if (ownsEntry) {
-        // Clearing: the caller draw()s the full draw synchronously, so scrub the hash NOW — otherwise
-        // the URL still reads #<focus> for a frame. Then hand our entry back. The pre-zoom entry we're
-        // about to back() onto encodes whatever lens it had BEFORE the zoom (a lens change while zoomed
-        // only replaced the zoom entry), so flag it: its popstate must keep the current view.
-        ownsEntry = false;
-        exitingZoom = true;
-        scrubHash();
-        history.back();
+      if (!next) closed();
+      else if (was) rewrite(); // level change — still one entry
+      else opened();           // entering focus
+    },
+    syncCard() {
+      if (asked) {
+        const snap = currentSnap(state);
+        if (!snap) return; // the link's draw is still loading
+        const { match, player } = asked;
+        asked = null;
+        state.selected = match && snap.matches[match]
+          ? { matchId: match, nodeId: matchNodeId(buildSunburst(snap), match) } : undefined;
+        state.pinnedId = player && snap.players[player] ? player : undefined;
+        carded = hasCard();
+        // an id this draw doesn't know leaves the address
+        if ((match && !state.selected) || (player && !state.pinnedId)) rewrite();
+        return;
       }
+      if (!state.year) return; // still the loading state: no resolved view to write yet
+      const now = hasCard();
+      if (now && !carded) opened();
+      else if (carded && !now) closed();
+      else if (now && here() !== viewUrl()) rewrite(); // another match or player — still one entry
+      carded = now;
     },
   };
 }

@@ -70,6 +70,10 @@ describe("renderPlayerCard", () => {
     const html = renderPlayerCard(s, id, undefined, NOW);
     for (const label of ["Seed", "Ranking", "Elo", "On court", "Age"]) expect(html).not.toContain(`<dt>${label}`);
   });
+  it("offers Share under their matches, with a place beside it to say what happened", () => {
+    const s = snap(), html = renderPlayerCard(s, s.matches["0-0"].p1!, undefined, NOW);
+    expect(html).toMatch(/<\/ol><div class="card-actions"><button class="btn" data-action="share">.*Share<\/button><span class="share-note" role="status"><\/span><\/div><\/section>$/);
+  });
 });
 
 describe("renderCenterId", () => {

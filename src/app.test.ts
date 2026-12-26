@@ -675,10 +675,10 @@ describe("tap-again zoom + hub zoom-out (focus grammar)", () => {
 
   it("the final has no section of its own: no zoom button, and an #r address is no zoom", async () => {
     const root = await mountApp();
-    const push = vi.spyOn(history, "pushState");
     click(root.querySelector<HTMLElement>('path.arc[data-id="r"]')!);
     expect(root.querySelector(".match-card h2")!.textContent).toBe("Final");
     expect(root.querySelector('.card-actions [data-action="focus"]')).toBeNull();
+    const push = vi.spyOn(history, "pushState");                      // after the card, which has an entry of its own
     window.dispatchEvent(new PopStateEvent("popstate", { state: { f: "r" } }));
     expect(zoomedTo(root)).toBeUndefined();
     expect(push).not.toHaveBeenCalled();
@@ -706,11 +706,11 @@ describe("the corners of a zoomed wheel", () => {
   it("a half has no level between it and the full draw, so it offers just the one way out", async () => {
     const root = await mountApp();
     const push = vi.spyOn(history, "pushState");
-    click(qArc(root)); click(qArc(root));                             // focus r.0.0 (1 push)
+    click(qArc(root)); click(qArc(root));                             // the card, then focus r.0.0 (1 push each)
     click(root.querySelector(".corner.tr")!);                         // out to the half
     expect(zoomedTo(root)).toBe("Top half");
     expect(corners(root)).toEqual({ tl: "", bl: "r.1", br: "r.1" });
-    expect(push).toHaveBeenCalledTimes(1);                            // level change replaced, not pushed
+    expect(push).toHaveBeenCalledTimes(2);                            // level change replaced, not pushed
   });
 
   it("keep keyboard focus in place while stepping, and on the wheel when the corner is gone", async () => {
@@ -733,35 +733,50 @@ describe("focus history discipline (V1-simple: one entry per focus session)", ()
     const push = vi.spyOn(history, "pushState");
     const replace = vi.spyOn(history, "replaceState");
     const back = mockBack();
+    const { match, occupant } = qArc(root).dataset;
+    const card = `/atp/2026/roland-garros?match=${match}&p=${occupant}`;
 
-    click(qArc(root));                                       // select only —
-    expect(push).not.toHaveBeenCalled();                     // selection is not focus
+    click(qArc(root));                                       // select only — the card is a layer of its own:
+    expect(push).toHaveBeenCalledTimes(1);                   // one entry for it, which is not a focus
+    expect(push).toHaveBeenLastCalledWith({ d: 1 }, "", card);
     click(qArc(root));                                       // re-tap → enter focus
-    expect(push).toHaveBeenCalledTimes(1);
+    expect(push).toHaveBeenCalledTimes(2);
     // the focus hash rides on the FULL view URL (path + query), not a bare "#…"
-    expect(push).toHaveBeenLastCalledWith({ f: "r.0.0" }, "", "/atp/2026/roland-garros#r.0.0");
+    expect(push).toHaveBeenLastCalledWith({ f: "r.0.0", d: 2 }, "", `${card}#r.0.0`);
 
     click(qArc(root));                                       // hub → out one level (still focused)
-    expect(push).toHaveBeenCalledTimes(1);                   // a level CHANGE never adds an entry
-    expect(replace).toHaveBeenLastCalledWith({ f: "r.0" }, "", "/atp/2026/roland-garros#r.0");
+    expect(push).toHaveBeenCalledTimes(2);                   // a level CHANGE never adds an entry
+    expect(replace).toHaveBeenLastCalledWith({ f: "r.0", d: 2 }, "", `${card}#r.0`);
 
     click(root.querySelector<HTMLElement>('.corner[data-id=""]')!); // ‹ Full draw
-    expect(back).toHaveBeenCalledTimes(1);                   // gave our entry back…
-    esc(); esc(); esc();                                     // unwind everything else
-    expect(back).toHaveBeenCalledTimes(1);                   // …exactly once — nothing left to pop
+    expect(back).toHaveBeenCalledTimes(1);                   // gave the zoom's entry back…
+    window.dispatchEvent(new PopStateEvent("popstate", { state: { d: 1 } })); // …and it lands on the card's
+    esc();                                                   // the card goes, and its entry with it
+    expect(back).toHaveBeenCalledTimes(2);
+    window.dispatchEvent(new PopStateEvent("popstate", { state: null }));
+    esc(); esc();                                            // unwind everything else
+    expect(back).toHaveBeenCalledTimes(2);                   // …exactly once each — nothing left to pop
+  });
+
+  it("a zoom with no card open is still one { f } entry on the bare view", async () => {
+    const root = await mountApp();
+    const push = vi.spyOn(history, "pushState");
+    click(root.querySelector<HTMLElement>('.corner[data-id="r.0.0"]')!);
+    expect(push).toHaveBeenCalledTimes(1);
+    expect(push).toHaveBeenLastCalledWith({ f: "r.0.0" }, "", "/atp/2026/roland-garros#r.0.0");
   });
 
   it("re-entering focus after a clear PUSHES a fresh entry (ownsEntry reset on clear)", async () => {
     const root = await mountApp();
     const push = vi.spyOn(history, "pushState");
     mockBack();
-    click(qArc(root)); click(qArc(root));                    // enter focus → push #1
-    expect(push).toHaveBeenCalledTimes(1);
+    click(qArc(root)); click(qArc(root));                    // the card (push #1), then enter focus → push #2
+    expect(push).toHaveBeenCalledTimes(2);
     click(root.querySelector<HTMLElement>('.corner[data-id=""]')!); // clear focus (pin + selection survive)
     expect(root.querySelector('.corner[data-id=""]')).toBeNull();
     click(qArc(root));                                       // selection survived → re-tap re-enters focus
     expect(root.querySelector('.corner[data-id=""]')).not.toBeNull();
-    expect(push).toHaveBeenCalledTimes(2);                   // a FRESH push, not a replace — ownsEntry was reset
+    expect(push).toHaveBeenCalledTimes(3);                   // a FRESH push, not a replace — the zoom's entry was handed back
   });
 
   it("a tour switch while focused pushes the un-zoomed view, leaving the zoomed entry behind", async () => {
@@ -778,11 +793,21 @@ describe("focus history discipline (V1-simple: one entry per focus session)", ()
     expect(root.querySelector('.corner[data-id=""]')).toBeNull();        // focus cleared with the old draw
   });
 
-  it("a tour switch with NO focus owned does not touch history (back stays untouched)", async () => {
+  it("a tour switch with a card open pushes the bare view, leaving the card's entry behind (back stays untouched)", async () => {
+    const root = await mountApp();
+    const back = mockBack();
+    click(qArc(root));                                       // select only — never entered focus
+    const push = vi.spyOn(history, "pushState");
+    click(root.querySelector<HTMLElement>('[data-action="tour"][data-tour="ATP"]')!);
+    expect(push).toHaveBeenCalledTimes(1);                   // the card went with the old draw…
+    expect(push).toHaveBeenLastCalledWith(null, "", "/atp/2026/roland-garros");
+    expect(back).not.toHaveBeenCalled();                     // …via a NEW view entry, never a pop
+  });
+
+  it("a tour switch with nothing open does not touch history", async () => {
     const root = await mountApp();
     const back = mockBack();
     const push = vi.spyOn(history, "pushState");
-    click(qArc(root));                                       // select only — never entered focus
     click(root.querySelector<HTMLElement>('[data-action="tour"][data-tour="ATP"]')!);
     expect(push).not.toHaveBeenCalled();
     expect(back).not.toHaveBeenCalled();                     // nothing owned → no pop

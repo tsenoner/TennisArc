@@ -4,6 +4,7 @@ import { surname } from "../derive/player";
 import { formatScheduled } from "../derive/schedule";
 import { otherSide, setTiebreak, setWinner, type SetScore, type Side } from "../model";
 import { cardHead, escapeHtml, flagImg, formatDuration, icon, NEW_TAB, seedTag } from "./html";
+import { SHARE_BUTTON, SHARE_NOTE } from "./share";
 
 export interface MatchCardOptions {
   /** The section to drill into, "" to zoom back out, null for no button (matchCard in view.ts decides). */
@@ -93,7 +94,7 @@ export function renderMatchCard(ins: MatchInsight, { zoomTo, sofaUrl, nowSec }: 
     when + favouriteLine(ins) +
     (facts.length ? `<p class="mc-facts">${escapeHtml(facts.join(", "))}</p>` : "") +
     (stats ? `<dl class="mc-stats">${stats}</dl>` : "") +
-    (zoom || link ? `<div class="card-actions">${zoom}${link}</div>` : "") +
+    `<div class="card-actions">${zoom}${SHARE_BUTTON}${link}${SHARE_NOTE}</div>` +
     `</section>`
   );
 }
