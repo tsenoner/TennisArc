@@ -28,7 +28,7 @@ describe("renderSunburst", () => {
 
   it("marks a live match arc with the live class (active, coloured, no winner name)", () => {
     const liveArc: LayoutArc = {
-      id: "r.0", matchId: "1-0", occupant: "p0", projected: true, live: true,
+      id: "r.0", matchId: "1-0", opens: "1-0", occupant: "p0", projected: true, live: true,
       depth: 1, x0: 0, x1: Math.PI, y0: 40, y1: 120,
     };
     const svg = renderSunburst([liveArc], () => "rgb(200,120,60)", 700);
@@ -37,7 +37,7 @@ describe("renderSunburst", () => {
 
   it("marks a suspended match arc with the suspended class (paused, still lit)", () => {
     const suspArc: LayoutArc = {
-      id: "r.0", matchId: "1-0", occupant: "p0", projected: true, suspended: true,
+      id: "r.0", matchId: "1-0", opens: "1-0", occupant: "p0", projected: true, suspended: true,
       depth: 1, x0: 0, x1: Math.PI, y0: 40, y1: 120,
     };
     const svg = renderSunburst([suspArc], () => "rgb(200,120,60)", 700);
@@ -77,9 +77,9 @@ describe("renderSunburst", () => {
 });
 
 describe("renderSunburst labels", () => {
-  const bigArc: LayoutArc = { id: "r", matchId: "1-0", occupant: "p0", projected: false, depth: 0, x0: 0, x1: Math.PI, y0: 40, y1: 120 };
+  const bigArc: LayoutArc = { id: "r", matchId: "1-0", opens: "1-0", occupant: "p0", projected: false, depth: 0, x0: 0, x1: Math.PI, y0: 40, y1: 120 };
   const color = () => "#fff";
-  const labels = { anchors: new Set(["r"]), text: (id: string) => (id === "p0" ? "Sinner" : id) };
+  const labels = { anchors: new Set(["r"]), forms: (id: string) => [[id === "p0" ? "Sinner" : id]] };
 
   it("emits a curved textPath label for an anchored, wide-enough arc", () => {
     const svg = renderSunburst([bigArc], color, 700, { labels });
@@ -89,7 +89,7 @@ describe("renderSunburst labels", () => {
   });
 
   it("omits the label when the arc is not an anchor", () => {
-    const svg = renderSunburst([bigArc], color, 700, { labels: { anchors: new Set<string>(), text: () => "Sinner" } });
+    const svg = renderSunburst([bigArc], color, 700, { labels: { anchors: new Set<string>(), forms: () => [["Sinner"]] } });
     expect(svg).not.toContain("<textPath");
   });
 
@@ -98,9 +98,10 @@ describe("renderSunburst labels", () => {
     expect(renderSunburst([proj], color, 700, { labels })).not.toContain("<textPath");
   });
 
-  it("draws a rotated flag <image> instead of a textPath when an image url is provided (Country lens)", () => {
+  it("draws an upright flag <image> instead of a textPath when an image url is provided (Country lens)", () => {
     const svg = renderSunburst([bigArc], color, 700, { labels: { ...labels, image: () => "/flags/it.svg" } });
-    expect(svg).toMatch(/<image class="arc-flag" href="\/flags\/it\.svg"[^>]*transform="rotate\(/);
+    expect(svg).toMatch(/<image class="arc-flag" href="\/flags\/it\.svg"/);
+    expect(svg).not.toMatch(/<image[^>]*transform=/); // a flag is recognised by its shape: never turned
     expect(svg).not.toContain("<textPath"); // the image replaces the text label
   });
 
@@ -111,9 +112,38 @@ describe("renderSunburst labels", () => {
   });
 });
 
+describe("renderSunburst: what a small wheel leaves out", () => {
+  const color = () => "#fff";
+  const tick: LayoutArc = { id: "r.0.1", matchId: "1-0", opens: "2-0", occupant: "p0", projected: false, depth: 6, x0: 1, x1: 1.02, y0: 170, y1: 180 };
+  const labels = { anchors: new Set(["r.0.1"]), forms: () => [["Sinner"], ["SIN"]], image: () => "/flags/it.svg" };
+
+  it("draws an arc of a tick ring as colour only: marked, and with no name or flag", () => {
+    const svg = renderSunburst([tick], color, 374, { labels });
+    expect(svg).toContain('class="arc tick"');
+    expect(svg).not.toContain("<text");
+    expect(svg).not.toContain("arc-flag");
+  });
+
+  it("names the match an arc stands for, not the one that filled it", () => {
+    expect(renderSunburst([tick], color, 374)).toContain('data-match="2-0"');
+  });
+
+  it("is drawn in real pixels: the box is the size it is given", () => {
+    expect(renderSunburst([tick], color, 374)).toContain('viewBox="0 0 374 374"');
+  });
+
+  it("names the rings of names first, and a tick ring only where that crowds nothing", () => {
+    const rings = [{ y: 60, label: "QF" }, { y: 100, label: "R16" }, { y: 150, label: "R32", minor: true }, { y: 158, label: "R64", minor: true }, { y: 166, label: "R128", minor: true }];
+    const svg = renderSunburst([tick], color, 374, { rings });
+    const named = [...svg.matchAll(/class="ring-label"[^>]*>([^<]+)</g)].map((m) => m[1]);
+    expect(named).toEqual(["QF", "R16", "R128", "R32"]); // from the rim inwards: R64 would touch R128, R32 is clear of it
+    expect(svg).not.toMatch(/class="ring-label"[^>]*font-size="(\d|10)(\.\d+)?"/); // never under 11px
+  });
+});
+
 describe("renderSunburst — on-arc scheduled labels", () => {
   const arc = (o: Partial<LayoutArc> = {}): LayoutArc => ({
-    id: "r.0", matchId: "1-0", occupant: null, projected: true, live: false, suspended: false,
+    id: "r.0", matchId: "1-0", opens: "1-0", occupant: null, projected: true, live: false, suspended: false,
     depth: 1, x0: 0, x1: 1.2, y0: 120, y1: 180, ...o,
   } as LayoutArc);
   const color = Object.assign(() => "#123456", {}) as Parameters<typeof renderSunburst>[1];
@@ -121,7 +151,7 @@ describe("renderSunburst — on-arc scheduled labels", () => {
   const pair = (base: string, full?: string) =>
     ({ base, full: full ?? base, short: base.replace(/ \d{2}:\d{2}$/, "") });
   const labels = (sched: (id: string) => { base: string; full: string; short: string } | null) =>
-    ({ labels: { anchors: new Set<string>(), text: () => "", sched } }) as Parameters<typeof renderSunburst>[3];
+    ({ labels: { anchors: new Set<string>(), forms: () => [], sched } }) as Parameters<typeof renderSunburst>[3];
 
   it("emits an .arc-sched label (through the shared arc-label class) for an upcoming projected arc", () => {
     const html = renderSunburst([arc()], color, 700, labels((id) => (id === "1-0" ? pair("Tmrw 14:30", "Tmrw 5 Jul 14:30") : null)));
@@ -188,9 +218,9 @@ describe("renderSunburst — on-arc scheduled labels", () => {
   });
 
   it("shortens a cramped past-day precise tag to its date, never a bare day-of-month digit", () => {
-    // A sliver arc forces the tag's `short` form: "1 Jul 13:40" must degrade to "1 Jul", not "1"
+    // A shallow, narrow arc forces the tag's `short` form: "1 Jul 13:40" must degrade to "1 Jul", not "1"
     // (the first-word rule that turns "Tmrw 14:30" into "Tmrw" would strand a meaningless digit).
-    const html = renderSunburst([arc({ x0: 0, x1: 0.05 })], color, 700, labels(() => pair("1 Jul 13:40", "Wed 1 Jul 13:40")));
+    const html = renderSunburst([arc({ x0: 1, x1: 1.3, y1: 140 })], color, 700, labels(() => pair("1 Jul 13:40", "Wed 1 Jul 13:40")));
     expect(html).toContain(">1 Jul<");
     expect(html).not.toContain(">1<");
   });

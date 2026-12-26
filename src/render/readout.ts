@@ -14,7 +14,7 @@ export interface CardModel {
   nowSec: number;
   pinned: string | null;
   match: Match | null;       // selected: decides whether one path or both contenders' light up
-  selectedArc: string | null; // the arc it was picked from, outlined on the wheel
+  selectedArc: string | null; // its node in the tree: the two arcs that feed it are outlined on the wheel
 }
 
 /** What one match says about one of its players (or, undecided, about both): a sentence, then the score. */
@@ -33,19 +33,21 @@ function matchLines(s: Snapshot, m: Match, playerId: string | null, nowSec: numb
 
 const lines = (text: string[]): string => text.filter(Boolean).map((t) => `<p>${escapeHtml(t)}</p>`).join("");
 
-/** The tip beside the pointer: who the arc is, and what happened there. An arc nobody has won yet names
- *  both contenders, never the predicted one. */
+/** The tip beside the pointer: who the arc is, and how the match of its ring went for them, or stands. An
+ *  arc nobody has won yet names both contenders, never the predicted one. */
 export function renderTip({ snap, tree, nowSec }: CardModel, arcId: string): string {
   const node = nodeAt(tree, arcId);
-  const m = node && snap.matches[node.matchId];
+  if (!node) return "";
+  const p = node.projected ? undefined : snap.players[node.occupant ?? ""];
+  // the draw can know a winner before it lists them in their next match: then say how they got here
+  const plays = (m: Match | undefined): boolean => !!m && !!p && (m.p1 === p.id || m.p2 === p.id);
+  const m = plays(snap.matches[node.opens]) || !p ? snap.matches[node.opens] : snap.matches[node.matchId];
   if (!m) return "";
-  if (node.projected) {
+  if (!p) {
     const [a, b] = [surnameOf(snap, m.p1), surnameOf(snap, m.p2)];
     const title = a && b ? `${a} – ${b}` : a || b ? `${a || b} – to be decided` : "To be decided";
     return `<b>${escapeHtml(title)}</b>` + lines(matchLines(snap, m, null, nowSec));
   }
-  const p = snap.players[node.occupant ?? ""];
-  if (!p) return "";
   return `<b>${flagImg(p.country, 11)} ${escapeHtml(p.name)}${seedTag(p.seed)}</b>` + lines(matchLines(snap, m, p.id, nowSec));
 }
 

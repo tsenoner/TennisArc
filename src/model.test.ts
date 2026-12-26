@@ -1,6 +1,22 @@
 import { describe, it, expect } from "vitest";
 import { makeSyntheticSnapshot } from "./fixtures/synthetic";
-import { setTiebreak, setWinner, snapshotPath } from "./model";
+import { roundNames, setTiebreak, setWinner, snapshotPath } from "./model";
+
+describe("roundNames", () => {
+  const rounds = (...names: string[]) => names.map((name, i) => ({ index: i, name, size: 2 ** (names.length - i) })) as Parameters<typeof roundNames>[0];
+  it("names a round by how many players are left, whatever the source called it", () => {
+    for (const src of [["R128", "R64", "R32", "R16", "QF", "SF", "F"], ["1/64", "1/32", "1/16", "1/8", "1/4", "1/2", "Final"]]) {
+      expect(roundNames(rounds(...src)).map((r) => r.name))
+        .toEqual(["Round of 128", "Round of 64", "Round of 32", "Round of 16", "Quarterfinal", "Semifinal", "Final"]);
+    }
+  });
+  it("counts from the final, so a first round with byes or extras is still the round of 128", () => {
+    const odd = rounds("1/64", "1/32", "1/16", "1/8", "1/4", "1/2", "F");
+    odd[0].size = 168;
+    expect(roundNames(odd)[0].name).toBe("Round of 128");
+    expect(roundNames(odd)[0].size).toBe(168);            // the data is left as it is
+  });
+});
 
 describe("synthetic fixture", () => {
   it("builds a balanced single-elim draw of the requested size", () => {

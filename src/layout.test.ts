@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { makeSyntheticSnapshot } from "./fixtures/synthetic";
 import { buildSunburst } from "./derive/bracket";
-import { layout } from "./layout";
+import { isTick, layout, ringEdges, TAU } from "./layout";
 
 describe("layout", () => {
   it("produces one arc per tree node within the radius", () => {
@@ -17,13 +17,17 @@ describe("layout", () => {
     }
   });
 
-  it("full circle: outer leaves span the whole 2π", () => {
+  it("fills the circle but for an opening at 12 o'clock, where the rounds are named", () => {
     const s = makeSyntheticSnapshot({ tour: "ATP", drawSize: 8, seed: 1 });
     const arcs = layout(buildSunburst(s), 100);
     const maxDepth = Math.max(...arcs.map((a) => a.depth));
     const leaves = arcs.filter((a) => a.depth === maxDepth).sort((a, b) => a.x0 - b.x0);
-    expect(leaves[0].x0).toBeCloseTo(0, 5);
-    expect(leaves[leaves.length - 1].x1).toBeCloseTo(2 * Math.PI, 5);
+    const gap = leaves[0].x0;
+    expect(gap).toBeGreaterThan(0);
+    expect(gap).toBeLessThanOrEqual(0.12);
+    expect(TAU - leaves[leaves.length - 1].x1).toBeCloseTo(gap, 9);   // the same either side
+    for (let i = 1; i < leaves.length; i++) expect(leaves[i].x0).toBeCloseTo(leaves[i - 1].x1, 9); // and none between
+    expect(leaves[4].x0).toBeCloseTo(Math.PI, 9);                       // the halves still meet at 6 o'clock
   });
 
   it("focus rescales the focused subtree to fill the circle", () => {
@@ -50,9 +54,10 @@ describe("layout", () => {
       expect(Math.max(...arcs.map((a) => a.y1))).toBeCloseTo(342, 6);
       // …and NEVER overshoot it — float error in ky must not leak past the rim (strict bound)
       for (const a of arcs) expect(a.y1).toBeLessThanOrEqual(342);
-      // rings stay uniform: every depth band has the same thickness
-      const thicknesses = [...new Set(arcs.map((a) => (a.y1 - a.y0).toFixed(6)))];
-      expect(thicknesses).toHaveLength(1);
+      // each ring is one band: all its arcs share an inner and an outer edge
+      const bands = new Map<number, Set<string>>();
+      for (const a of arcs) (bands.get(a.depth) ?? bands.set(a.depth, new Set()).get(a.depth)!).add(`${a.y0.toFixed(6)} ${a.y1.toFixed(6)}`);
+      for (const [depth, edges] of bands) expect(edges.size, `ring ${depth}`).toBe(1);
       // …and the rescale really PRUNES the rest of the draw: every surviving arc is the focused
       // node itself or a descendant of it — ancestors (clamped to y0=0) and sibling subtrees
       // (clamped outside [0,τ]) are dropped by the filter, never merely hidden.
@@ -112,5 +117,46 @@ describe("layout", () => {
     const full = layout(root, 100);
     const focused = layout(root, 100, focusNode.id);
     expect(focused.length).toBeLessThan(full.length);
+  });
+});
+
+describe("ringEdges: how deep each ring is", () => {
+  const depths = (levels: number, radius: number) => { const e = ringEdges(levels, radius); return e.slice(1).map((y, i) => y - e[i]); };
+  const rim = (i: number, radius: number) => (TAU * radius) / 2 ** i;   // how wide one arc of ring i is at the rim
+
+  it.each([[187, 8], [149, 8], [354, 8], [415, 8], [507, 8], [187, 6], [415, 6], [260, 7]])("radius %i, %i levels: fills the radius exactly, every ring there", (radius, levels) => {
+    const e = ringEdges(levels, radius);
+    expect(e).toHaveLength(levels + 1);
+    expect(e[0]).toBe(0);
+    expect(e[levels]).toBeCloseTo(radius, 9);
+    for (const d of depths(levels, radius)) expect(d).toBeGreaterThanOrEqual(8);
+  });
+
+  it("gives a phone's full draw two rings of names outside the inner three, and ticks beyond", () => {
+    const d = depths(8, 187);                       // a 374px wheel
+    expect(d.slice(6).every((x) => x < 14)).toBe(true);     // R64 and R128: ticks
+    expect(d[4]).toBeGreaterThanOrEqual(40);                // R16…
+    expect(d[5]).toBeGreaterThanOrEqual(40);                // …and R32 can hold a name
+  });
+
+  it("never spends a ring of names on arcs too narrow to hold one", () => {
+    for (const radius of [149, 187, 260, 354, 415, 507]) {
+      depths(8, radius).forEach((d, i) => { if (i > 3 && rim(i, radius) < 10.5) expect(d, `ring ${i} at ${radius}`).toBeLessThan(14); });
+    }
+  });
+
+  it("names every ring on a desktop wheel: no ticks at all", () => {
+    for (const radius of [354, 415, 507]) expect(depths(8, radius).every((d) => d >= 14)).toBe(true);
+  });
+
+  it("keeps the rings equal on a wheel too small to say anything", () => {
+    expect(new Set(depths(4, 100).map((d) => d.toFixed(6))).size).toBe(1);
+  });
+
+  it("marks exactly the arcs of thin outer rings as ticks, never the centre", () => {
+    const s = makeSyntheticSnapshot({ tour: "ATP", drawSize: 128, seed: 1 });
+    const arcs = layout(buildSunburst(s), 187);
+    expect(arcs.filter(isTick).map((a) => a.depth).sort().filter((d, i, all) => d !== all[i - 1])).toEqual([6, 7]);
+    expect(layout(buildSunburst(s), 415).some(isTick)).toBe(false);
   });
 });

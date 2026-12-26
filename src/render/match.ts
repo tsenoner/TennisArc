@@ -83,7 +83,7 @@ export function renderMatchCard(ins: MatchInsight, { zoomTo, sofaUrl, nowSec }: 
     ? [`About ${formatDuration(ins.durationSec)}`, ...ins.badges] : ins.badges;
   const stats = statRow("Aces", ins.aces) + statRow("Double faults", ins.doubleFaults);
   const zoom = zoomTo === null ? ""
-    : `<button class="btn" data-key="zoom" data-action="focus" data-id="${escapeHtml(zoomTo)}">${icon(zoomTo ? "zoomIn" : "zoomOut")}${zoomTo ? "Zoom in here" : "Zoom out"}</button>`;
+    : `<button class="btn" data-key="zoom" data-action="focus" data-id="${escapeHtml(zoomTo)}">${icon("zoomIn")}Zoom in here</button>`;
   const link = sofaUrl
     ? `<a class="btn" href="${escapeHtml(sofaUrl)}" ${NEW_TAB}>SofaScore${icon("external")}</a>` : "";
   return (

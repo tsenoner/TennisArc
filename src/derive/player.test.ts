@@ -1,9 +1,54 @@
 import { describe, expect, it } from "vitest";
-import { ageOn, birthdayInWindow, formatBirthday, projectFavorite, surfaceElo, winProbability } from "./player";
+import { ageOn, birthdayInWindow, formatBirthday, nameCode, nameForms, projectFavorite, shortSurname, surfaceElo, surname, winProbability } from "./player";
 import { player } from "../fixtures/entities";
 import type { Player } from "../model";
 
 const mkPlayer = (o: Partial<Player>): Player => player("x", o);
+
+describe("surname: the whole family name, as the player is known", () => {
+  it.each([
+    ["Jannik Sinner", "Sinner"], ["Alex de Minaur", "de Minaur"], ["Alejandro Davidovich Fokina", "Davidovich Fokina"],
+    ["Pablo Carreno Busta", "Carreno Busta"], ["Roberto Bautista Agut", "Bautista Agut"], ["Botic van de Zandschulp", "van de Zandschulp"],
+    ["Luca Van Assche", "Van Assche"], ["Felix Auger-Aliassime", "Auger-Aliassime"], ["Giovanni Mpetshi Perricard", "Mpetshi Perricard"],
+    ["Jan-Lennard Struff", "Struff"], ["Juan Manuel Cerundolo", "Cerundolo"], ["Maria Camila Osorio Serrano", "Camila Osorio Serrano"],
+    ["Sinner", "Sinner"], ["", ""],
+  ])("%s → %s", (name, family) => expect(surname(name)).toBe(family));
+  it("drops what is not part of the name", () => {
+    expect(surname("Martin Damm Jr")).toBe("Damm");
+    expect(surname("Yibing Wu (CHN)")).toBe("Wu");
+  });
+});
+
+describe("the shorter ways to write a family name", () => {
+  it("shortens a double name to its last, with the first's initial", () => {
+    expect(shortSurname("Davidovich Fokina")).toBe("D-Fokina");
+    expect(shortSurname("Auger-Aliassime")).toBe("A-Aliassime");
+    expect(shortSurname("van de Zandschulp")).toBe("vd Zandschulp");
+  });
+  it("leaves alone what is short as it stands", () => {
+    expect(shortSurname("Sinner")).toBe("");
+    expect(shortSurname("de Minaur")).toBe("");   // never "d Minaur"
+  });
+  it("has a three-letter code for the tightest spot", () => {
+    expect(nameCode("de Minaur")).toBe("DEM");
+    expect(nameCode("Auger-Aliassime")).toBe("AUG");
+    expect(nameCode("Wu")).toBe("WU");
+  });
+  it("lists them best first, breaking a long name at the space or hyphen nearest its middle", () => {
+    expect(nameForms("Sinner")).toEqual([["Sinner"], ["SIN"]]);
+    expect(nameForms("Wu")).toEqual([["Wu"]]);
+    expect(nameForms("de Minaur")).toEqual([["de Minaur"], ["de", "Minaur"], ["DEM"]]);
+    expect(nameForms("Auger-Aliassime")).toEqual([["Auger-Aliassime"], ["Auger-", "Aliassime"], ["A-Aliassime"], ["AUG"]]);
+    expect(nameForms("van de Zandschulp")).toEqual([["van de Zandschulp"], ["van de", "Zandschulp"], ["vd Zandschulp"], ["VAN"]]);
+  });
+  it("never loses a letter: every form of every name is the name, a known short form, or its code", () => {
+    for (const family of ["Davidovich Fokina", "Mpetshi Perricard", "Bautista Agut", "Haddad Maia", "Sorribes Tormo", "van Rijthoven"]) {
+      const [full, lines] = nameForms(family);
+      expect(full).toEqual([family]);
+      expect(lines.join(" ")).toBe(family);
+    }
+  });
+});
 
 describe("surfaceElo", () => {
   it("picks the slam surface, falling back to overall then null", () => {

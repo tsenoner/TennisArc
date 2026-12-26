@@ -87,10 +87,9 @@ describe("renderMatchCard — around the score", () => {
     expect(card({ aces: [0, 0] }).querySelector<HTMLElement>(".bar i")!.style.width).toBe("50%");
     expect(card({ aces: null, doubleFaults: null }).querySelector(".mc-stats")).toBeNull();
   });
-  it("offers to zoom in, or out, or neither", () => {
+  it("offers to zoom in, or nothing", () => {
     const zoom = (zoomTo: string | null) => card({}, { zoomTo }).querySelector<HTMLElement>('[data-action="focus"]');
     expect([zoom("r.0")!.textContent, zoom("r.0")!.dataset.id]).toEqual(["Zoom in here", "r.0"]);
-    expect([zoom("")!.textContent, zoom("")!.dataset.id]).toEqual(["Zoom out", ""]);
     expect(zoom(null)).toBeNull();
   });
   it("escapes the SofaScore address and opens it safely", () => {

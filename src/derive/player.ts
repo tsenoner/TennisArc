@@ -42,8 +42,50 @@ export function birthFacts(birthdate: string | null, refISO: string): BirthFacts
   };
 }
 
-/** The last word of a full name — the form every space-starved label uses. */
-export const surname = (name: string): string => name.split(" ").pop() || name;
+/** Second given names seen in the draws. Everything after the given names is the family name, however many
+ *  words it has: "Alejandro Davidovich Fokina", but "Juan Manuel Cerundolo". Nothing in the data tells the two
+ *  apart, so an unlisted middle name shows as part of the surname: longer than needed, never wrong. */
+const GIVEN = new Set(("agustin alberto andres carlos caterina daniel elahi hsiou ignacio john lily luca maitane manuel " +
+  "maria martin martín pablo sophie").split(" "));
+
+/** The family name, as fans say it: all of it, without a "Jr". */
+export function surname(name: string): string {
+  const words = name.replace(/\(.*?\)/g, " ").split(/\s+/).filter((w) => w && !/^(jr|sr)\.?$/i.test(w));
+  let i = words.length > 1 ? 1 : 0;
+  while (i < words.length - 1 && GIVEN.has(words[i].toLowerCase())) i++;
+  return words.slice(i).join(" ") || name;
+}
+
+const PARTICLE = /^(da|de|del|della|den|der|di|la|van|von)$/i;
+/** A family name of several parts the way Wimbledon's scoreboards shorten it, "D-Fokina" or "A-Aliassime", with
+ *  particles as their initials, "vd Zandschulp". "" when there is only one part. */
+export function shortSurname(family: string): string {
+  const parts = family.split(/[\s-]+/);
+  const last = parts.pop()!;
+  if (!parts.length) return "";
+  if (!parts.every((w) => PARTICLE.test(w))) return `${parts[0][0]}-${last}`;
+  return parts.length > 1 ? `${parts.map((w) => w[0].toLowerCase()).join("")} ${last}` : ""; // "de Minaur" is short as it is
+}
+
+/** The three letters a scoreboard has room for: "ALC", "DEM". */
+export const nameCode = (family: string): string => family.replace(/[^\p{L}]/gu, "").slice(0, 3).toUpperCase();
+
+/** The ways to write a family name where room is short, best first; each is one line or two. Never cut: all
+ *  of it, then broken at a space or hyphen, then the scoreboard's short form, then its three letters. */
+export function nameForms(family: string): string[][] {
+  const forms = [[family]];
+  const breaks = [...family.matchAll(/[\s-]/g)].map((m) => m.index!);
+  if (breaks.length) {
+    const half = family.length / 2;
+    const at = breaks.reduce((best, i) => (Math.abs(i - half) < Math.abs(best - half) ? i : best));
+    forms.push([family.slice(0, family[at] === "-" ? at + 1 : at), family.slice(at + 1)]);
+  }
+  const short = shortSurname(family);
+  if (short) forms.push([short]);
+  if (family.length > 3) forms.push([nameCode(family)]);
+  return forms;
+}
+
 /** The same for a player id; "" for an open slot. */
 export const surnameOf = (s: Snapshot, id: string | null | undefined): string => surname(s.players[id ?? ""]?.name ?? "");
 

@@ -1,4 +1,4 @@
-import { type Snapshot, type SlamIndex, type Tour, snapshotPath } from "./model";
+import { roundNames, type Snapshot, type SlamIndex, type Tour, snapshotPath } from "./model";
 
 const BASE = (import.meta as any).env?.VITE_DATA_BASE_URL as string | undefined;
 const trim = (u: string): string => u.replace(/\/+$/, "");
@@ -31,8 +31,10 @@ export function fetchIndex(baseUrl: string | undefined = BASE): Promise<SlamInde
 }
 
 /** Fetch one slam snapshot by tour/year/slam (external base URL first, then same-origin seed). */
-export function fetchSnapshot(
+export async function fetchSnapshot(
   tour: Tour, year: number, slam: string, baseUrl: string | undefined = BASE,
 ): Promise<Snapshot | null> {
-  return fetchData<Snapshot>(snapshotPath(tour, year, slam), validSnapshot, baseUrl);
+  const snap = await fetchData<Snapshot>(snapshotPath(tour, year, slam), validSnapshot, baseUrl);
+  // the sources disagree on names ("R64", "1/32", "Round of 64"); the size of the draw doesn't
+  return snap && { ...snap, rounds: roundNames(snap.rounds) };
 }

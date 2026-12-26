@@ -113,8 +113,10 @@ export function createHover(root: HTMLElement, signal: AbortSignal): Hover {
       pair = m && isUndecidedInPlay(m) && m.p1 && m.p2 ? m : null;
       pin = pair ? [pair.p1!, pair.p2!] : next?.pinned ?? "";
       light(hoverTarget(under)); // a score arriving mid-hover leaves the hovered path lit
-      const arc = next?.selectedArc && sunburst.querySelector(`path.arc[data-id="${CSS.escape(next.selectedArc)}"]`);
-      sunburst.querySelector(".arc-sel")?.setAttribute("d", (arc && arc.getAttribute("d")) || "");
+      // a match is its two players, side by side in its round's ring: outline both
+      const sides = next?.selectedArc ? [0, 1].map((i) =>
+        sunburst.querySelector(`path.arc[data-id="${CSS.escape(`${next.selectedArc}.${i}`)}"]`)?.getAttribute("d") ?? "") : [];
+      sunburst.querySelector(".arc-sel")?.setAttribute("d", sides.join(""));
     },
   };
 }
