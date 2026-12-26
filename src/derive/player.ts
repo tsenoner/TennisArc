@@ -1,4 +1,5 @@
 // Facts about one player: age, ratings, display name, nation.
+import { nameTokens } from "../names";
 import type { Player, Side, Snapshot } from "../model";
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -42,15 +43,20 @@ export function birthFacts(birthdate: string | null, refISO: string): BirthFacts
   };
 }
 
-/** Second given names seen in the draws. Everything after the given names is the family name, however many
- *  words it has: "Alejandro Davidovich Fokina", but "Juan Manuel Cerundolo". Nothing in the data tells the two
- *  apart, so an unlisted middle name shows as part of the surname: longer than needed, never wrong. */
+/** Second given names seen in the draws, for a player whose slug doesn't say which words are the family's:
+ *  "Alejandro Davidovich Fokina", but "Juan Manuel Cerundolo". */
 const GIVEN = new Set(("agustin alberto andres carlos caterina daniel elahi hsiou ignacio john lily luca maitane manuel " +
   "maria martin martín pablo sophie").split(" "));
 
-/** The family name, as fans say it: all of it, without a "Jr". */
-export function surname(name: string): string {
+/** The family name, as fans say it: all of it, without a "Jr". A name alone doesn't say where the given names
+ *  end; SofaScore's slug does, since it starts with the family name ("cerundolo-juan-manuel"). */
+export function surname(player: string | Pick<Player, "name" | "sofaSlug">): string {
+  const { name, sofaSlug } = typeof player === "string" ? { name: player, sofaSlug: null } : player;
   const words = name.replace(/\(.*?\)/g, " ").split(/\s+/).filter((w) => w && !/^(jr|sr)\.?$/i.test(w));
+  const slug = sofaSlug?.split("-") ?? [];
+  for (let i = 1; i < words.length; i++) { // the longest tail of the name that the slug starts with
+    if (nameTokens(words.slice(i).join(" ")).every((t, k) => t === slug[k])) return words.slice(i).join(" ");
+  }
   let i = words.length > 1 ? 1 : 0;
   while (i < words.length - 1 && GIVEN.has(words[i].toLowerCase())) i++;
   return words.slice(i).join(" ") || name;
@@ -87,7 +93,7 @@ export function nameForms(family: string): string[][] {
 }
 
 /** The same for a player id; "" for an open slot. */
-export const surnameOf = (s: Snapshot, id: string | null | undefined): string => surname(s.players[id ?? ""]?.name ?? "");
+export const surnameOf = (s: Snapshot, id: string | null | undefined): string => { const p = s.players[id ?? ""]; return p ? surname(p) : ""; };
 
 /** Display bucket for a player's nation: blank/unknown countries group under "—". ONE policy
  *  shared by the panel rows (countryBreakdown), the wheel spotlight (colorScale) and the

@@ -7,7 +7,7 @@ import { createNavigation } from "./controllers/navigation";
 import { createPointTicker } from "./controllers/points";
 import { currentSnap, drawKey, initialState, shownSnap, type Selection } from "./controllers/state";
 import { whileVisible } from "./controllers/timers";
-import { ancestorId, matchNodeId, parentId, sectionOf } from "./derive/bracket";
+import { ancestorId, matchNodeId, nodeAt, parentId, sectionOf } from "./derive/bracket";
 import { nationOf } from "./derive/player";
 import { msToNextSchedChange } from "./derive/schedule";
 import type { SeedSort } from "./derive/standings";
@@ -66,12 +66,18 @@ export function createApp(root: HTMLElement): () => void {
   const chart = root.querySelector<HTMLElement>(".chart")!;
   let wheelPx = chart.clientWidth || 700; // 700 where nothing is laid out (tests)
   if ("ResizeObserver" in window) {
+    // A drag of the window's edge or a turn of the phone changes the size dozens of times: the wheel scales
+    // with its box meanwhile, and is drawn afresh once, when the size has settled.
+    let settle = 0;
     const sized = new ResizeObserver(() => {
-      const px = chart.clientWidth;
-      if (px && px !== wheelPx) { wheelPx = px; draw(); }
+      clearTimeout(settle);
+      settle = window.setTimeout(() => {
+        const px = chart.clientWidth;
+        if (px && px !== wheelPx) { wheelPx = px; draw(); }
+      }, 120);
     });
     sized.observe(chart);
-    signal.addEventListener("abort", () => sized.disconnect());
+    signal.addEventListener("abort", () => { clearTimeout(settle); sized.disconnect(); });
   }
 
   // ---- painting ----
@@ -209,7 +215,7 @@ export function createApp(root: HTMLElement): () => void {
     "close-card": () => closeCard(),
 
     inspect: (el) => inspectArc(el),
-    focus(el) { // data-id is "" on the "Full draw" corner and the card's "Zoom out"
+    focus(el) { // data-id is "" on the "Full draw" corner
       nav.setFocus(el.dataset.id);
       draw();
     },
@@ -290,7 +296,7 @@ export function createApp(root: HTMLElement): () => void {
       // Too thin to tell from its neighbours, let alone to hit the right one: go two rounds closer, with
       // this player's path lit and their card open. The arc that opens a match is one tap away there.
       state.selected = undefined;
-      nav.setFocus(ancestorId(id, (state.focusId?.split(".").length ?? 1) + 1));
+      nav.setFocus(ancestorId(id, (nodeAt(shown!.tree, state.focusId ?? "")?.depth ?? 0) + 2));
       draw();
     } else select({ matchId: match, nodeId: id });
   }

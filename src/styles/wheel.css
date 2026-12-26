@@ -55,7 +55,7 @@
 .arc-label.is-out { fill-opacity: .78; }   /* out of the draw: the name steps back, the colour stays */
 
 /* upcoming match: the on-arc order-of-play tag — teal like the card's start time; pointer-events:none and the
-   halo come from .arc-label (taps fall through to the arc). Compound, so its weight beats .arc-radial's */
+   halo come from .arc-label (taps fall through to the arc). */
 .arc-label.arc-sched { fill: var(--teal-text); }
 
 /* A RESUME slot (suspended match, held over) takes the amber of its own arc outline, so a paused
@@ -72,7 +72,8 @@
 .corner { position: absolute; z-index: 1; width: 40%; height: 40%;
   display: flex; flex-direction: column; gap: 1px; line-height: 1.15; font-size: var(--fs-s); pointer-events: none; }
 .corner::before { content: ""; position: absolute; inset: 0; pointer-events: auto;
-  /* points on a circle a little wider than the wheel (51% of the square), so no chord between them crosses it */
+  /* Points on a circle a little wider than the wheel (51% of the square), so no chord between them crosses
+     it. They are percentages of this box, so they hold for the 40% above and no other share. */
   clip-path: polygon(0 0, 100% 0, 87.5% 3.1%, 75% 7.7%, 62.5% 13.9%, 50% 21.9%, 42% 28.2%, 34.8% 34.8%,
     28.2% 42%, 21.9% 50%, 13.9% 62.5%, 7.7% 75%, 3.1% 87.5%, 0 100%); }
 .corner.tl, .corner.tr { top: 0; }

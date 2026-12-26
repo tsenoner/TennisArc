@@ -13,6 +13,17 @@ describe("surname: the whole family name, as the player is known", () => {
     ["Jan-Lennard Struff", "Struff"], ["Juan Manuel Cerundolo", "Cerundolo"], ["Maria Camila Osorio Serrano", "Camila Osorio Serrano"],
     ["Sinner", "Sinner"], ["", ""],
   ])("%s → %s", (name, family) => expect(surname(name)).toBe(family));
+  it("takes the family name from the slug, which starts with it, whatever the given names are", () => {
+    const p = (name: string, sofaSlug: string | null) => ({ name, sofaSlug });
+    expect(surname(p("Anna Karolina Schmiedlova", "schmiedlova-anna-karolina"))).toBe("Schmiedlova");
+    expect(surname(p("Alejandro Davidovich Fokina", "davidovich-fokina-alejandro"))).toBe("Davidovich Fokina");
+    expect(surname(p("Felix Auger-Aliassime", "auger-aliassime-felix"))).toBe("Auger-Aliassime");
+    expect(surname(p("Marin Čilić", "cilic-marin"))).toBe("Čilić");
+    expect(surname(p("Botic van de Zandschulp", "van-de-zandschulp-botic"))).toBe("van de Zandschulp");
+    // a slug that says nothing useful leaves the name's own rule in charge
+    expect(surname(p("Juan Manuel Cerundolo", null))).toBe("Cerundolo");
+    expect(surname(p("Alex de Minaur", "someone-else"))).toBe("de Minaur");
+  });
   it("drops what is not part of the name", () => {
     expect(surname("Martin Damm Jr")).toBe("Damm");
     expect(surname("Yibing Wu (CHN)")).toBe("Wu");

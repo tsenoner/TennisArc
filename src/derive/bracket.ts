@@ -8,7 +8,8 @@ export interface SunNode {
   id: string;                 // unique path id, e.g. "r", "r.0", "r.0.1" (for focus/zoom)
   matchId: string;            // the match that fills this node (leaf → its round-0 match)
   opens: string;              // the match it stands for on the wheel: the one its player plays in this ring's
-                              // round, so the ring called R16 opens last-16 matches; an open slot has only its own
+                              // round, so the ring called R16 opens last-16 matches. An open slot has only its
+                              // own, and so has a winner the next match doesn't list yet
   occupant: string | null;    // playerId (decided winner or projected); null = unknown (both feeders TBD)
   projected: boolean;         // occupant is a projection, not a decided result
   live: boolean;              // this node's match is in progress (provisional time accruing, no winner yet)
@@ -73,7 +74,8 @@ export function buildSunburst(s: Snapshot): SunNode {
     const children = fed
       ? fed.map((f, i) => build(f, depth + 1, `${id}.${i}`))
       : [leaf(m, m.p1, depth + 1, `${id}.0`), leaf(m, m.p2, depth + 1, `${id}.1`)];
-    for (const c of children) if (!c.projected) c.opens = m.id;
+    // a result can be known before the next match lists its winner: until then the arc keeps the match it won
+    for (const c of children) if (!c.projected && (c.occupant === m.p1 || c.occupant === m.p2)) c.opens = m.id;
     const decided = winnerId(m);
     // `live` requires no decided result yet (SunNode.live = "in progress, no winner"): a data-lag
     // match — winner already set while status still reads "live" — must NOT be both decided and
@@ -163,7 +165,7 @@ export function quarterOwners(s: Snapshot, root: SunNode): QuarterOwner[] {
       const sp = p.seed ?? Infinity, so = owner.seed ?? Infinity;
       if (sp < so || (sp === so && (p.ranking ?? Infinity) < (owner.ranking ?? Infinity))) owner = p;
     }
-    const short = owner ? surname(owner.name) : `Quarter ${i + 1}`;
+    const short = owner ? surname(owner) : `Quarter ${i + 1}`;
     return {
       nodeId: q.id,
       title: owner ? `${short}'s quarter` : short, short,

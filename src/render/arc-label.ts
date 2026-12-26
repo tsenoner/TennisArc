@@ -35,7 +35,7 @@ export function fitText(forms: Forms, along: number, across: number, max: number
 }
 
 /** Polar → SVG coordinates around the chart centre; angle 0 is 12 o'clock, clockwise. */
-export const pt = (r: number, ang: number): string =>
+const pt = (r: number, ang: number): string =>
   `${(r * Math.sin(ang)).toFixed(2)},${(-r * Math.cos(ang)).toFixed(2)}`;
 
 export const fontAttrs = ({ size, stretch }: Fit): string =>

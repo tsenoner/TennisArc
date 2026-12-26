@@ -4,7 +4,7 @@ import type { ArcSched } from "../derive/schedule";
 import { isTick, type LayoutArc } from "../layout";
 import { emitArcLabel, fitText, fontAttrs, MIN_FONT, type Forms, type LabelSink } from "./arc-label";
 import { escapeHtml } from "./html";
-import { WHEEL_FONT } from "./text-width";
+import { WHEEL_FONT, WHEEL_WEIGHT } from "./text-width";
 
 const PAD_ANGLE = 0.004;   // radians of gap between adjacent arcs
 const PAD_RADIUS = 60;     // d3 reference radius for converting padAngle → linear gap
@@ -162,7 +162,7 @@ export function renderSunburst(
   // (SVG <text> inside role="img" is presentational to AT).
   const schedNote = centerSched ? ` — final ${centerSched}` : "";
   return (
-    `<svg viewBox="0 0 ${size} ${size}" preserveAspectRatio="xMidYMid meet" font-family="${WHEEL_FONT}" font-weight="600" ` +
+    `<svg viewBox="0 0 ${size} ${size}" preserveAspectRatio="xMidYMid meet" font-family="${WHEEL_FONT}" font-weight="${WHEEL_WEIGHT}" ` +
     `role="img" aria-label="Tournament bracket sunburst${liveNote}${schedNote}">` +
     `<g transform="translate(${c},${c})">` +
     `<defs>${out.defs.join("")}</defs>${paths}${OUTLINE}${out.texts.join("")}${ringTexts}</g></svg>`

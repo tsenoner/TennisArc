@@ -14,14 +14,14 @@ export interface CardModel {
   nowSec: number;
   pinned: string | null;
   match: Match | null;       // selected: decides whether one path or both contenders' light up
-  selectedArc: string | null; // its node in the tree: the two arcs that feed it are outlined on the wheel
+  outline: string[];         // the arcs of the selected match's two players, outlined on the wheel
 }
 
 /** What one match says about one of its players (or, undecided, about both): a sentence, then the score. */
 function matchLines(s: Snapshot, m: Match, playerId: string | null, nowSec: number): string[] {
   const round = s.rounds[m.roundIndex]?.name ?? "";
   const { rival, won, score, slot } = fromSide(s, m, playerId, nowSec);
-  const name = rival ? surname(rival.name) : "";
+  const name = rival ? surname(rival) : "";
   if (won === null) {
     const state = isInProgress(m.status) ? m.status : slot ? formatScheduled(slot.start, slot.court, { nowSec })
       : isUpcoming(m.status) ? "not scheduled yet" : "over, result to follow"; // the live feed can't name who won a retirement
@@ -39,9 +39,7 @@ export function renderTip({ snap, tree, nowSec }: CardModel, arcId: string): str
   const node = nodeAt(tree, arcId);
   if (!node) return "";
   const p = node.projected ? undefined : snap.players[node.occupant ?? ""];
-  // the draw can know a winner before it lists them in their next match: then say how they got here
-  const plays = (m: Match | undefined): boolean => !!m && !!p && (m.p1 === p.id || m.p2 === p.id);
-  const m = plays(snap.matches[node.opens]) || !p ? snap.matches[node.opens] : snap.matches[node.matchId];
+  const m = snap.matches[node.opens];
   if (!m) return "";
   if (!p) {
     const [a, b] = [surnameOf(snap, m.p1), surnameOf(snap, m.p2)];
@@ -71,7 +69,7 @@ export function renderPlayerCard(s: Snapshot, id: string, time: PlayerTime | und
         : (score || (slot ? formatScheduled(slot.start, null, { nowSec }) : "")) + (m.status === "retired" ? " ret." : "");
       return `<li><button class="road${won ? " won" : ""}" data-action="open-match" data-match="${escapeHtml(m.id)}">` +
         `<span class="road-rd">${escapeHtml(roundAbbrev(m.roundIndex, s.rounds))}</span>` +
-        `<span class="road-who">${flagImg(rival?.country ?? "", 10)} ${escapeHtml(rival ? surname(rival.name) : "To be decided")}${seedTag(rival?.seed)}</span>` +
+        `<span class="road-who">${flagImg(rival?.country ?? "", 10)} ${escapeHtml(rival ? surname(rival) : "To be decided")}${seedTag(rival?.seed)}</span>` +
         `<span class="road-score">${escapeHtml(result)}</span></button></li>`;
     }).join("");
   return (

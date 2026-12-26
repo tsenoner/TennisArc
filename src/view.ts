@@ -36,7 +36,7 @@ export function renderView(state: AppState, snap: Snapshot, nowMs: number, wheel
   const nowSec = Math.floor(nowMs / 1000);
   const time = timeOnCourt(snap);
   const tree = buildSunburst(snap);
-  const arcs = layout(tree, wheelPx / 2 - 2, state.focusId); // 2px: room for the selected match's outline
+  const arcs = layout(tree, wheelPx / 2 - 2, state.focusId); // 2px: room for the selected match's outline (.arc-sel)
   const color = colorScale(state.colorDim, snap, state.selectedCountry, state.seedSort, state.theme);
   const match = (state.selected && snap.matches[state.selected.matchId]) || null;
   const focus = state.focusId ? nodeAt(tree, state.focusId) : undefined;
@@ -57,9 +57,13 @@ export function renderView(state: AppState, snap: Snapshot, nowMs: number, wheel
       list: renderLegend(state.colorDim, state.seedSort, arcs.some(color.pending)) + lensList(state, snap, time, pinned),
       foot: renderFooter(state, snap, nowMs),
     },
-    card: { snap, tree, nowSec, pinned, match, selectedArc: match ? matchNodeId(tree, match.id) : null },
+    card: { snap, tree, nowSec, pinned, match, outline: outlineOf(tree, match) },
   };
 }
+
+/** A match on the wheel is its two players, side by side in its round's ring: their arcs. */
+const outlineOf = (tree: SunNode, match: Match | null): string[] =>
+  (match && nodeAt(tree, matchNodeId(tree, match.id))?.children.map((c) => c.id)) || [];
 
 /** The page while there is no draw to show: still loading, or failed with a way to retry. */
 export const renderPlaceholder = (state: AppState): View => ({
@@ -165,7 +169,7 @@ function matchCard(focusId: string | undefined, snap: Snapshot, tree: SunNode, m
 function centrePill(state: AppState, snap: Snapshot, tree: SunNode, focus: SunNode | undefined): string {
   const hub = focus ?? tree;
   const p = hub.occupant && !hub.projected ? snap.players[hub.occupant] : undefined;
-  if (p) return renderCenterId(p.country, surname(p.name));
+  if (p) return renderCenterId(p.country, surname(p));
   return focus && state.colorDim === "seed" ? renderCenterSection(sectionName(snap, tree, focus.id).title) : "";
 }
 

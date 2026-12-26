@@ -1,6 +1,6 @@
 // Where every arc of the wheel sits, in real pixels. The rings are not equally deep: each gets what its names
 // need, so that they can be read at any size.
-import type { SunNode } from "./derive/bracket";
+import { nodeAt, type SunNode } from "./derive/bracket";
 
 /** A piece of the wheel: angles in radians from 12 o'clock, clockwise; radii in px from the centre. */
 export interface Box { x0: number; x1: number; y0: number; y1: number; }
@@ -11,11 +11,12 @@ export interface LayoutArc extends Box, Pick<SunNode, "id" | "matchId" | "opens"
 }
 
 export const TAU = 2 * Math.PI;
-/** An arc narrower than this can hold no name, so its ring is drawn as a thin band of ticks; and a ring of
- *  names that run outwards needs this much depth to hold most of them. */
-const NARROW = 10.5, SPOKE = 40;
-/** A ring shallower than this holds no text at all. */
+/** A ring of names that run outwards needs this much depth to hold most of them. */
+const SPOKE = 40;
+/** A ring shallower than this holds no text at all: it is a band of ticks. */
 const SHALLOW = 14;
+/** The centre and the three rings round it: few, wide arcs, whose names run along the ring. */
+const INNER = 4;
 /** Half the width a round's name takes at 12 o'clock. The wheel opens there by this much, so that the names
  *  of the rounds have a place of their own and the draw a visible start. */
 export const AXIS = 13;
@@ -31,15 +32,13 @@ const clamp = (n: number, lo: number, hi: number): number => Math.max(lo, Math.m
 export function ringEdges(levels: number, radius: number): number[] {
   const depths: number[] = Array(levels).fill(radius / levels);
   if (radius >= 120 && levels > 1) {
-    const tick = clamp(radius * 0.045, 8, 12);
+    const tick = clamp(radius * 0.045, 8, SHALLOW - 2);
     const spokes: number[] = [];
     let left = radius;
     for (let i = 0; i < levels; i++) {
-      const arc = (TAU * radius) / 2 ** i;
-      depths[i] = i === 0 ? clamp(radius * 0.13, 28, 52)
-        : i <= 3 ? clamp(radius * 0.095, 20, 36)
-        : arc < NARROW ? tick : 0;
-      if (depths[i]) left -= depths[i]; else spokes.push(i);
+      if (i >= INNER) { spokes.push(i); continue; }
+      depths[i] = i === 0 ? clamp(radius * 0.13, 28, 52) : clamp(radius * 0.095, 20, 36);
+      left -= depths[i];
     }
     // On a small wheel the outer rings can't all hold names: the outermost give way, as ticks, until the
     // rest can. The last one stays whatever it gets.
@@ -48,7 +47,7 @@ export function ringEdges(levels: number, radius: number): number[] {
     const spoke = spokes.length ? Math.min(left / spokes.length, 80) : 0;
     for (const i of spokes) depths[i] = spoke;
     left -= spoke * spokes.length;
-    const inner = Math.min(4, levels);
+    const inner = Math.min(INNER, levels);
     for (let i = 0; i < inner; i++) depths[i] += left / inner;
   }
   const edges = [0];
@@ -57,39 +56,26 @@ export function ringEdges(levels: number, radius: number): number[] {
   return edges;
 }
 
-/** Every node's place with `focusId` filling the wheel (the whole draw, when there is no such node). Nodes
- *  outside the focus are flattened onto its edges: that is where they come from, or go, when the zoom moves. */
-export function place(root: SunNode, radius: number, focusId?: string): Map<SunNode, Box> {
-  const share = new Map<SunNode, [number, number]>(); // each node's part of the circle, as fractions of it
-  const leaves = (n: SunNode): number => n.children.reduce((sum, c) => sum + leaves(c), 0) || 1;
-  let focus = root, bottom = 0;
-  const walk = (n: SunNode, from: number, size: number): void => {
-    share.set(n, [from, from + size]);
-    if (n.id === focusId) focus = n;
-    bottom = Math.max(bottom, n.depth);
-    const each = size / leaves(n);
-    for (const c of n.children) { const part = each * leaves(c); walk(c, from, part); from += part; }
-  };
-  walk(root, 0, 1);
-
-  const levels = bottom - focus.depth + 1;
-  const edges = ringEdges(levels, radius);
-  const [f0, f1] = share.get(focus)!;
-  const gap = levels > 1 ? Math.min(0.12, AXIS / edges[Math.min(4, levels - 1)] || 0) : 0;
-  const angle = (x: number): number => gap + clamp((x - f0) / (f1 - f0), 0, 1) * (TAU - 2 * gap);
-  const edge = (i: number): number => edges[clamp(i, 0, levels)];
-
-  const out = new Map<SunNode, Box>();
-  for (const [n, [a, b]] of share) {
-    const ring = n.depth - focus.depth;
-    out.set(n, { ...(n === focus ? { x0: 0, x1: TAU } : { x0: angle(a), x1: angle(b) }), y0: edge(ring), y1: edge(ring + 1) });
-  }
-  return out;
-}
-
-/** The arcs to draw: the draw, or the focused part of it, filling the circle. */
+/** The arcs to draw: the draw, or the part of it under `focusId`, filling the circle. */
 export function layout(root: SunNode, radius: number, focusId?: string): LayoutArc[] {
-  return [...place(root, radius, focusId)]
-    .filter(([, b]) => b.x1 > b.x0 + 1e-9 && b.y1 > b.y0 + 1e-9)
-    .map(([{ children: _, ...node }, box]) => ({ ...node, ...box }));
+  const focus = (focusId && nodeAt(root, focusId)) || root;
+  const leaves = (n: SunNode): number => n.children.reduce((sum, c) => sum + leaves(c), 0) || 1;
+  const bottom = (n: SunNode): number => n.children.reduce((deep, c) => Math.max(deep, bottom(c)), n.depth);
+  const levels = bottom(focus) - focus.depth + 1;
+  const edges = ringEdges(levels, radius);
+  // the wheel opens at 12 o'clock by the width of a round's name, measured where the rings of names begin
+  const gap = levels > 1 ? Math.min(0.12, AXIS / edges[Math.min(INNER, levels - 1)]) : 0;
+  const angle = (share: number): number => gap + share * (TAU - 2 * gap);
+
+  const arcs: LayoutArc[] = [];
+  const walk = (n: SunNode, from: number, size: number): void => {
+    const { children, ...node } = n;
+    const ring = n.depth - focus.depth;
+    const box = { ...(n === focus ? { x0: 0, x1: TAU } : { x0: angle(from), x1: angle(from + size) }), y0: edges[ring], y1: edges[ring + 1] };
+    if (box.x1 > box.x0 + 1e-9 && box.y1 > box.y0 + 1e-9) arcs.push({ ...node, ...box }); // a wheel with no size has no arcs
+    const each = size / leaves(n);
+    for (const c of children) { const part = each * leaves(c); walk(c, from, part); from += part; }
+  };
+  walk(focus, 0, 1);
+  return arcs;
 }

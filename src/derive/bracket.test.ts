@@ -232,6 +232,18 @@ describe("the match an arc stands for", () => {
   });
 });
 
+describe("a result the next match doesn't list yet", () => {
+  it("keeps the winner's arc on the match they won, until the next one names them", () => {
+    const s = makeSyntheticSnapshot({ tour: "ATP", drawSize: 8, seed: 3, completedRounds: 1 });
+    const semi = Object.values(s.matches).find((m) => s.matches[m.nextMatchId ?? ""]?.nextMatchId === null)!;
+    const won = Object.values(s.matches).find((m) => m.nextMatchId === semi.id && winnerId(m) === semi.p1)!;
+    const lagging = { ...s, matches: { ...s.matches, [semi.id]: { ...semi, p1: null } } }; // as a live result leaves it
+    const arc = (snap: typeof s) => nodeAt(buildSunburst(snap), matchNodeId(buildSunburst(snap), won.id))!;
+    expect(arc(s).opens).toBe(semi.id);
+    expect(arc(lagging).opens).toBe(won.id);
+  });
+});
+
 describe("sectionOf", () => {
   it("is the match's own part of the draw, down to one with three rounds in it", () => {
     const s = makeSyntheticSnapshot({ tour: "ATP", drawSize: 128, seed: 3 });

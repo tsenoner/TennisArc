@@ -6,7 +6,7 @@ import { otherSide, setTiebreak, setWinner, type SetScore, type Side } from "../
 import { cardHead, escapeHtml, flagImg, formatDuration, icon, NEW_TAB, seedTag } from "./html";
 
 export interface MatchCardOptions {
-  /** The section to drill into, "" to zoom back out, null for no button (matchCard in view.ts decides). */
+  /** The section to zoom into, or null for no button (matchCard in view.ts decides). */
   zoomTo: string | null;
   sofaUrl: string | null;
   nowSec: number;
