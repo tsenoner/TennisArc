@@ -1,5 +1,5 @@
 // Page chrome: the header (which draw, which tour), and the lens switch with the key to its colours.
-import { COLOR_DIMS, type ColorDim } from "../color";
+import { COLOR_DIMS, SEED_BANDS, timeBandLabels, type ColorDim } from "../color";
 import type { SeedSort } from "../derive/standings";
 import type { SlamIndex, Tour } from "../model";
 import { availableYears, slamsForYear } from "../slams";
@@ -70,18 +70,22 @@ export function renderLensBar(dim: ColorDim): string {
   return `<div class="seg wide lens-seg" role="group" aria-label="Colour the wheel by">${COLOR_DIMS.map(tab).join("")}</div>`;
 }
 
-/** The key to the wheel's colours. It heads the lens's list. */
-export function renderLegend(dim: ColorDim, seedSort: SeedSort = "seed", hasPending = false): string {
-  // Early in a slam the wheel is mostly "not yet played" grey — name it so the scaffold doesn't
+/** The key to the wheel's colours, heading the lens's list: every step as a swatch with its meaning in
+ *  words. Court time's hours differ by tour (color.ts's TIME_BANDS), so the key prints the ones for the
+ *  draw on screen. */
+export function renderLegend(dim: ColorDim, seedSort: SeedSort = "seed", hasPending = false, tour: Tour = "ATP"): string {
+  const swatch = (cls: string, label: string) =>
+    `<span class="legend-key"><i class="${cls}" aria-hidden="true"></i>${label}</span>`;
+  // Early in a slam the wheel is mostly "not played yet" outlines: name them so the scaffold doesn't
   // read as a gap. Every lens has the pending tier: projections carry no hue anywhere.
-  const pending = hasPending
-    ? `<span class="legend-key"><i class="legend-pending" aria-hidden="true"></i>Not played yet</span>` : "";
-  const rank = seedSort === "elo" ? "Elo rank" : "Seed";
+  const pending = hasPending ? swatch("legend-pending", "Not played yet") : "";
   const key = dim === "time"
-    ? `<span class="legend-key">Less<i class="legend-grad" aria-hidden="true"></i>More time on court</span>`
+    ? `<span class="sr-only">Hours on court so far: </span>` +
+      timeBandLabels(tour).map((label, i) => swatch(`legend-step t${i + 1}`, i ? label : sentence(label))).join("")
     : dim === "seed"
-      ? `<span class="legend-key">${rank}</span>` + ["1–4", "5–8", "9–16", "17–32"]
-        .map((band, i) => `<span class="legend-key"><i class="legend-band b${i + 1}" aria-hidden="true"></i>${band}</span>`).join("")
+      ? `<span class="legend-key">${seedSort === "elo" ? "Elo rank" : "Seed"}</span>` +
+        SEED_BANDS.map((band) => swatch(`legend-step s${band.step + 1}`, band.label)).join("")
       : `<span class="legend-key">Tap a player or a nation to light it up</span>`;
   return `<div class="legend">${key}${pending}</div>`;
 }
+const sentence = (words: string): string => words.charAt(0).toUpperCase() + words.slice(1);

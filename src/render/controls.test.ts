@@ -85,11 +85,47 @@ describe("renderLensBar", () => {
 
 describe("renderLegend", () => {
   it("keys the colours of the lens on show, and unplayed matches only when there are some", () => {
-    expect(renderLegend("time")).toContain("More time on court");
+    expect(renderLegend("time")).toContain("Under 3h");
     expect(renderLegend("seed")).toContain("17–32");
     for (const dim of ["time", "seed", "country"] as const) {
       expect(renderLegend(dim, "seed", true)).toContain("Not played yet");
       expect(renderLegend(dim, "seed", false)).not.toContain("Not played yet");
+    }
+  });
+
+  /** The key as a fan reads it: each swatch's class beside its words, in order. */
+  const keyOf = (html: string): [string, string][] => {
+    const el = document.createElement("div");
+    el.innerHTML = html;
+    return [...el.querySelectorAll(".legend-key")].map((k) => [k.querySelector("i")?.className ?? "", k.textContent ?? ""]);
+  };
+
+  it("court time: five swatches, least to most, each with its hours for the tour on screen", () => {
+    expect(keyOf(renderLegend("time", "seed", true, "ATP"))).toEqual([
+      ["legend-step t1", "Under 3h"], ["legend-step t2", "3 to 6h"], ["legend-step t3", "6 to 10h"],
+      ["legend-step t4", "10 to 15h"], ["legend-step t5", "15h+"], ["legend-pending", "Not played yet"],
+    ]);
+    expect(keyOf(renderLegend("time", "seed", false, "WTA")).map(([, words]) => words))
+      .toEqual(["Under 2h", "2 to 4h", "4 to 6h", "6 to 9h", "9h+"]);
+    // what the hours measure reaches a screen reader, which can't see the lens switch above
+    expect(renderLegend("time")).toContain(`<span class="sr-only">Hours on court so far: </span>`);
+  });
+
+  it("seeds: four swatches, best band first, each pointing at its own step of the ramp", () => {
+    expect(keyOf(renderLegend("seed", "seed", false))).toEqual([
+      ["", "Seed"], ["legend-step s4", "1–4"], ["legend-step s3", "5–8"], ["legend-step s2", "9–16"], ["legend-step s1", "17–32"],
+    ]);
+    expect(keyOf(renderLegend("seed", "elo", false))[0]).toEqual(["", "Elo rank"]);
+  });
+
+  it("never shows a swatch without words, and hides the swatch itself from screen readers", () => {
+    for (const dim of ["time", "seed", "country"] as const) {
+      const el = document.createElement("div");
+      el.innerHTML = renderLegend(dim, "seed", true, "WTA");
+      for (const i of el.querySelectorAll("i")) {
+        expect(i.getAttribute("aria-hidden")).toBe("true");
+        expect(i.parentElement!.textContent!.trim()).not.toBe("");
+      }
     }
   });
 });

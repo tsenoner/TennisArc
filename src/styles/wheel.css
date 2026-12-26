@@ -7,47 +7,43 @@
 
 .arc-flag { pointer-events: none; }   /* taps fall through to the arc beneath, like labels */
 
-/* faded + dashed projections */
-.arc.projected { opacity: .45; stroke: var(--dim); stroke-width: .8px; stroke-dasharray: 3 2; }
+/* ---- what state an arc is in ----
+   Nothing fades at rest: every arc is drawn at full strength, and state is carried by its outline. A player
+   who is out simply keeps their colour (.arc.out has no rule of its own). Fading them washed out a finished
+   draw, where everyone but the champion is out; how far a colour reaches towards the centre already says
+   how far that player got. The strokes are in screen pixels (non-scaling), so they read the same on a
+   phone's small wheel as on a desktop's. */
 
-/* A not-yet-played ("pending") arc keeps the faded + dashed .arc.projected look in EVERY lens — the
-   grey NEUTRAL fill (color.ts) is what marks it in the Time lens, NOT a different stroke — so the
-   unplayed bracket reads as the same dashed scaffold here as under Seed/Country. */
-/* A live match is heat-coloured by its current time but carries no winner yet; an eliminated
-   occupant's result is decided but over. Both recede via transparency (a border read as noise).
-   .arc.live also drops the projected dashes — it's live, not a forecast. */
-.arc.live, .arc.out { opacity: .5; }
-.arc.live { stroke: var(--bg); stroke-width: .5px; stroke-dasharray: none; }
-/* The static in-progress hatch tiled over a live arc (renderSunburst paints a second
-   path with fill:url(#liveHatch) on top). This is the redundant, non-colour, motion-free cue that
-   makes "live" legible without colour or animation and distinct from the dimmed-out tier. */
+/* Not played yet: an outline only. The fill is NEUTRAL in every lens (color.ts), a step off the page, and
+   the dashed line is what draws the slot. */
+.arc.projected { stroke: var(--pending-line); stroke-width: 1px; stroke-dasharray: 3 3; vector-effect: non-scaling-stroke; }
+
+/* In play: a ball-yellow edge, still and solid, over the arc's own colour. Yellow can't be seen against a
+   light page or a pale step, so it sits in a dark casing: the arc carries the wide dark stroke and the
+   hatch overlay (renderSunburst paints a second path with the same shape right after a live arc) carries
+   the narrower yellow one on top. Without that overlay, or without :has(), the arc's own edge is yellow. */
+.arc.live { stroke: var(--ball); stroke-width: 2.5px; stroke-dasharray: none; vector-effect: non-scaling-stroke; }
+.arc.live:has(+ .arc-hatch) { stroke: var(--ball-ring); stroke-width: 4.5px; }
 .arc-hatch { pointer-events: none; }
+.arc.live + .arc-hatch { stroke: var(--ball); stroke-width: 2.5px; vector-effect: non-scaling-stroke; }
+/* The static in-progress hatch tiled over a live arc: the cue that needs neither colour nor motion. */
 .live-hatch-line { stroke: var(--text); stroke-width: 1.1; opacity: .5; }
-/* A slow opacity "breathing" pulse draws the eye to a live match. Opacity-only
-   (compositor-cheap), ~3 s (well under the 3 Hz seizure threshold), never scaling/blinking/red.
-   The hatch above is the static floor, so reduced-motion (and hover-dim) just drop the pulse. */
-/* trough stays at the .5 static floor (≥ the .45 plain-projected opacity) so a live arc is never
-   momentarily fainter than the dashed projections it is meant to stand out from; peak draws the eye. */
-@keyframes live-breathe { 0%, 100% { opacity: .5; } 50% { opacity: .85; } }
-.arc.live { animation: live-breathe 3.2s ease-in-out infinite; }
-@media (prefers-reduced-motion: reduce) { .arc.live { animation: none; } }
-.sunburst.arc-dim-mode .arc.live { animation: none; }   /* let the hover-dim opacity take over */
-/* A suspended match is play-in-progress but PAUSED, so it keeps its heat fill (color.ts exempts it
-   from the grey pending tier) but is marked by a static amber dashed outline — stroke as light as
-   .arc.projected's scaffold (on a tighter dash), so it reads as a quiet annotation rather than a
-   hard box. No breathing pulse, because nothing is happening right now: distinct hue (amber) and
-   motion (none) from live's teal pulse, so the two in-progress states never read alike. */
-.arc.suspended { opacity: .62; stroke: var(--amber); stroke-width: .8px; stroke-dasharray: 2 2; }
 
-/* hover-to-highlight a player's path: dim every other arc, light theirs (opacity contrast only —
-   no accent stroke, so the highlight reads the same under every lens colouring) */
-.sunburst.arc-dim-mode path.arc { opacity: .22; transition: opacity .12s; }
+/* Suspended: in play but paused, so it keeps its colour (color.ts exempts it from the pending tier) inside
+   a heavy amber dashed outline. Longer, thicker dashes than a match not played yet, and no hatch: the three
+   undecided states differ in line, not only in hue. */
+.arc.suspended { stroke: var(--paused-line); stroke-width: 2.5px; stroke-dasharray: 5 3; vector-effect: non-scaling-stroke; }
+
+/* A lit path (the player under the pointer, or the picked one): the other arcs step back, theirs stays at
+   full strength. Opacity only, no accent stroke, so it reads the same under every lens, and no further
+   than the path needs to stand clear: the rest of the draw stays readable around it. */
+.sunburst.arc-dim-mode path.arc { opacity: .4; transition: opacity .12s; }
 .sunburst path.arc.arc-hl { opacity: 1; }
-/* the live hatch is a sibling overlay (class arc-hatch, NOT .arc), so the dim rule above doesn't
-   reach it — fade it with its arc, but keep it bright on the highlighted (adjacent) arc, else the
-   hatch lines float fully-opaque over a dimmed-to-.22 wheel while another player is highlighted. */
-.sunburst.arc-dim-mode .arc-hatch { opacity: .22; transition: opacity .12s; }
+/* the live overlay is a sibling (class arc-hatch, NOT .arc), so the rule above doesn't reach it: it steps
+   back with its arc, and stays bright on a highlighted one */
+.sunburst.arc-dim-mode .arc-hatch { opacity: .4; transition: opacity .12s; }
 .sunburst.arc-dim-mode .arc.arc-hl + .arc-hatch { opacity: 1; }
+@media (prefers-reduced-motion: reduce) { .sunburst.arc-dim-mode path.arc, .sunburst.arc-dim-mode .arc-hatch { transition: none; } }
 
 /* write-once arc labels (dominant-baseline centres the text on its path, not above it) */
 .arc-label { fill: var(--arc-text); font-weight: 700; paint-order: stroke; stroke: var(--arc-halo); stroke-width: 2.4px;
@@ -103,19 +99,22 @@
 /* focused-section fallback pill (no occupant known yet): quieter than a player identity */
 .center-id.center-sec span { color: var(--dim); }
 
-/* the key to the colours, heading the lens's list */
-.legend { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 12px; margin: 0 2px 12px; color: var(--dim); font-size: var(--fs-xs); }
-.legend-key { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
-/* the ramps from color.ts (HEAT_STOPS for time, SEED_TIER_STOPS for seed); the themed border keeps
-   the ramp's near-bg end from melting into the page */
-.legend-grad { width: 72px; height: 8px; border-radius: 4px; border: 1px solid var(--line);
-  background: linear-gradient(90deg, #2f6f8f, #d9a441, #e0683c); }
-.legend-band, .legend-pending { width: 12px; height: 12px; border-radius: 3px; border: 1px solid var(--line); }
-.legend-band.b1 { background: #e2cdff; }
-.legend-band.b2 { background: #a36bff; }
-.legend-band.b3 { background: #6d3fd4; }
-.legend-band.b4 { background: #352170; }
-/* "not played yet" — the NEUTRAL pending swatch from color.ts, dashed like .arc.projected so the key points
-   at the dashed scaffold arcs specifically: the same NEUTRAL fill also paints DECIDED unseeded /
-   unknown-country arcs, which render solid */
-.legend-pending { border: 1px dashed var(--dim); background: var(--neutral); }
+/* The key to the colours, heading the lens's list: each step as a swatch with what it means in words.
+   Two lines at most on the narrowest phone. */
+.legend { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: 0 2px 12px; color: var(--dim); font-size: var(--fs-xs); }
+.legend-key { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+/* a swatch is the step's own token (base.css, held to color.ts by theme-sync.test.ts); the hairline keeps
+   the step nearest the page from melting into it */
+.legend-step, .legend-pending { flex: none; width: 12px; height: 12px; border-radius: 3px; border: 1px solid var(--line); }
+.legend-step.t1 { background: var(--time-1); }
+.legend-step.t2 { background: var(--time-2); }
+.legend-step.t3 { background: var(--time-3); }
+.legend-step.t4 { background: var(--time-4); }
+.legend-step.t5 { background: var(--time-5); }
+.legend-step.s1 { background: var(--seed-1); }
+.legend-step.s2 { background: var(--seed-2); }
+.legend-step.s3 { background: var(--seed-3); }
+.legend-step.s4 { background: var(--seed-4); }
+/* "not played yet": NEUTRAL inside the same dashed line as .arc.projected, so the key points at the dashed
+   slots specifically. The same fill also paints DECIDED unseeded or unknown arcs, which are solid. */
+.legend-pending { border: 1px dashed var(--pending-line); background: var(--neutral); }

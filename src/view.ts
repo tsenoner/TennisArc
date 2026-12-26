@@ -56,7 +56,7 @@ export function renderView(state: AppState, snap: Snapshot, nowMs: number): View
       lens: renderLensBar(state.colorDim),
       card: match ? matchCard(state.selected!, state.focusId, snap, tree, match, nowSec)
         : pinned ? renderPlayerCard(snap, pinned, time.get(pinned), nowSec) : "",
-      list: renderLegend(state.colorDim, state.seedSort, arcs.some(color.pending)) + lensList(state, snap, time, pinned),
+      list: renderLegend(state.colorDim, state.seedSort, arcs.some(color.pending), snap.tour) + lensList(state, snap, time, pinned),
       foot: renderFooter(state, snap, nowMs),
     },
     card: { snap, tree, nowSec, pinned, match, selectedArc: match ? state.selected!.nodeId : null },

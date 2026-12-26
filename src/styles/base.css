@@ -1,6 +1,6 @@
 :root {
   --bg: #0d1014; --panel: #161b23; --text: #d7dee6; --dim: #95a0ae;
-  --line: #2a323d; --accent: #e0683c; --teal: #36b3a8; --seed: #b69cf4; --amber: #d9a441;
+  --line: #2a323d; --teal: #36b3a8; --amber: #d9a441;
   --teal-text: #36b3a8;  /* teal that meets AA (4.5:1) as small text on --bg */
   /* sunken surfaces + in-panel chrome (hairlines/hover sit a step off --panel, not --line) */
   --inset: #0e151d; --inset-2: #1d2a36; --hairline: #1b2430; --hover: #1b2733;
@@ -8,8 +8,21 @@
   --upset: #ffb59c; --champ: #f4c430; --country: #4ea1ff;
   /* a chosen control inverts ink and ground (see .ctrl.active): the data hues stay the wheel's alone */
   --on: var(--text); --on-ink: #0d1014;
-  /* wheel text + halo, and the NEUTRAL pending fill (color.ts) */
-  --arc-text: #f4f8fc; --arc-halo: rgba(4, 10, 16, .72); --neutral: #3a4350;
+  /* wheel text + halo */
+  --arc-text: #f4f8fc; --arc-halo: rgba(4, 10, 16, .72);
+  /* The wheel's fills, which color.ts paints (an SVG fill can't read a token) and the key and the lists
+     repeat: unseeded, unknown and not played yet; court time, least to most; seeds, 17-32 up to 1-4.
+     Each ramp ends on the step furthest from the page, so it runs the other way on the light theme. */
+  --neutral: #20262e;
+  --time-1: #492e22; --time-2: #753a22; --time-3: #ac4921; --time-4: #dc702f; --time-5: #f3ae5f;
+  --seed-1: #3f2f64; --seed-2: #663cbc; --seed-3: #a077eb; --seed-4: #dac0fe;
+  --accent: var(--time-4); --seed: var(--seed-3);  /* each lens's bar in its list */
+  /* Outlines on the wheel. A match not played yet: 3:1 on the page and on --neutral. A suspended one: amber,
+     but paler than --amber (darker on the light theme), because it has to show on the clay steps too. */
+  --pending-line: #66717f; --paused-line: #ffd98a;
+  /* Ball yellow means live or serving and nothing else. It only shows on a light surface inside a dark
+     ring, and there it is never text: --live-text falls back to ink. */
+  --ball: #d7f23c; --ball-ring: #0c1218; --live-text: var(--ball);
   --scrim: rgba(4, 8, 12, .6); --lift: 0 8px 28px rgba(0, 0, 0, .45);
   --pop: var(--lift), 0 0 0 1px var(--line);  /* what floats: the shadow plus a hairline edge */
   /* one scale each for type, corners and touch */
@@ -21,12 +34,17 @@
 @media (pointer: fine) { :root { --tap: 34px; } }
 :root[data-theme="light"] {
   --bg: #f6f4ef; --panel: #ffffff; --text: #21262d; --dim: #57606c;
-  --line: #d3d7dd; --accent: #c9542b; --teal: #2a8f86; --seed: #6d4bbd; --amber: #8a5a10;
+  --line: #d3d7dd; --teal: #2a8f86; --amber: #8a5a10;
   --teal-text: #14736a;
   --inset: #eceae3; --inset-2: #e3dfd5; --hairline: #e4e6ea; --hover: #f1f3f5;
   --upset: #a8431d; --champ: #85610a; --country: #1b63b4;
   --on-ink: #ffffff;
-  --arc-text: #0c1218; --arc-halo: rgba(255, 255, 255, .8); --neutral: #cfcbc1;
+  --arc-text: #0c1218; --arc-halo: rgba(255, 255, 255, .8);
+  --neutral: #ebe8e1;
+  --time-1: #f1e2cf; --time-2: #e8bf93; --time-3: #e09457; --time-4: #d16022; --time-5: #993613;
+  --seed-1: #e3d7fb; --seed-2: #c0a2f5; --seed-3: #9665e7; --seed-4: #5329aa;
+  --pending-line: #7d7a72; --paused-line: #5c3a00;
+  --live-text: var(--text);
   --scrim: rgba(33, 38, 45, .32); --lift: 0 8px 28px rgba(33, 38, 45, .18);
   color-scheme: light;
 }
@@ -72,7 +90,9 @@ a { color: inherit; text-underline-offset: 3px; }
 .bar i { display: block; height: 100%; background: var(--dim); }
 .rank { color: var(--dim); text-align: right; font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
 .nm, .mc-name, .road-who { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.live-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--teal); }
+/* live, or (in the match card) serving: the ball, ringed so it shows on a light surface too */
+.live-dot, .mc-serve { display: inline-block; flex: none; width: 8px; height: 8px; border-radius: 50%;
+  background: var(--ball); box-shadow: 0 0 0 1px var(--ball-ring); }
 
 /* bundled SVG flags: hairline ring so white-heavy flags (JPN, POL) don't melt into panels */
 .flag { display: inline-block; flex: none; vertical-align: -1px; border-radius: 2px; box-shadow: 0 0 0 .5px var(--line); }
