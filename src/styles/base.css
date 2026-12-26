@@ -104,6 +104,9 @@ a { color: inherit; text-underline-offset: 3px; }
 .nm-full { flex: none; }
 .nm-short, .fit::before { flex: 1 0 0; width: 0; min-width: 0; overflow: hidden; }
 .fit::before { content: attr(data-short); content: attr(data-short) / ""; text-overflow: ellipsis; }
+/* Its own width, never its cell's: stretched across a grid cell or a column, the box would have room left
+   beside the whole name and the short form would show in it. */
+.fit { width: max-content; max-width: 100%; }
 /* live, or (in the match card) serving: the ball, ringed so it shows on a light surface too */
 .live-dot, .mc-serve { display: inline-block; flex: none; width: 8px; height: 8px; border-radius: 50%;
   background: var(--ball); box-shadow: 0 0 0 1px var(--ball-ring); }
