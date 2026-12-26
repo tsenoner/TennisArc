@@ -22,10 +22,10 @@
 .sp-tag { flex: none; color: var(--dim); font-size: var(--fs-xs); }
 .sp-tag.upset { color: var(--upset); }
 /* On the smallest phones a row can't hold a name, "unseeded", "upset", a rating and a round side by side:
-   "unseeded" goes under the name, in the height the row has anyway. Asked of the list's own width, since
-   beside the wheel the list is narrower than the screen. */
-.seed-panel { container-type: inline-size; }
-@container (max-width: 300px) {
+   "unseeded" goes under the name, in the height the row has anyway. Asked of the screen, not of the list
+   (a size container here made WebKit drop the list's scroll position on every redraw); the list is this
+   narrow only on an upright phone under 340px, since beside the wheel it is never under 300px. */
+@media (max-width: 339px) {
   .sp-row .row-who { flex-direction: column; align-items: flex-start; gap: 0; }
   .sp-row .row-who .sp-tag { line-height: 1.1; }
 }
