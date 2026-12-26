@@ -4,6 +4,12 @@
 .card-close { margin: calc((28px - var(--tap)) / 2) calc((16px - var(--tap)) / 2) calc((28px - var(--tap)) / 2) -6px; }
 .card-actions { display: flex; gap: 8px; margin-top: 14px; }
 .card-actions .btn { flex: 1; }
+/* The match card's top line: the round on the left, how the match stands on the right. Neither is ever cut:
+   when the two don't fit side by side the state drops under the round, and a long one wraps. The close
+   button keeps its corner either way, so it is taken out of the line and its room is kept clear. */
+.match-card .card-hd { position: relative; flex-wrap: wrap; gap: 0 10px; padding-right: calc(var(--tap) / 2 + 12px); }
+.match-card .card-hd h2 { flex: 1 1 auto; }
+.match-card .card-close { position: absolute; top: 0; right: 0; }
 
 /* ---- the scoreboard ---- */
 .mc-state { display: inline-flex; align-items: center; gap: 6px; font-size: var(--fs-s); font-weight: 600; font-variant-numeric: tabular-nums; }
@@ -13,16 +19,22 @@
 .mc-score { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
 .mc-score th { width: 99%; max-width: 0; padding: 0; text-align: left; font-weight: 600; }
 .mc-score tr + tr > * { border-top: 1px solid var(--hairline); }
-.mc-who { display: flex; align-items: center; gap: 8px; height: var(--tap); min-height: 40px; }
+.mc-who { display: flex; align-items: center; gap: 8px; min-height: max(40px, var(--tap)); }
 .mc-name { font-size: 16px; font-weight: 600; text-align: left; }
 button.mc-name { align-self: stretch; }
-.seed, .mc-note { color: var(--dim); font-size: var(--fs-xs); font-weight: 500; }
+/* a slot nobody holds yet says where its player comes from: in full, and not dressed as a person */
+.mc-name.mc-open { padding: 4px 0; color: var(--dim); font-size: var(--fs-m); font-weight: 500; line-height: 1.25;
+  white-space: normal; overflow: visible; }
+.seed { color: var(--dim); font-size: var(--fs-xs); font-weight: 500; }
+/* how a match that wasn't played out ended ("ret.", "w/o"), where the winner's tick would be */
+.mc-end { flex: none; font-size: var(--fs-xs); font-weight: 600; }
 /* a won set is ink, a lost one recedes; the same for the players once it is decided */
 .mc-set { min-width: 26px; padding: 0 0 0 10px; text-align: right; font-size: 20px; color: var(--dim); }
 .mc-set.won { color: var(--text); font-weight: 700; }
 .mc-set sup { font-size: 11px; font-weight: 500; vertical-align: 7px; line-height: 0; }
 .mc-won .mc-name { font-weight: 800; }
-.mc-lost .mc-name { color: var(--dim); font-weight: 500; }
+/* the loser recedes twice over: dimmer, and no longer bold (the winner has the weight and the tick) */
+.mc-lost .mc-name { color: var(--dim); font-weight: 400; }
 .mc-tick { flex: none; width: 9px; height: 5px; margin: -3px 2px 0; border: solid var(--text); border-width: 0 0 2px 2px; rotate: -45deg; }
 .mc-serve { flex: none; width: 8px; height: 8px; border-radius: 50%; background: #d8e84a; box-shadow: 0 0 0 1px rgba(0, 0, 0, .35); }
 .mc-game { padding-left: 12px; text-align: right; white-space: nowrap; }
@@ -51,8 +63,10 @@ button.mc-name { align-self: stretch; }
   text-align: left; font-size: var(--fs-s); }
 .road-rd { color: var(--dim); }
 .road-who { font-weight: 600; }
+.road-who.open { padding: 3px 0; color: var(--dim); font-weight: 500; white-space: normal; }
 .road-score { color: var(--dim); font-variant-numeric: tabular-nums; }
-.road.won .road-score { color: var(--text); }
+/* a win is ink and weight, a loss neither (and the row says which in words, for a screen reader) */
+.road.won .road-score { color: var(--text); font-weight: 600; }
 
 /* ---- the tip beside the pointer ---- */
 .tip { position: fixed; top: 0; left: 0; z-index: 30; will-change: transform; max-width: min(320px, 90vw); padding: 7px 11px; border-radius: var(--r-m);

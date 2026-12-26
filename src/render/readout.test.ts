@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { describe, expect, it } from "vitest";
 import { makeSyntheticSnapshot } from "../fixtures/synthetic";
 import type { Match, Snapshot } from "../model";
@@ -63,6 +64,51 @@ describe("renderPlayerCard", () => {
     expect(ids[0]).toBe(final.id);
     expect(html).toContain(name(s, id));
     expect(html).toContain("2h00*"); // an estimate is marked as one
+  });
+  /** Each row of the road as a screen reader gets it: its text, in order, spaces collapsed. */
+  const road = (s: Snapshot, id: string) => {
+    const el = document.createElement("div");
+    el.innerHTML = renderPlayerCard(s, id, undefined, NOW);
+    return [...el.querySelectorAll(".road")].map((r) => ({
+      said: [...r.children].map((c) => c.textContent!.replace(/\s+/g, " ").trim()).join(" | "),
+      won: r.classList.contains("won"), hidden: r.querySelector(".sr-only")?.textContent ?? "",
+    }));
+  };
+  it("says who won each match in words, not only by colour", () => {
+    const s = snap(1), m = s.matches["0-0"];
+    const [winner, loser] = m.winner === "p1" ? [m.p1!, m.p2!] : [m.p2!, m.p1!];
+    const last = (id: string) => name(s, id).split(" ").pop();
+    expect(road(s, loser)).toHaveLength(1);
+    expect(road(s, loser)[0]).toMatchObject({ won: false, hidden: "lost to " });
+    expect(road(s, loser)[0].said).toContain(`lost to ${last(winner)}`);
+    const first = road(s, winner).at(-1)!; // latest first, so their opening match is last
+    expect(first).toMatchObject({ won: true, hidden: "beat " });
+    expect(first.said).toContain(`beat ${last(loser)}`);
+  });
+  it("says a walkover and a retirement in words too", () => {
+    const s = snap(1), m = s.matches["0-0"], winner = m[m.winner!]!, loser = m[m.winner === "p1" ? "p2" : "p1"]!;
+    Object.assign(m, { status: "walkover", score: null });
+    expect(road(s, winner).at(-1)!.said).toMatch(/ \| beat .* \| Walkover$/);
+    expect(road(s, loser)[0].said).toMatch(/ \| lost to .* \| Walkover$/);
+    Object.assign(m, { status: "retired", score: [{ p1: 6, p2: 4 }, { p1: 2, p2: 1 }] });
+    expect(road(s, m.p1!).at(-1)!.said).toMatch(/\| 6-4 2-1 ret\.retired$/); // "ret." for the eye, the word for a screen reader
+    const el = document.createElement("div");
+    el.innerHTML = renderPlayerCard(s, m.p1!, undefined, NOW);
+    expect([...el.querySelectorAll(".road-score [aria-hidden]")].map((x) => x.textContent)).toEqual(["ret."]);
+  });
+  it("names an undecided match's state, and where an unknown rival comes from", () => {
+    const s = snap(1), sf = s.matches["1-0"], me = sf.p1!;
+    Object.assign(sf, { status: "live", score: [{ p1: 4, p2: 3 }] });
+    expect(road(s, me)[0].said).toMatch(new RegExp(`^SF \\| against ${name(s, sf.p2).split(" ").pop()}( \\d+)? \\| Live 4-3$`));
+    Object.assign(sf, { status: "suspended" });
+    expect(road(s, me)[0].said).toMatch(/\| Suspended 4-3$/);
+    // the rival's slot empties: the row says which match fills it, as the match card does
+    const other = sf.p2!, feeder = s.matches["0-1"];
+    Object.assign(sf, { status: "scheduled", score: null, p2: null });
+    Object.assign(feeder, { status: "scheduled", winner: null, score: null });
+    const who = [feeder.p1, feeder.p2].map((id) => name(s, id).split(" ").pop());
+    expect(who).toContain(name(s, other).split(" ").pop());
+    expect(road(s, me)[0]).toMatchObject({ said: `SF | Winner of ${who[0]} v ${who[1]} | `, won: false, hidden: "" });
   });
   it("leaves out what isn't known instead of showing a dash", () => {
     const s = snap(0), id = s.matches["0-0"].p1!;
