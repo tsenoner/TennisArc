@@ -1,7 +1,7 @@
 // One draw, start to finish: app state + snapshot → the HTML of each page region, plus what the hover layer
 // needs to name people on the wheel. Pure — createApp swaps the results in and owns every side effect.
 import { colorScale } from "./color";
-import { drawKey, isFinishedView, type AppState, type Selection } from "./controllers/state";
+import { drawKey, isFinishedView, isLiveView, type AppState, type Selection } from "./controllers/state";
 import {
   buildSunburst, labelAnchors, nodeAt, parentId, quarterOwners, roundAbbrev, sectionId, sectionName, siblingId, type SunNode,
 } from "./derive/bracket";
@@ -18,7 +18,7 @@ import type { Match, Snapshot } from "./model";
 import { renderControls, renderLegend, renderLensBar } from "./render/controls";
 import { icon, NEW_TAB } from "./render/html";
 import { renderMatchCard } from "./render/match";
-import { renderCountryPanel, renderLeaderboard, renderSeedPanel } from "./render/panels";
+import { renderChampionLine, renderCountryPanel, renderLeaderboard, renderOnNow, renderSeedPanel } from "./render/panels";
 import { renderQuarterCorners, renderZoomCorners } from "./render/quarters";
 import { renderCenterId, renderCenterSection, renderPlayerCard, type CardModel } from "./render/readout";
 import { renderSunburst, type RingLabel, type SunburstLabels } from "./render/sunburst";
@@ -56,7 +56,8 @@ export function renderView(state: AppState, snap: Snapshot, nowMs: number): View
       lens: renderLensBar(state.colorDim),
       card: match ? matchCard(state.selected!, state.focusId, snap, tree, match, nowSec)
         : pinned ? renderPlayerCard(snap, pinned, time.get(pinned), nowSec) : "",
-      list: renderLegend(state.colorDim, state.seedSort, arcs.some(color.pending)) + lensList(state, snap, time, pinned),
+      list: listLead(state, snap, nowSec, !!(match || pinned)) +
+        renderLegend(state.colorDim, state.seedSort, arcs.some(color.pending)) + lensList(state, snap, time, pinned),
       foot: renderFooter(state, snap, nowMs),
     },
     card: { snap, tree, nowSec, pinned, match, selectedArc: match ? state.selected!.nodeId : null },
@@ -69,7 +70,7 @@ export const renderPlaceholder = (state: AppState): View => ({
   regions: {
     header: renderHeader(state),
     chart: state.loadFailed
-      ? `<div class="loading load-error"><p>The draw didn’t load. Check your connection, then try again.</p>` +
+      ? `<div class="loading load-error"><p role="alert">The draw didn’t load. Check your connection, then try again.</p>` +
         `<button class="btn retry" data-action="retry">Try again</button></div>`
       : `<div class="loading" role="status">Loading the ${state.tour} draw</div>`,
     lens: renderLensBar(state.colorDim), card: "", list: "", foot: "",
@@ -83,25 +84,40 @@ export const renderHeader = (state: AppState): string => renderControls({
   slamOpen: state.slamMenuOpen, helpOpen: state.helpOpen,
 });
 
-/** The status chip's copy: manual-refresh state wins over the data's age. */
+/** A live draw's data older than this may have missed a result: the half-hourly refresh has skipped a turn. */
+const STALE_AFTER_MS = 45 * 60_000;
+
+// Built on first use, like the order-of-play formatters (derive/schedule.ts), and viewer-local like them.
+let clockFmt: Intl.DateTimeFormat | undefined, dayFmt: Intl.DateTimeFormat | undefined;
+
+/** When the data was written, on the viewer's clock: "14:32", or "24 Dec at 14:32" once that is another day. */
+function updatedAt(at: number, nowMs: number): string {
+  const then = new Date(at);
+  const time = (clockFmt ??= new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", hour12: false })).format(then);
+  return then.toDateString() === new Date(nowMs).toDateString() ? time
+    : `${(dayFmt ??= new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short" })).format(then)} at ${time}`;
+}
+
+/** The status chip's copy: manual-refresh state wins over when the data was written. That is a clock time,
+ *  not an age: "12 min ago" goes stale on a screen left open, a time of day stays true. A live draw whose
+ *  data has fallen behind says so in words. */
 function freshnessLabel(state: AppState, snap: Snapshot, nowMs: number): string {
   const key = drawKey(state);
   if (state.refreshing === key) return "updating…";
   if (state.refreshFailed === key) return "update failed";
-  const ageMin = Math.round((nowMs - Date.parse(snap.generatedAt)) / 60000);
-  if (!Number.isFinite(ageMin) || ageMin < 0) return "refresh"; // no usable timestamp: just offer the action
-  if (ageMin < 1) return "updated just now";
-  if (ageMin < 60) return `updated ${ageMin} min ago`;
-  const hours = Math.round(ageMin / 60);
-  return hours < 48 ? `updated ${hours}h ago` : `updated ${Math.round(hours / 24)} days ago`;
+  const at = Date.parse(snap.generatedAt);
+  if (!Number.isFinite(at)) return "Refresh"; // no usable timestamp: just offer the action
+  const stale = isLiveView(state) && nowMs - at > STALE_AFTER_MS;
+  return `Updated ${updatedAt(at, nowMs)}${stale ? ", may be out of date" : ""}`;
 }
 
-/** How fresh the scores are, and where they come from. A finished draw no longer changes, so its age would
- *  only look like a fault: the chip returns for one only to report a refresh. */
+/** How fresh the scores are, and where they come from. A finished draw no longer changes, so an age would
+ *  only look like a fault: it says "Final results", and the chip returns only to report a refresh. */
 export function renderFooter(state: AppState, snap: Snapshot, nowMs: number): string {
   const key = drawKey(state);
   const chip = !isFinishedView(state) || state.refreshing === key || state.refreshFailed === key
-    ? `<button class="status-refresh" data-action="refresh" title="Refresh now"><span class="status-label">${freshnessLabel(state, snap, nowMs)}</span>${icon("refresh")}</button>` : "";
+    ? `<button class="status-refresh" data-action="refresh" title="Refresh now"><span class="status-label">${freshnessLabel(state, snap, nowMs)}</span>${icon("refresh")}</button>`
+    : `<p class="status-final">Final results</p>`;
   // CC BY-NC-SA: historical durations + ELO + birthdates come from Jeff Sackmann's data
   return chip + `<p class="credits">Match times and ratings from <a href="https://www.tennisabstract.com/" ${NEW_TAB}>Tennis Abstract</a>, ` +
     `live scores from <a href="https://www.flashscore.com/" ${NEW_TAB}>Flashscore</a>. ` +
@@ -144,10 +160,17 @@ function wheelLabels(state: AppState, snap: Snapshot, tree: SunNode, nowSec: num
   };
 }
 
+/** What the list opens with, ahead of the lens: a finished draw's champion; a live draw's matches, for as
+ *  long as no card is open (the card then has that place, and says more about one of them). */
+const listLead = (state: AppState, snap: Snapshot, nowSec: number, cardOpen: boolean): string =>
+  isFinishedView(state) ? renderChampionLine(snap) : isLiveView(state) && !cardOpen ? renderOnNow(snap, nowSec) : "";
+
 /** The list that goes with the active lens. */
 function lensList(state: AppState, snap: Snapshot, time: Map<string, PlayerTime>, pinned: string | null): string {
-  if (state.colorDim === "seed") return renderSeedPanel(seedProgress(snap, state.seedSort), snap.rounds, pinned);
-  if (state.colorDim === "country") return renderCountryPanel(countryBreakdown(snap), state.selectedCountry, snap.rounds, pinned);
+  const finished = isFinishedView(state);
+  if (state.colorDim === "seed") return renderSeedPanel(seedProgress(snap, state.seedSort), snap.rounds, pinned, finished);
+  if (state.colorDim === "country")
+    return renderCountryPanel(countryBreakdown(snap), state.selectedCountry, snap.rounds, pinned, finished);
   return renderLeaderboard(timeLeaderboard(snap, time), pinned);
 }
 
