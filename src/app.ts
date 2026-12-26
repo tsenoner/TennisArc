@@ -5,9 +5,10 @@ import { createHover } from "./controllers/hover";
 import { createSlamMenu } from "./controllers/menus";
 import { createNavigation } from "./controllers/navigation";
 import { createPointTicker } from "./controllers/points";
+import { createSearch } from "./controllers/search";
 import { currentSnap, drawKey, initialState, shownSnap, type Selection } from "./controllers/state";
 import { whileVisible } from "./controllers/timers";
-import { matchNodeId, parentId, sectionId } from "./derive/bracket";
+import { matchNodeId, nodeAt, parentId, sectionId } from "./derive/bracket";
 import { nationOf } from "./derive/player";
 import { msToNextSchedChange } from "./derive/schedule";
 import type { SeedSort } from "./derive/standings";
@@ -16,6 +17,7 @@ import { parseRoute } from "./route";
 import { pickSlam, slamsForYear } from "./slams";
 import { applyTheme, loadTheme, nextTheme, saveTheme } from "./theme";
 import type { CardModel } from "./render/readout";
+import { drawnIn, latestMatch } from "./render/search";
 import { REGIONS, renderFooter, renderHeader, renderPlaceholder, renderView, type Region } from "./view";
 
 // The page's fixed skeleton: the wheel is a square of its own, and everything else has a place beside it
@@ -54,6 +56,7 @@ export function createApp(root: HTMLElement): () => void {
   const hover = createHover(root, signal);
   const help = createHelpOverlay({ root, state, signal, drawHeader });
   const slamMenu = createSlamMenu({ root, state, signal, drawHeader });
+  const search = createSearch({ root, state, signal, drawHeader, show: showPlayer });
   const data = createDataLoop({ state, signal, draw });
   const nav = createNavigation({ state, signal, draw, load: (d) => void data.load(d) });
   const points = createPointTicker({ root, state, signal, onGameEnd: () => void data.loadLive() });
@@ -140,6 +143,7 @@ export function createApp(root: HTMLElement): () => void {
   const actions: Record<string, (el: HTMLElement) => void> = {
     "toggle-menu": () => slamMenu.toggle(),
     "toggle-help": () => help.set(!state.helpOpen),
+    "find-player": () => search.open(),
 
     tour(el) {
       const tour = el.dataset.tour as Tour;
@@ -232,6 +236,20 @@ export function createApp(root: HTMLElement): () => void {
     // Don't make the user wait for the next tick to see the current game — but only when this
     // actually changed the match: a re-tap must not force an extra fetch.
     if (next.matchId !== before) void points.tick();
+  }
+
+  /** A player found by name: light their path and put the latest match they have on the card, as a press
+   *  on a row of their road would. Someone with no match yet is only pinned. */
+  function showPlayer(id: string): void {
+    if (!shown?.snap.players[id]) return; // the draw changed under the search
+    const zoomed = state.focusId && nodeAt(shown.tree, state.focusId);
+    if (zoomed && !drawnIn(zoomed, id)) nav.setFocus(undefined); // zoomed in on a part they aren't in
+    state.pinnedId = id;
+    const matchId = latestMatch(shown.snap, id)?.id;
+    if (matchId) select({ matchId, nodeId: matchNodeId(shown.tree, matchId) });
+    else { state.selected = undefined; draw(); }
+    showWheel();
+    focusOn(".card-close"); // on to what was found
   }
 
   /** Let go of whatever is picked: the match, the player and their lit path. */

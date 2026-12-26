@@ -1,0 +1,69 @@
+/* Find a player: a button in the header, and the search it opens. The search sits at the top of the screen in
+   front of the header and the side column, outside the page's regions (controllers/search.ts), so the wheel
+   keeps its place and its size. */
+.find-btn-words { display: none; }
+@media (min-width: 1200px) {
+  .find-btn { display: inline-flex; align-items: center; gap: 6px; width: auto; padding: 0 12px 0 10px; }
+  .find-btn-words { display: inline; }
+}
+
+/* ---- room in the bar for a third tool ----
+   The draw's name has to stay whole beside it, so header.css's steps (cut for two tools) each come a little
+   sooner here. As the screen narrows: the slam picker folds into its menu, the brand loses its name, the slam
+   its long name, the bar its gaps, the tools some of their width, and on the narrowest phones the mark goes. */
+@media (max-width: 959px) {
+  .only-wide { display: none; }
+  .only-narrow { display: block; }
+}
+@media (max-width: 640px) { .brand-name { display: none; } }
+@media (max-width: 520px) {
+  .dd-now .nm-full { display: none; }
+  .dd-now .nm-short { display: inline; }
+}
+@media (max-width: 420px) {
+  .controls { gap: 0; }
+  .dd-trig { padding: 0 4px; }
+  .tour-seg .ctrl { padding: 0 9px; }
+  /* what the mark, the tours and "Wim 2026" leave, shared by three */
+  .tools .icon-btn { width: clamp(30px, (100vw - 258px) / 3, var(--tap)); }
+}
+@media (max-width: 358px) {
+  .brand { display: none; }
+  .tools .icon-btn { width: clamp(30px, (100vw - 230px) / 3, var(--tap)); }
+}
+
+.find-scrim { position: fixed; inset: 0; z-index: 60; background: var(--scrim); opacity: .55; }
+.find { position: fixed; z-index: 61; top: calc(6px + env(safe-area-inset-top)); right: max(12px, env(safe-area-inset-right));
+  display: flex; flex-direction: column; width: min(420px, 100vw - 24px);
+  max-height: calc(100dvh - 12px - env(safe-area-inset-top)); overflow: hidden;
+  border-radius: var(--r-l); background: var(--panel); color: var(--text); box-shadow: var(--pop); }
+.find-field { flex: none; display: flex; align-items: center; gap: 2px; padding: 2px 4px 2px 14px; color: var(--dim); }
+/* 16px: anything smaller and iOS zooms the page when the field takes focus */
+.find-input { flex: 1; min-width: 0; height: 44px; padding: 0 4px; margin-inline: 6px; border: 0; border-radius: 0; background: none;
+  color: var(--text); font: inherit; font-size: 16px; }
+.find-input::placeholder { color: var(--dim); opacity: 1; }
+/* the field always holds the focus while this is open: a line under it, not a box round it */
+.find-input:focus-visible { outline: none; box-shadow: inset 0 -2px 0 var(--on); }
+.find-close { flex: none; }
+
+.find-list { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 6px; }
+.find-opt { display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; gap: 0 10px; align-items: center;
+  min-height: max(40px, var(--tap)); padding: 4px 8px; border-radius: var(--r-s); cursor: pointer; }
+.find-flag { display: grid; place-items: center; }
+.find-name { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
+.find-name b { font-weight: 800; }
+.find-where { color: var(--dim); font-size: var(--fs-s); white-space: nowrap; }
+.find-opt.in .find-where { color: var(--text); }
+/* the one Enter picks: a ring as well as a ground, so it never rests on a tint alone */
+.find-opt[aria-selected="true"] { background: var(--hover); box-shadow: inset 0 0 0 2px var(--on); }
+.find-status { flex: none; padding: 8px 16px 12px; color: var(--dim); font-size: var(--fs-s); }
+
+@media (max-width: 560px) {
+  /* a phone: edge to edge, and each player on two lines so a long name still fits */
+  .find { left: 8px; right: 8px; width: auto; }
+  .find-input { height: 48px; }
+  .find-opt { grid-template: "flag name" auto "flag where" auto / 20px minmax(0, 1fr); padding-block: 6px; }
+  .find-flag { grid-area: flag; }
+  .find-name { grid-area: name; }
+  .find-where { grid-area: where; font-size: var(--fs-xs); }
+}

@@ -48,6 +48,15 @@ describe("renderControls", () => {
     }
   });
 
+  it("offers Find a player first among the tools, named in words whether or not they show", () => {
+    const find = at().querySelector(".tools button")!;
+    expect(find.getAttribute("data-action")).toBe("find-player");
+    expect(find.getAttribute("aria-label")).toBe("Find a player");
+    expect(find.getAttribute("aria-haspopup")).toBe("dialog");
+    expect(find.querySelector(".find-btn-words")!.textContent).toBe("Find a player");
+    expect(find.querySelector("svg.icon")).not.toBeNull();
+  });
+
   it("folds the same draw picker into a menu for narrow screens, named for the draw it shows", () => {
     const trigger = at().querySelector('[data-action="toggle-menu"]')!;
     // both forms are always there; CSS picks by width, so a screen reader hears only the one on show

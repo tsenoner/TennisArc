@@ -22,6 +22,9 @@ export function renderControls(opts: {
     renderSlamPicker(opts) +
     `<div class="seg tour-seg" role="group" aria-label="Tour">${tourBtn("ATP")}${tourBtn("WTA")}</div>` +
     `<div class="tools">` +
+    // the words show where the bar has room for them (search.css); pressing "/" opens it too
+    `<button class="ctrl icon-btn find-btn" data-action="find-player" aria-haspopup="dialog" aria-label="Find a player" title="Find a player (press /)">` +
+    `${icon("search")}<span class="find-btn-words">Find a player</span></button>` +
     `<button class="ctrl icon-btn theme" data-action="theme" aria-label="Switch to ${opts.theme === "dark" ? "light" : "dark"} theme">${icon(opts.theme === "dark" ? "sun" : "moon")}</button>` +
     // aria-expanded mirrors the dialog's open state (help-overlay.ts keeps it in sync on toggle)
     `<button class="ctrl icon-btn help" data-action="toggle-help" aria-haspopup="dialog" aria-expanded="${!!opts.helpOpen}" aria-label="Help">${icon("help")}</button>` +
