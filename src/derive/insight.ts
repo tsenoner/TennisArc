@@ -63,6 +63,8 @@ export function fromSide(s: Snapshot, m: Match, playerId: string | null, nowSec:
 export interface InsightSide {
   id: string | null; name: string; country: string;
   seed: number | null;
+  /** The family name alone, for where the whole name has no room; the same as `name` for an open slot. */
+  short: string;
 }
 
 export interface MatchInsight {
@@ -82,8 +84,9 @@ export interface MatchInsight {
 
 function insightSide(s: Snapshot, m: Match, side: Side): InsightSide {
   const p = knownPlayer(s, m[side]);
-  return p ? { id: m[side], name: p.name, country: p.country, seed: p.seed }
-    : { id: null, name: openSlotName(s, m, side), country: "", seed: null };
+  if (p) return { id: m[side], name: p.name, short: surname(p), country: p.country, seed: p.seed };
+  const name = openSlotName(s, m, side);
+  return { id: null, name, short: name, country: "", seed: null };
 }
 
 /** Derive a rich, narrative match insight (the ratings' favourite, what stood out) for one match.

@@ -9,8 +9,8 @@ const base: MatchInsight = {
   roundName: "Final", surface: "Clay", status: "finished", winner: "p1",
   score: [{ p1: 4, p2: 6 }, { p1: 7, p2: 6, tb: 7, tb2: 5 }, { p1: 6, p2: 3 }],
   durationSec: 11760, durationProvisional: false,
-  p1: { id: "a", name: "Carlos Alcaraz", country: "ESP", seed: 2 },
-  p2: { id: "b", name: "Jannik Sinner", country: "ITA", seed: 1 },
+  p1: { id: "a", name: "Carlos Alcaraz", short: "Alcaraz", country: "ESP", seed: 2 },
+  p2: { id: "b", name: "Jannik Sinner", short: "Sinner", country: "ITA", seed: 1 },
   badges: ["From a set down", "1 tiebreak"], favourite: { side: "p2", pct: 65 }, upset: true,
   aces: [9, 12], doubleFaults: [3, 2], scheduled: null, live: null,
 };
@@ -38,8 +38,14 @@ describe("renderMatchCard — the scoreboard", () => {
     expect(b.querySelector(".mc-tick")).toBeNull();
     expect(b.querySelector(".mc-end")).toBeNull(); // played out: nothing to say about how it ended
   });
+  it("writes a name whole and as the family name alone, for the row to show whichever fits; it is read out whole", () => {
+    const name = rows(card())[0].querySelector<HTMLElement>("button.mc-name")!;
+    expect(name.textContent).toBe("Carlos Alcaraz");
+    expect(name.getAttribute("aria-label")).toBe("Carlos Alcaraz");
+    expect(name.querySelector<HTMLElement>(".mc-fit")!.dataset.short).toBe("Alcaraz");
+  });
   it("makes each name a way to that player; an open slot is only text", () => {
-    const el = card({ p2: { id: null, name: "To be decided", country: "", seed: null }, winner: null, status: "scheduled", score: null });
+    const el = card({ p2: { id: null, name: "To be decided", short: "To be decided", country: "", seed: null }, winner: null, status: "scheduled", score: null });
     expect(rows(el)[0].querySelector("button")!.dataset.player).toBe("a");
     expect(rows(el)[1].querySelector("button")).toBeNull();
     expect(rows(el)[1].textContent).toContain("To be decided");
@@ -205,7 +211,7 @@ describe("renderMatchCard — a match that wasn't played out", () => {
 describe("renderMatchCard — a player who isn't known yet", () => {
   it("says where they come from, as text and never as a person to open", () => {
     const el = card({ status: "scheduled", winner: null, score: null, durationSec: null, favourite: null, upset: false, badges: [],
-      p2: { id: null, name: "Winner of Zverev v Fritz", country: "", seed: null } });
+      p2: { id: null, name: "Winner of Zverev v Fritz", short: "Winner of Zverev v Fritz", country: "", seed: null } });
     const open = rows(el)[1];
     expect(open.querySelector(".mc-name.mc-open")!.textContent).toBe("Winner of Zverev v Fritz");
     expect(open.querySelector("button, img")).toBeNull();

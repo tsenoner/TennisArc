@@ -1,6 +1,5 @@
 // The match card: a scoreboard. Two player rows, one column per set, then what else is known about it.
 import type { MatchInsight } from "../derive/insight";
-import { surname } from "../derive/player";
 import { slotWords } from "../derive/schedule";
 import { isInProgress, isUpcoming, otherSide, setTiebreak, setWinner, type SetScore, type Side } from "../model";
 import { cardHead, escapeHtml, flagImg, icon, NEW_TAB, seedTag } from "./html";
@@ -80,7 +79,10 @@ function playerRow(ins: MatchInsight, side: Side): string {
     `<th scope="row"><span class="mc-who">` +
     // a slot nobody holds yet is text, said in full: where its player comes from, never a person to open
     (p.id
-      ? `<span>${flagImg(p.country, 14, p.country)}</span><button class="mc-name" data-action="player" data-player="${escapeHtml(p.id)}">${name}</button>`
+      // The name is there twice, whole and as the family name alone, and the row shows whichever fits
+      // (.mc-fit in card.css): five sets on a phone leave no room for a first name.
+      ? `<span>${flagImg(p.country, 14, p.country)}</span><button class="mc-name" data-action="player" data-player="${escapeHtml(p.id)}" aria-label="${name}">` +
+        `<span class="mc-fit" data-short="${escapeHtml(p.short)}"><span class="nm-full">${name}</span></span></button>`
       : `<span class="mc-name mc-open">${name}</span>`) +
     seedTag(p.seed) +
     (ins.live?.serving === side ? mark("mc-serve", "serving") : "") +
@@ -109,7 +111,7 @@ function favouriteLine(ins: MatchInsight): string {
   if (!ins.favourite) return "";
   const { side, pct } = ins.favourite;
   const over = ins.winner !== null || !(isUpcoming(ins.status) || isInProgress(ins.status));
-  const text = `${surname(ins[side].name)} ${over ? "was" : "is"} the ${pct}% favourite on ${ins.surface.toLowerCase()} Elo.`;
+  const text = `${ins[side].short} ${over ? "was" : "is"} the ${pct}% favourite on ${ins.surface.toLowerCase()} Elo.`;
   return `<p class="mc-fav">${ins.upset ? "<b>Upset.</b> " : ""}${escapeHtml(text)}</p>`;
 }
 
