@@ -128,10 +128,11 @@ export function createApp(root: HTMLElement): () => void {
   /** Repaint the top bar alone — all the draw picker needs. */
   function drawHeader(): void { paint("header", renderHeader(state)); }
 
-  /** After picking from the list on a tall screen, bring the wheel (and the card below it) back into view. */
+  /** After picking from the list on a tall screen, bring the wheel (and the card below it) back into view.
+   *  What scrolls there is the stage, or the page itself in a window too small to lock (stage.css). */
   function showWheel(): void {
-    const stage = root.querySelector(".stage")!;
-    if (stage.scrollTop > 0) stage.scrollTo({ top: 0, behavior: "smooth" });
+    for (const el of [root.querySelector(".stage")!, document.documentElement])
+      if (el.scrollTop > 0) el.scrollTo({ top: 0, behavior: "smooth" });
   }
 
   /** Repaint the status chip alone. */
