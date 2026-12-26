@@ -5,8 +5,9 @@ import type { SeedSort } from "./derive/standings";
 
 /**
  * A fully-resolved, shareable view. The path carries the resource (which draw);
- * the query carries the view options (which lens / seed sort). Zoom/focus is NOT
- * part of a Route — it rides the URL hash as session-only state (see controllers/navigation.ts).
+ * the query carries the view options (which lens / seed sort) and what is open on the card (a match,
+ * a player). Zoom/focus is NOT part of a Route — it rides the URL hash as session-only state (see
+ * controllers/navigation.ts).
  */
 export interface Route {
   tour: Tour;
@@ -14,7 +15,12 @@ export interface Route {
   slam: string;
   view: ColorDim; // lens / "tab"  → state.colorDim
   sub: SeedSort;  // seed sort / "subtab" → state.seedSort
+  match?: string;  // ?match= the match on the card → state.selected
+  player?: string; // ?p= the picked player → state.pinnedId
 }
+
+/** What a match or player id may look like. Whether it names anything is for the loaded draw to say. */
+const ID = /^[\w.-]{1,40}$/;
 
 /**
  * Tolerant parse of `location.pathname` + `location.search` into whatever fields
@@ -42,6 +48,10 @@ export function parseRoute(pathname: string, search: string): Partial<Route> {
   if (view && (COLOR_DIMS as string[]).includes(view)) out.view = view as ColorDim;
   const sub = params.get("sub");
   if (sub === "seed" || sub === "elo") out.sub = sub;
+  const match = params.get("match");
+  if (match && ID.test(match)) out.match = match;
+  const player = params.get("p");
+  if (player && ID.test(player)) out.player = player;
 
   return out;
 }
@@ -49,7 +59,7 @@ export function parseRoute(pathname: string, search: string): Partial<Route> {
 /**
  * Canonical relative URL (path + query, no hash) for a fully-resolved view.
  * Lowercases the tour; omits the default view (`time`) and the default/inert sub
- * so the bare path means the default view. Query keys are emitted view-before-sub
+ * so the bare path means the default view. Query keys are emitted in one order (view, sub, match, p)
  * for stable, cache-friendly URLs.
  */
 export function buildRoute(r: Route): string {
@@ -57,6 +67,8 @@ export function buildRoute(r: Route): string {
   const params = new URLSearchParams();
   if (r.view !== "time") params.set("view", r.view);
   if (r.view === "seed" && r.sub === "elo") params.set("sub", r.sub);
+  if (r.match) params.set("match", r.match);
+  if (r.player) params.set("p", r.player);
   const q = params.toString();
   return q ? `${path}?${q}` : path;
 }
@@ -66,13 +78,21 @@ export function buildRoute(r: Route): string {
  * must actually exist; an absent/stale/partial one falls back to the tour's default slam, then to the
  * other tour, so any link still resolves to a real draw. Lens and sort were whitelisted at parse, so
  * they only need their defaults. Year 0 (the loading gate) means the manifest has no slams at all.
+ * A match and a player belong to one draw: they are kept only when the link's own draw is the one
+ * it resolved to, and it is the loaded draw that later says whether they exist (navigation.ts).
  */
 export function resolveRoute(want: Partial<Route>, index: SlamIndex): Route {
   const view = want.view ?? "time", sub = want.sub ?? "seed";
   const wanted = want.tour ?? "ATP";
   for (const tour of [wanted, otherTour(wanted)]) {
     const slam = pickSlam(index, tour, want.year, want.slam);
-    if (slam) return { tour, ...slam, view, sub };
+    if (!slam) continue;
+    const named = tour === want.tour && slam.year === want.year && slam.slam === want.slam;
+    return {
+      tour, ...slam, view, sub,
+      ...(named && want.match ? { match: want.match } : {}),
+      ...(named && want.player ? { player: want.player } : {}),
+    };
   }
   return { tour: wanted, year: 0, slam: "", view, sub };
 }

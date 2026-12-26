@@ -47,7 +47,7 @@ export function renderView(state: AppState, snap: Snapshot, nowMs: number, wheel
     eliminated: eliminatedSet(snap),
   });
   return {
-    title: `${snap.tournament.name} ${snap.tournament.year} — TennisArc`,
+    title: pageTitle(snap, match, pinned),
     regions: {
       header: renderHeader(state),
       chart: wheel + centrePill(state, snap, tree, focus) + corners(state, snap, tree),
@@ -71,6 +71,16 @@ const outlineOf = (tree: SunNode, match: Match | null): string[] =>
  *  how the wheel is drawn; and no <svg>, so the chart's only one is always the wheel itself. */
 const RINGS = `<div class="loading-rings" aria-hidden="true">` +
   Array.from({ length: 8 }, (_, i) => `<i style="inset:${(50 - (49.5 * (i + 1)) / 8).toFixed(2)}%"></i>`).join("") + `</div>`;
+/** The tab's name, and a shared link's: what is on the card (the match, else the picked player), then the
+ *  draw — "Zverev v Khachanov, semifinal, US Open 2026 — TennisArc". */
+function pageTitle(snap: Snapshot, match: Match | null, pinned: string | null): string {
+  const draw = `${snap.tournament.name} ${snap.tournament.year} — TennisArc`;
+  if (!match) return pinned ? `${snap.players[pinned].name}, ${draw}` : draw;
+  const round = snap.rounds[match.roundIndex]?.name ?? "";
+  const [a, b] = [surnameOf(snap, match.p1), surnameOf(snap, match.p2)];
+  const who = a && b ? `${a} v ${b}` : a || b ? `${a || b} v to be decided` : "";
+  return [who, who ? round.toLowerCase() : round, draw].filter(Boolean).join(", ");
+}
 
 /** The page while there is no draw to show: still loading, or failed with a way to retry. */
 export const renderPlaceholder = (state: AppState): View => ({

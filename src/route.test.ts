@@ -125,6 +125,7 @@ describe("round-trip: build∘parse is identity on canonical URLs", () => {
   const fill = (p: ReturnType<typeof parseRoute>): Route => ({
     tour: p.tour ?? "ATP", year: p.year ?? 2025, slam: p.slam ?? "wimbledon",
     view: (p.view ?? "time") as ColorDim, sub: (p.sub ?? "seed") as SeedSort,
+    match: p.match, player: p.player,
   });
   const split = (url: string): [string, string] => {
     const i = url.indexOf("?");
@@ -138,6 +139,9 @@ describe("round-trip: build∘parse is identity on canonical URLs", () => {
     "/atp/2025/wimbledon?view=seed&sub=elo",
     "/atp/2025/wimbledon?view=country",
     "/wta/2026/australian-open?view=country",
+    "/atp/2025/wimbledon?match=5-1",
+    "/atp/2025/wimbledon?p=14548",
+    "/atp/2025/wimbledon?view=seed&sub=elo&match=6-0&p=14548",
   ];
 
   for (const url of canonical) {
@@ -164,7 +168,39 @@ describe("resolveRoute — against the manifest", () => {
     expect(resolveRoute({ tour: "ATP" }, index(entry("WTA", 2026, "wimbledon"))))
       .toMatchObject({ tour: "WTA", year: 2026, slam: "wimbledon" });
   });
+  it("keeps the match and the player of a link whose own draw it resolved to", () => {
+    const want: Route = { tour: "ATP", year: 2026, slam: "wimbledon", view: "time", sub: "seed", match: "6-0", player: "14548" };
+    expect(resolveRoute(want, index(entry("ATP", 2026, "wimbledon")))).toEqual(want);
+  });
+  it("drops them when the link fell back to another draw: its ids mean nothing there", () => {
+    const fallback = index(entry("ATP", 2026, "wimbledon"));
+    for (const want of [{ tour: "ATP" as const, year: 1999, slam: "wimbledon" }, { tour: "WTA" as const, year: 2026, slam: "wimbledon" }, {}]) {
+      const got = resolveRoute({ ...want, match: "6-0", player: "14548" }, fallback);
+      expect(got).toEqual({ tour: "ATP", year: 2026, slam: "wimbledon", view: "time", sub: "seed" });
+      expect(Object.keys(got)).not.toContain("match");
+    }
+  });
   it("keeps year 0 — the loading gate — when the manifest is empty", () => {
     expect(resolveRoute({}, index())).toMatchObject({ tour: "ATP", year: 0, slam: "" });
+  });
+});
+
+describe("the card in the query: ?match= and ?p=", () => {
+  it("reads the open match and the picked player, in any order, beside the lens", () => {
+    expect(parseRoute("/atp/2026/wimbledon", "?p=14548&view=seed&match=6-0")).toEqual({
+      tour: "ATP", year: 2026, slam: "wimbledon", view: "seed", match: "6-0", player: "14548",
+    });
+  });
+  it("omits an id that could not be one: empty, too long, or carrying markup", () => {
+    for (const bad of ["", "x".repeat(41), "<b>", "a b", "6-0/..", "%"]) {
+      const got = parseRoute("/atp/2026/wimbledon", `?match=${encodeURIComponent(bad)}&p=${encodeURIComponent(bad)}`);
+      expect(got).toEqual({ tour: "ATP", year: 2026, slam: "wimbledon" });
+    }
+  });
+  it("writes them after the lens and the sort, and leaves old links exactly as they were", () => {
+    const view = { tour: "ATP" as const, year: 2026, slam: "wimbledon", view: "country" as const, sub: "seed" as const };
+    expect(buildRoute({ ...view, match: "6-0", player: "14548" })).toBe("/atp/2026/wimbledon?view=country&match=6-0&p=14548");
+    expect(buildRoute({ ...view, player: "14548" })).toBe("/atp/2026/wimbledon?view=country&p=14548");
+    expect(buildRoute(view)).toBe("/atp/2026/wimbledon?view=country");
   });
 });
