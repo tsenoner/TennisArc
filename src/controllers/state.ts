@@ -58,11 +58,17 @@ export const isFinishedView = (s: AppState): boolean => statusFor(s.index, s) ==
  *  later revisit) would let a stale live score win over the authoritative snapshot for the session. */
 export function shownSnap(s: AppState): Snapshot | undefined {
   const snap = currentSnap(s);
-  return snap && isLiveView(s) ? applyLivePatch(snap, s.livePatch[drawKey(s)]) : snap;
+  if (!snap || !isLiveView(s)) return snap;
+  // Overlaid once per snapshot and patch, not once per redraw: both are replaced whole, never changed in
+  // place (controllers/data.ts), so the same pair is the same draw, and whoever asks whether the data
+  // changed since the last draw (controllers/keys.ts) can tell by comparing the two.
+  const patch = s.livePatch[drawKey(s)];
+  let made = overlaid.get(snap);
+  if (!made || made.patch !== patch) overlaid.set(snap, made = { patch, shown: applyLivePatch(snap, patch) });
+  return made.shown;
 }
+/** The last overlay of each snapshot, let go of with the snapshot itself. */
+const overlaid = new WeakMap<Snapshot, { patch: AppState["livePatch"][string] | undefined; shown: Snapshot }>();
 
-/** One match of it: the same gate and overlay, without rebuilding the snapshot around it. */
-export function shownMatch(s: AppState, id: string): Match | undefined {
-  const m = currentSnap(s)?.matches[id];
-  return m && isLiveView(s) ? { ...m, ...s.livePatch[drawKey(s)]?.[id] } : m;
-}
+/** One match of it, as shown: the same gate and the same overlay. */
+export const shownMatch = (s: AppState, id: string): Match | undefined => shownSnap(s)?.matches[id];

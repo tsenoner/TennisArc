@@ -139,7 +139,7 @@ describe("a slot nobody holds yet", () => {
       s.players.ghost = player("ghost", { name });
       m.p2 = "ghost";
       expect(knownPlayer(s, "ghost")).toBeNull();
-      expect(matchInsight(s, m, 0).p2).toEqual({ id: null, name: "To be decided", country: "", seed: null });
+      expect(matchInsight(s, m, 0).p2).toEqual({ id: null, name: "To be decided", short: "To be decided", country: "", seed: null });
       expect(openSlotName(s, s.matches["1-1"], "p1")).toBe(`Winner of ${last(s, real)} v to be decided`);
       expect(fromSide(s, m, real, 0).rival).toBeUndefined();
     }
