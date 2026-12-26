@@ -2,7 +2,7 @@
 import { COLOR_DIMS, type ColorDim } from "../color";
 import type { SeedSort } from "../derive/standings";
 import type { SlamIndex, Tour } from "../model";
-import { availableYears, slamsForYear } from "../slams";
+import { availableYears, SLAM_ORDER, slamsForYear } from "../slams";
 import type { Theme } from "../theme";
 import { escapeHtml, icon, segBtn } from "./html";
 
@@ -29,8 +29,13 @@ export function renderControls(opts: {
   );
 }
 
+/** Where a slam sits in the calendar of every year, so two draws can be told earlier from later. */
+const calendarSlot = (year: number, slam: string): number => year * SLAM_ORDER.length + (SLAM_ORDER as readonly string[]).indexOf(slam);
+
 /** Which draw. Wide screens show the year and all four slams in the bar; narrow ones fold the same
- *  buttons into a menu whose trigger names the draw on screen, so the page always says where it is. */
+ *  buttons into a menu whose trigger names the draw on screen, so the page always says where it is.
+ *  All four slams of the year are always there. One with no draw can't be opened, and says why: it is
+ *  still to come, or it is a gap (2020 had no Wimbledon). */
 function renderSlamPicker(opts: { tour: Tour; index?: SlamIndex; year?: number; slam?: string; slamOpen?: boolean }): string {
   if (!opts.index || opts.year == null) return "";
   const years = availableYears(opts.index, opts.tour);
@@ -41,24 +46,33 @@ function renderSlamPicker(opts: { tour: Tour; index?: SlamIndex; year?: number; 
   const yearStep = (dir: "left" | "right", target: number | undefined, menu: boolean) =>
     `<button class="ctrl icon-btn"${menu ? ' role="menuitem"' : ""} data-key="year-${dir}" data-action="year" data-year="${target ?? ""}"` +
     `${target == null ? " disabled" : ""} aria-label="${dir === "left" ? "Previous" : "Next"} year">${icon(dir)}</button>`;
+  // later than every draw the tour has: not a gap, just not played yet
+  const latest = Math.max(...opts.index.slams.filter((s) => s.tour === opts.tour).map((s) => calendarSlot(s.year, s.slam)));
   const slamBtn = (s: (typeof slots)[number], menu: boolean) => {
     const on = opts.slam === s.slam;
     const a11y = menu ? ` role="menuitemradio" aria-checked="${on}"` : (on ? ' aria-current="true"' : "");
     const live = s.entry?.status === "live" ? `<span class="live-dot" role="img" aria-label="live"></span>` : "";
+    const why = s.entry ? "" : calendarSlot(opts.year!, s.slam) > latest ? "Not played yet" : "No draw";
+    // the menu has a line for the reason; the bar has not, so there it is the button's tooltip and its
+    // name to a screen reader
+    const note = why && `<span class="${menu ? "slam-note" : "sr-only"}">${menu ? "" : ", "}${why}</span>`;
     return `<button data-action="slam" data-slam="${s.slam}" class="ctrl slam${on ? " active" : ""}"` +
-      `${s.entry ? "" : " disabled"}${a11y}>${escapeHtml(s.name)}${live}</button>`;
+      `${s.entry ? "" : ` disabled${menu ? "" : ` title="${why}"`}`}${a11y}>${escapeHtml(s.name)}${live}${note}</button>`;
   };
   const inner = (menu: boolean) =>
     `<div class="yr-row">${yearStep("left", years[i + 1], menu)}<span class="yr">${opts.year}</span>` +
     `${yearStep("right", years[i - 1], menu)}</div>` +
     slots.map((s) => slamBtn(s, menu)).join("");
   const cur = slots.find((s) => s.slam === opts.slam);
+  const title = (name: string) => `${escapeHtml(name)} ${opts.year}${icon("down")}`;
   return (
     `<div class="seg slam-switch only-wide" role="group" aria-label="Grand Slam">${inner(false)}</div>` +
     `<div class="dd only-narrow">` +
     `<button class="ctrl dd-trig" data-action="toggle-menu" aria-haspopup="true" aria-expanded="${!!opts.slamOpen}">` +
-    `<span class="dd-now"><span class="nm-full">${escapeHtml(cur?.name ?? "Grand Slam")}</span>` +
-    `<span class="nm-short">${escapeHtml(cur?.abbr ?? "Slam")}</span> ${opts.year}</span>${icon("down")}</button>` +
+    // Both forms of the title, the short one first: the stylesheet shows the full one whenever it fits and
+    // the short one only when it doesn't (.dd-now in header.css). A screen reader always hears the full one.
+    `<span class="dd-now"><span class="nm-short" aria-hidden="true">${title(cur?.abbr ?? "Slam")}</span>` +
+    `<span class="nm-full">${title(cur?.name ?? "Grand Slam")}</span></span></button>` +
     (opts.slamOpen ? `<div class="dd-pop" role="menu" aria-label="Grand Slam">${inner(true)}</div>` : "") +
     `</div>`
   );

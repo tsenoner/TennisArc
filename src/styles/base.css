@@ -32,7 +32,8 @@
 }
 * { box-sizing: border-box; }
 /* app-shell scroll lock: the page itself never scrolls, only the stage or its side column does, and
-   overscroll-behavior stops iOS rubber-banding the body when one of them reaches its end */
+   overscroll-behavior stops iOS rubber-banding the body when one of them reaches its end. The one exception
+   is a window too small to hold the wheel at a readable size: there the page scrolls (stage.css). */
 html, body { margin: 0; height: 100%; overflow: hidden; overscroll-behavior: none;
   background: var(--bg); color: var(--text);
   font: var(--fs-m)/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;

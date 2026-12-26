@@ -23,6 +23,26 @@ describe("renderControls slam switcher", () => {
   it("disables a slot with no data for the year", () => {
     expect(html).toMatch(/data-slam="australian-open"[^>]*disabled/);
   });
+  it("shows all four slams of the year, and says why one can't be opened", () => {
+    const el = document.createElement("div");
+    el.innerHTML = renderControls({ tour: "ATP", theme: "dark", index, year: 2026, slam: "wimbledon", slamOpen: true });
+    const menu = [...el.querySelectorAll<HTMLButtonElement>(".dd-pop .slam")];
+    expect(menu.map((b) => b.dataset.slam)).toEqual(["australian-open", "roland-garros", "wimbledon", "us-open"]);
+    const note = (b: Element) => b.querySelector(".slam-note")?.textContent ?? null;
+    // later than every draw the tour has: still to come. Earlier than one: a gap, not a promise.
+    expect(menu.map((b) => [b.disabled, note(b)])).toEqual([[true, "No draw"], [false, null], [false, null], [true, "Not played yet"]]);
+    // the bar has no line for it: there the reason is the button's tooltip, and its name to a screen reader
+    const bar = el.querySelector<HTMLButtonElement>('.slam-switch [data-slam="us-open"]')!;
+    expect(bar.title).toBe("Not played yet");
+    expect(bar.textContent).toBe("US Open, Not played yet");
+    expect(el.querySelector('.slam-switch [data-slam="wimbledon"]')!.hasAttribute("title")).toBe(false);
+  });
+  it("calls no slam of an earlier year not played yet, whatever the tour's latest draw is", () => {
+    const el = document.createElement("div");
+    el.innerHTML = renderControls({ tour: "ATP", theme: "dark", index: { ...index, slams: [...index.slams,
+      { ...index.slams[0], year: 2025, slam: "us-open", name: "US Open" }] }, year: 2025, slam: "us-open", slamOpen: true });
+    expect([...el.querySelectorAll(".dd-pop .slam-note")].map((n) => n.textContent)).toEqual(["No draw", "No draw", "No draw"]);
+  });
   it("renders a year stepper", () => {
     expect(html).toContain('data-action="year"');
     expect(html).toContain("2026");
@@ -50,10 +70,13 @@ describe("renderControls", () => {
 
   it("folds the same draw picker into a menu for narrow screens, named for the draw it shows", () => {
     const trigger = at().querySelector('[data-action="toggle-menu"]')!;
-    // both forms are always there; CSS picks by width, so a screen reader hears only the one on show
-    expect(trigger.querySelector(".nm-full")!.textContent).toBe("Wimbledon");
-    expect(trigger.querySelector(".nm-short")!.textContent).toBe("Wim");
-    expect(trigger.textContent).toContain("2026");
+    // Both forms are always there, each whole (the year and the chevron with it): the stylesheet shows the
+    // full one whenever it fits. The short one comes first, which is what lets it take the line when the
+    // full one wraps away, and a screen reader never hears it.
+    const [short, full] = trigger.querySelector(".dd-now")!.children;
+    expect([short.className, short.textContent, short.getAttribute("aria-hidden")]).toEqual(["nm-short", "Wim 2026", "true"]);
+    expect([full.className, full.textContent, full.getAttribute("aria-hidden")]).toEqual(["nm-full", "Wimbledon 2026", null]);
+    expect(trigger.querySelectorAll(".dd-now > * > svg.icon")).toHaveLength(2);
     expect(trigger.getAttribute("aria-expanded")).toBe("false");
     expect(at().querySelector('[role="menu"]')).toBeNull();
     const open = at({ slamOpen: true });
