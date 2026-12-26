@@ -21,6 +21,14 @@
 .sp-row.on .nm { font-weight: 700; }
 .sp-tag { flex: none; color: var(--dim); font-size: var(--fs-xs); }
 .sp-tag.upset { color: var(--upset); }
+/* On the smallest phones a row can't hold a name, "unseeded", "upset", a rating and a round side by side:
+   "unseeded" goes under the name, in the height the row has anyway. Asked of the list's own width, since
+   beside the wheel the list is narrower than the screen. */
+.seed-panel { container-type: inline-size; }
+@container (max-width: 300px) {
+  .sp-row .row-who { flex-direction: column; align-items: flex-start; gap: 0; }
+  .sp-row .row-who .sp-tag { line-height: 1.1; }
+}
 .sp-meta { display: inline-flex; align-items: center; gap: 10px; white-space: nowrap; font-size: var(--fs-s); font-variant-numeric: tabular-nums; }
 .sp-elo { color: var(--dim); }
 .sp-rd { min-width: 38px; text-align: right; color: var(--dim); font-size: var(--fs-s); }
