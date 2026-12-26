@@ -83,7 +83,7 @@ export interface SunburstOptions {
 /** Render the sunburst as a self-contained SVG string (centred), `size` px square, with optional
  *  write-once labels and the rounds named at 12 o'clock. */
 export function renderSunburst(
-  arcs: LayoutArc[], color: (arc: LayoutArc) => string, size: number,
+  arcs: LayoutArc[], color: ((arc: LayoutArc) => string) & { ink?: (arc: LayoutArc) => "light" | "dark" }, size: number,
   { labels, rings = [], eliminated }: SunburstOptions = {},
 ): string {
   const c = size / 2;
@@ -120,7 +120,8 @@ export function renderSunburst(
       } else if (!a.projected && a.occupant && labels.anchors.has(a.id)) {
         const flag = labels.image?.(a.occupant);
         if (flag) out.texts.push(arcFlag(a, flag));
-        else emitArcLabel(out, a, labels.forms(a.occupant), out_ ? " is-out" : "");
+        // a name takes the ink that reads on its own arc's colour, not the theme's
+        else emitArcLabel(out, a, labels.forms(a.occupant), (color.ink ? ` ink-${color.ink(a)}` : "") + (out_ ? " is-out" : ""));
       } else if (labels.sched && a.projected && !a.live) {
         // Upcoming match: the always-on order-of-play tag, in the same label slot a winner's surname
         // will occupy once decided. A SUSPENDED arc keeps it — the sched provider hands a paused match

@@ -181,11 +181,11 @@ describe("the wheel by keyboard", () => {
   it("a second Enter zooms in as a second click does; the arc stays active and Home is the section's centre", async () => {
     await mountApp();
     chart().focus();
-    key("ArrowDown"); key("Enter"); key("Enter");
+    key("ArrowDown"); key("ArrowDown"); key("Enter"); key("Enter"); // a semifinalist: their semifinal, then its half
     const zoomed = root.querySelector(".chart nav")!.getAttribute("aria-label")!;
     expect(zoomed).toMatch(/^Zoomed to /);
     expect(status()).toBe(zoomed);
-    expect(active()).toBe("r.0");
+    expect(active()).toBe("r.0.0");
     key("ArrowDown"); key("Home");
     expect(active()).toBe("r.0");
     key("Enter"); // the hub: out again
@@ -288,7 +288,7 @@ describe("live results", () => {
     const refresh = async (snap: Snapshot, generatedAt: string): Promise<void> => {
       served["roland-garros"] = { ...snap, generatedAt };
       click(root.querySelector('[data-action="refresh"]')!);
-      await waitFor(() => { if (!root.querySelector(".status-label")!.textContent!.startsWith("updated")) throw new Error("still updating"); });
+      await waitFor(() => { if (!root.querySelector(".status-label")!.textContent!.startsWith("Updated")) throw new Error("still updating"); });
     };
     await refresh(DONE, "2026-06-07T01:00:00.000Z");
     expect(news().textContent).toBe(result());

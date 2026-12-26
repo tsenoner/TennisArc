@@ -7,31 +7,6 @@
   .find-btn-words { display: inline; }
 }
 
-/* ---- room in the bar for a third tool ----
-   The draw's name has to stay whole beside it, so header.css's steps (cut for two tools) each come a little
-   sooner here. As the screen narrows: the slam picker folds into its menu, the brand loses its name, the slam
-   its long name, the bar its gaps, the tools some of their width, and on the narrowest phones the mark goes. */
-@media (max-width: 959px) {
-  .only-wide { display: none; }
-  .only-narrow { display: block; }
-}
-@media (max-width: 640px) { .brand-name { display: none; } }
-@media (max-width: 520px) {
-  .dd-now .nm-full { display: none; }
-  .dd-now .nm-short { display: inline; }
-}
-@media (max-width: 420px) {
-  .controls { gap: 0; }
-  .dd-trig { padding: 0 4px; }
-  .tour-seg .ctrl { padding: 0 9px; }
-  /* what the mark, the tours and "Wim 2026" leave, shared by three */
-  .tools .icon-btn { width: clamp(30px, (100vw - 258px) / 3, var(--tap)); }
-}
-@media (max-width: 358px) {
-  .brand { display: none; }
-  .tools .icon-btn { width: clamp(30px, (100vw - 230px) / 3, var(--tap)); }
-}
-
 .find-scrim { position: fixed; inset: 0; z-index: 60; background: var(--scrim); opacity: .55; }
 .find { position: fixed; z-index: 61; top: calc(6px + env(safe-area-inset-top)); right: max(12px, env(safe-area-inset-right));
   display: flex; flex-direction: column; width: min(420px, 100vw - 24px);

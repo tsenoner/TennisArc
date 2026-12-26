@@ -38,6 +38,11 @@ an arc, or drag a finger sideways across the wheel, to light up that player's wh
 - **Tap a corner name** to zoom in on that quarter. The corners then step to the next or
   previous section, or back out to the full draw. The centre disc zooms out too.
 - **Pinch** to magnify the page.
+- **Find a player**: press the magnifier in the top bar, or the **/** key, and type a name, a
+  seed number or a country.
+- **Share** on a card copies a link that opens the same match or player.
+- **Keyboard**: Tab to the wheel, then the arrow keys move between players, **Home** goes to
+  the centre, **Enter** opens a match and **Escape** closes it.
 
 A name is never cut off or shrunk until it can't be read: where it doesn't fit its arc it is
 written shorter (**D-Fokina**, then **DAV**). On a small screen the outermost rings are too

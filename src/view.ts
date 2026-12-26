@@ -54,7 +54,7 @@ export function renderView(state: AppState, snap: Snapshot, nowMs: number, wheel
       lens: renderLensBar(state.colorDim),
       card: match ? matchCard(state.focusId, snap, tree, match, nowSec)
         : pinned ? renderPlayerCard(snap, pinned, time.get(pinned), nowSec) : "",
-      list: listLead(state, snap, nowSec, !!(match || pinned)) +
+      list: listLead(state, snap, nowSec) +
         renderLegend(state.colorDim, state.seedSort, arcs.some(color.pending), snap.tour) + lensList(state, snap, time, pinned),
       foot: renderFooter(state, snap, nowMs),
     },
@@ -179,10 +179,10 @@ function wheelLabels(state: AppState, snap: Snapshot, tree: SunNode, nowSec: num
   };
 }
 
-/** What the list opens with, ahead of the lens: a finished draw's champion; a live draw's matches, for as
- *  long as no card is open (the card then has that place, and says more about one of them). */
-const listLead = (state: AppState, snap: Snapshot, nowSec: number, cardOpen: boolean): string =>
-  isFinishedView(state) ? renderChampionLine(snap) : isLiveView(state) && !cardOpen ? renderOnNow(snap, nowSec) : "";
+/** What the list opens with, ahead of the lens: a finished draw's champion; a live draw's matches. It stays
+ *  while a card is open: taking it away and putting it back would move everything under it. */
+const listLead = (state: AppState, snap: Snapshot, nowSec: number): string =>
+  isFinishedView(state) ? renderChampionLine(snap) : isLiveView(state) ? renderOnNow(snap, nowSec) : "";
 
 /** The list that goes with the active lens. */
 function lensList(state: AppState, snap: Snapshot, time: Map<string, PlayerTime>, pinned: string | null): string {

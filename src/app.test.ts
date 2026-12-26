@@ -336,7 +336,7 @@ describe("keyboard focus survives what a press does to the page", () => {
     for (const [how] of focus.mock.calls.slice(1)) expect(how).toEqual({ preventScroll: true }); // [0] is press()'s own
     focus.mockRestore();
   });
-  it("a match in 'On court now' opens its card, which takes the focus when the row gives way to it", async () => {
+  it("a match in 'On court now' opens its card and keeps the focus: the row stays where it is", async () => {
     const s = structuredClone(SNAP);
     Object.assign(s.matches["0-0"], { status: "live", winner: null, score: [{ p1: 4, p2: 3 }] });
     installFetchStub({ index: () => LIVE_INDEX, snap: () => s });
@@ -346,12 +346,11 @@ describe("keyboard focus survives what a press does to the page", () => {
     expect(root.querySelectorAll(".on-row").length).toBe(1); // nothing suspended or given a slot: no other part
     press(row);
     expect(root.querySelector(".match-card .mc-live")).not.toBeNull();
-    expect(root.querySelector(".on-now")).toBeNull();          // the card has that place now
-    expect(document.activeElement).toBe(root.querySelector(".match-card .card-close"));
+    expect(document.activeElement).toBe(root.querySelector('.on-live .on-row[data-match="0-0"]')); // nothing under the card moved
     expect(root.querySelector(".sunburst")).toBe(box);         // and the wheel was neither moved nor rebuilt
     expect(root.querySelector(".chart svg")).toBe(svg);
     click(root.querySelector(".match-card .card-close")!);
-    expect(root.querySelector('.on-live .on-row[data-match="0-0"]')).not.toBeNull(); // back when the card goes
+    expect(root.querySelector('.on-live .on-row[data-match="0-0"]')).not.toBeNull(); // and still there when the card goes
   });
   it("the champion line of a finished draw opens the final and keeps the focus: the line stays", async () => {
     const root = await mountApp();
@@ -360,7 +359,8 @@ describe("keyboard focus survives what a press does to the page", () => {
     expect(line.dataset.match).toBe(final);
     press(line);
     expect(root.querySelector(".match-card")).not.toBeNull();
-    expect(root.querySelector(".arc-sel")!.getAttribute("d")).toBe(root.querySelector('path.arc[data-id="r"]')!.getAttribute("d"));
+    const d = (id: string) => root.querySelector(`path.arc[data-id="${id}"]`)!.getAttribute("d")!;
+    expect(root.querySelector(".arc-sel")!.getAttribute("d")).toBe(d("r.0") + d("r.1")); // the two finalists
     expect(document.activeElement).toBe(root.querySelector(".champ-row"));
   });
   it("Escape inside a card leaves focus on the wheel", async () => {

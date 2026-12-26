@@ -27,7 +27,7 @@ function midSlam(): Snapshot {
   set("1-2", { status: "scheduled", scheduledStart: NOW / 1000 + 7200, scheduledPrecise: true, scheduledCourt: "Court 1" });
   return s;
 }
-const list = (state: AppState, snap: Snapshot): string => renderView(state, snap, NOW).regions.list;
+const list = (state: AppState, snap: Snapshot): string => renderView(state, snap, NOW, 700).regions.list;
 
 describe("what the list opens with", () => {
   it("a live draw with no card open: what is on, in order, ahead of the lens ranking", () => {
@@ -39,13 +39,13 @@ describe("what the list opens with", () => {
     expect(html.match(/data-action="open-match"/g)).toHaveLength(3);
   });
 
-  it("gives way while a card is open, and the ranking stays", () => {
+  it("stays while a card is open, so nothing under it moves", () => {
     const snap = midSlam();
     const match = { ...stateFor(snap, "live"), selected: { matchId: "1-0", nodeId: "" } };
     const player = { ...stateFor(snap, "live"), pinnedId: snap.matches["1-0"].p1! };
     for (const state of [match, player]) {
       const html = list(state, snap);
-      expect(html).not.toContain("on-now");
+      expect(html).toContain("on-now");
       expect(html).toContain("Most time on court");
     }
   });
@@ -135,7 +135,8 @@ describe("how fresh the data is", () => {
 describe("while there is no draw to show", () => {
   it("says which draw is loading", () => {
     const { regions } = renderPlaceholder({ ...initialState({}, "dark"), tour: "WTA" });
-    expect(regions.chart).toContain('role="status">Loading the WTA draw<');
+    expect(regions.chart).toContain("Loading the women’s draw<");
+    expect(regions.chart).toContain('role="status"');
     expect(regions.list + regions.foot + regions.card).toBe("");
   });
 

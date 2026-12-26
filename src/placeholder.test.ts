@@ -20,7 +20,7 @@ describe("the loading state", () => {
     const radii = [...rings[1].matchAll(/<i style="inset:([\d.]+)%"><\/i>/g)].map((m) => 50 - Number(m[1])); // % of the square
     expect(radii).toHaveLength(8); // the champion's disc and the seven rounds of a 128 draw
     for (const [i, r] of radii.entries()) expect(r).toBeCloseTo(radii[0] * (i + 1), 1);
-    expect(radii[7]).toBeCloseTo((50 * (700 / 2 - 8)) / (700 / 2), 1); // the wheel's rim
+    expect(radii[7]).toBeCloseTo(49.5, 1); // the wheel's rim: it all but fills its square
     expect(rings[1].replace(/<i style="inset:[\d.]+%"><\/i>/g, "")).toBe(""); // nothing else: nothing to read or tap
     expect(chart()).not.toContain("<svg"); // ".chart svg" always means the wheel
   });
