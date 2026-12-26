@@ -9,7 +9,8 @@
   /* a chosen control inverts ink and ground (see .ctrl.active): the data hues stay the wheel's alone */
   --on: var(--text); --on-ink: #0d1014;
   /* wheel text + halo */
-  --arc-text: #f4f8fc; --arc-halo: rgba(4, 10, 16, .72);
+  --ink-light: #f4f8fc; --ink-light-halo: rgba(4, 10, 16, .72); --ink-dark: #0c1218; --ink-dark-halo: rgba(255, 255, 255, .8);
+  --arc-text: var(--ink-light); --arc-halo: var(--ink-light-halo);
   /* The wheel's fills, which color.ts paints (an SVG fill can't read a token) and the key and the lists
      repeat: unseeded, unknown and not played yet; court time, least to most; seeds, 17-32 up to 1-4.
      Each ramp ends on the step furthest from the page, so it runs the other way on the light theme. */
@@ -39,7 +40,7 @@
   --inset: #eceae3; --inset-2: #e3dfd5; --hairline: #e4e6ea; --hover: #f1f3f5;
   --upset: #a8431d; --champ: #85610a; --country: #1b63b4;
   --on-ink: #ffffff;
-  --arc-text: #0c1218; --arc-halo: rgba(255, 255, 255, .8);
+  --arc-text: var(--ink-dark); --arc-halo: var(--ink-dark-halo);
   --neutral: #ebe8e1;
   --time-1: #f1e2cf; --time-2: #e8bf93; --time-3: #e09457; --time-4: #d16022; --time-5: #993613;
   --seed-1: #e3d7fb; --seed-2: #c0a2f5; --seed-3: #9665e7; --seed-4: #5329aa;

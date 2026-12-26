@@ -73,8 +73,10 @@ export function createNavigation(
    *  picked since only replaced the layer's entry), so flag it: its popstate must keep the current view.
    *  One back() at a time: browsers disagree on what two in a row do. */
   const closed = (): void => {
-    if (depth) depth--; else { rewrite(); return; } // it came with the link: nothing of ours to pop
+    const ours = depth > 0; // else it came with the link: nothing of ours to pop
+    if (ours) depth--;
     rewrite();
+    if (!ours) return;
     if (popping) owed++; else { popping = true; history.back(); }
   };
 

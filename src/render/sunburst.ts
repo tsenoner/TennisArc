@@ -1,5 +1,6 @@
 // The wheel itself, as one self-contained SVG string, drawn in real pixels: a size of 11 is 11px on screen.
 import { arc as d3arc } from "d3-shape";
+import type { Ink } from "../color";
 import type { ArcSched } from "../derive/schedule";
 import { isTick, type LayoutArc } from "../layout";
 import { emitArcLabel, fitText, fontAttrs, MIN_FONT, type Forms, type LabelSink } from "./arc-label";
@@ -83,7 +84,7 @@ export interface SunburstOptions {
 /** Render the sunburst as a self-contained SVG string (centred), `size` px square, with optional
  *  write-once labels and the rounds named at 12 o'clock. */
 export function renderSunburst(
-  arcs: LayoutArc[], color: ((arc: LayoutArc) => string) & { ink?: (arc: LayoutArc) => "light" | "dark" }, size: number,
+  arcs: LayoutArc[], color: ((arc: LayoutArc) => string) & { ink?: (arc: LayoutArc) => Ink }, size: number,
   { labels, rings = [], eliminated }: SunburstOptions = {},
 ): string {
   const c = size / 2;

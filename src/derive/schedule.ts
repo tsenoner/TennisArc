@@ -161,6 +161,10 @@ export function formatScheduledArc(start: number, nowSec: number): ArcSched {
  *  defaults until the real order of play lands — provisional, but exactly what SofaScore
  *  itself displays. `nowSec` is the wall-clock reference. Returns plain text with the court
  *  unescaped — escape at the HTML boundary. */
+/** A slot in a sentence or a list: formatScheduled's compact wording, with tomorrow spelled out. */
+export const slotWords = (start: number, nowSec: number): string =>
+  formatScheduled(start, null, { nowSec }).replace(/^Tmrw\b/, "Tomorrow");
+
 export function formatScheduled(start: number, court: string | null, opts: { nowSec: number; full?: boolean }): string {
   const date = new Date(start * 1000);
   const word = relativeDay(start, opts.nowSec, opts.full ?? false);

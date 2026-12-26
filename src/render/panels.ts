@@ -1,9 +1,9 @@
 // The list beside the wheel: what a live draw has on (or who won a finished one), then the three lens lists:
 // most time on court, seeds, nations. A player row pins that player; a match row opens that match.
 import { roundAbbrev } from "../derive/bracket";
-import { scoreLine } from "../derive/insight";
+import { OPEN_SLOT, scoreLine } from "../derive/insight";
 import { surname } from "../derive/player";
-import { formatScheduled, scheduledInfo } from "../derive/schedule";
+import { scheduledInfo, slotWords } from "../derive/schedule";
 import type { LeaderRow, NationRow, SeedProgress } from "../derive/standings";
 import {
   isUndecidedInPlay, isUpcoming, otherSide, setTiebreak, setWinner, winnerId,
@@ -39,10 +39,6 @@ export function onNow(s: Snapshot, nowSec: number): OnNow {
   };
 }
 
-/** A slot as the list words it: the compact form, with tomorrow spelled out. */
-const slotText = (start: number, nowSec: number): string =>
-  formatScheduled(start, null, { nowSec }).replace(/^Tmrw/, "Tomorrow");
-
 /** One side's games, a column per set, as on the match card: a set they took is bold, and the tiebreak
  *  number (the loser's points) sits on the loser's games. */
 const setColumns = (score: SetScore[] | null, side: Side): string =>
@@ -57,16 +53,16 @@ const setColumns = (score: SetScore[] | null, side: Side): string =>
  *  button says the same in a sentence. */
 function matchRow(s: Snapshot, m: Match, nowSec: number, kind: keyof OnNow): string {
   const slot = kind === "live" ? null : scheduledInfo(m, nowSec, s.tournament.slam);
-  const when = slot ? slotText(slot.start, nowSec) : "";
+  const when = slot ? slotWords(slot.start, nowSec) : "";
   const sides = [m.p1, m.p2].map((id) => s.players[id ?? ""]);
   const score = scoreLine(m.score, "p1");
   const label = `${s.rounds[m.roundIndex]?.name ?? "Match"}: ` +
-    sides.map((p) => (p ? surname(p.name) : "to be decided")).join(" against ") +
+    sides.map((p) => (p ? surname(p) : "to be decided")).join(" against ") +
     (score ? `, ${score}` : "") + (when ? `, ${kind === "suspended" ? "resumes " : ""}${when}` : "") +
     (slot?.court ? `, ${slot.court}` : "");
   const who = sides.map((p) => `<span class="on-p">` + (p
-    ? `${flagImg(p.country, 11, p.country)}<span class="nm">${escapeHtml(surname(p.name))}</span>${seedTag(p.seed)}`
-    : `<span class="nm on-tbd">To be decided</span>`) + `</span>`).join("");
+    ? `${flagImg(p.country, 11, p.country)}<span class="nm">${escapeHtml(surname(p))}</span>${seedTag(p.seed)}`
+    : `<span class="nm on-tbd">${OPEN_SLOT}</span>`) + `</span>`).join("");
   const end = kind === "next"
     ? `<span class="on-slot"><span>${escapeHtml(when)}</span>` +
       (slot?.court ? `<span class="on-court">${escapeHtml(slot.court)}</span>` : "") + `</span>`
@@ -98,7 +94,7 @@ export function renderChampionLine(s: Snapshot): string {
   if (!final?.winner || !champ) return "";
   const runnerUp = s.players[final[otherSide(final.winner)] ?? ""];
   const score = scoreLine(final.score, final.winner);
-  const told = runnerUp ? ` beat ${surname(runnerUp.name)} in the final` : " won the final";
+  const told = runnerUp ? ` beat ${surname(runnerUp)} in the final` : " won the final";
   // the score keeps to one line of its own when the sentence has to wrap: a set never breaks in two
   const how = final.status === "walkover" ? " by walkover"
     : (score ? `, <span class="champ-score">${escapeHtml(score)}</span>` : "") + (final.status === "retired" ? " (retired)" : "");

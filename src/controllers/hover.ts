@@ -60,7 +60,8 @@ export function createHover(root: HTMLElement, signal: AbortSignal): Hover {
     // escapers act on different layers and need not match byte-for-byte. The lit player's own corner
     // stays bright too: on touch every arc tap pins, so it would otherwise sit dimmed for good.
     litNodes = !ids.length ? [] : [...sunburst.querySelectorAll(ids.map((id) =>
-      `path.arc[data-occupant="${CSS.escape(id)}"], .corner[data-occupant="${CSS.escape(id)}"]`).join(", "))];
+      `path.arc[data-occupant="${CSS.escape(id)}"], .arc-label[data-occupant="${CSS.escape(id)}"], ` +
+      `.corner[data-occupant="${CSS.escape(id)}"]`).join(", "))];
     for (const n of litNodes) n.classList.add("arc-hl");
     sunburst.classList.toggle("arc-dim-mode", litNodes.length > 0);
   };
@@ -74,7 +75,7 @@ export function createHover(root: HTMLElement, signal: AbortSignal): Hover {
   let pair: Match | null = null;
 
   /** What a hover should light: the hovered player's own path — EXCEPT over the selected pair's own
-   *  arcs (list rows carry no data-match, so they can't false-positive), which keep both contenders
+   *  arcs (a list row has a data-match or a data-occupant, never both, so none can pass for one), which keep both contenders
    *  lit: the pointer sits on that exact arc right after the selecting tap, so previewing its occupant
    *  would instantly collapse the pair to the favourite alone. Off-target, the pin stays lit. */
   const hoverTarget = (el: HTMLElement | null): PathTarget => {

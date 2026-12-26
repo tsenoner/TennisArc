@@ -313,6 +313,13 @@ export function createApp(root: HTMLElement): () => void {
       if (section !== shown!.tree.id) { nav.setFocus(section); draw(); }
       return;
     }
+    if (tick) {
+      // Too thin to tell from its neighbours, let alone to hit the right one: go two rounds closer, with
+      // this player's path lit and their card open. The arc that opens a match is one tap away there.
+      // The zoom goes into history before the card does, so Back closes them in turn, one step each.
+      state.selected = undefined; state.pinnedId = undefined;
+      nav.setFocus(ancestorId(id, (nodeAt(shown!.tree, state.focusId ?? "")?.depth ?? 0) + 2));
+    }
     if (state.colorDim === "country") {
       // The Nations lens lights a nation instead of one player's path. A player with no known country
       // selects their "—" row.
@@ -320,13 +327,8 @@ export function createApp(root: HTMLElement): () => void {
       if (p) state.selectedCountry = nationOf(p.country);
       state.pinnedId = undefined;
     } else state.pinnedId = occupant || undefined;
-    if (tick) {
-      // Too thin to tell from its neighbours, let alone to hit the right one: go two rounds closer, with
-      // this player's path lit and their card open. The arc that opens a match is one tap away there.
-      state.selected = undefined;
-      nav.setFocus(ancestorId(id, (nodeAt(shown!.tree, state.focusId ?? "")?.depth ?? 0) + 2));
-      draw();
-    } else select({ matchId: match, nodeId: id });
+    if (tick) draw();
+    else select({ matchId: match, nodeId: id });
   }
 
   root.addEventListener("click", (e) => {

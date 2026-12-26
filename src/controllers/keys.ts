@@ -5,10 +5,12 @@
 // It reads the wheel from the DOM (path.arc[data-id]) and never asks how it was laid out. Ids are paths in
 // a binary tree: "r" is the centre, "r.0" and "r.1" its two children one ring out. A zoomed wheel draws
 // only part of that tree.
+import { parentId as parentOf } from "../derive/bracket";
 import { scoreLine } from "../derive/insight";
 import { surnameOf } from "../derive/player";
 import { isInProgress, otherSide, setWinner, type Match, type Snapshot } from "../model";
 import { renderTip, type CardModel } from "../render/readout";
+import { drawKey } from "./state";
 
 export const WHEEL_LABEL = "Draw. Arrow keys move between players, Enter opens a match.";
 const NOBODY = "No player here yet";
@@ -21,7 +23,6 @@ const MAX_NEWS = 3;
 type Arcs = ReadonlyMap<string, unknown>;
 
 const ringOf = (id: string): number => id.split(".").length;
-const parentOf = (id: string): string => id.slice(0, Math.max(0, id.lastIndexOf(".")));
 /** Clockwise order of two arcs in one ring. */
 const byPlace = (a: string, b: string): number => {
   const x = a.split("."), y = b.split(".");
@@ -54,10 +55,11 @@ export function moveTo(arcs: Arcs, from: string, key: string): string | undefine
 
 /** The tip's markup as a sentence or two: each line of it, with the seed said as a seed. */
 export function plainText(html: string): string {
-  const box = document.createElement("div");
-  box.innerHTML = html;
+  const template = document.createElement("template"); // inert: a flag in the tip is not fetched to be read out
+  template.innerHTML = html;
+  const box = template.content;
   for (const seed of box.querySelectorAll(".seed")) seed.textContent = `, seed ${seed.textContent}`;
-  const text = (el: Element): string => (el.textContent ?? "").replace(/\s+/g, " ").replace(/ ,/g, ",").trim();
+  const text = (el: Node): string => (el.textContent ?? "").replace(/\s+/g, " ").replace(/ ,/g, ",").trim();
   return (box.children.length ? [...box.children].map(text) : [text(box)]).filter(Boolean).join(". ");
 }
 
@@ -67,7 +69,7 @@ const roundOf = (s: Snapshot, m: Match): string => {
   const name = s.rounds[m.roundIndex]?.name ?? "";
   return name.charAt(0).toLowerCase() + name.slice(1);
 };
-const drawOf = (s: Snapshot): string => `${s.tour}:${s.tournament.year}:${s.tournament.slam}`;
+const drawOf = (s: Snapshot): string => drawKey({ tour: s.tour, year: s.tournament.year, slam: s.tournament.slam });
 
 /** The two players of a match and its round: "Zverev against Khachanov, semifinal". */
 function matchName(s: Snapshot, m: Match): string {

@@ -76,13 +76,13 @@ export function findPlayers(snap: Snapshot, typed: string, limit: number): Found
       const p = snap.players[id];
       const byName = startsWords(parts, nameTokens(name));
       if (!byName && !byCountry && !(seed != null && p.seed === seed)) continue;
-      all.push({ id, name, country: p.country, seed: p.seed, alive, reached: roundReached, marks: byName ? marksIn(name, parts) : [], byName });
+      all.push({ id, name, country: p.country, seed: p.seed, alive, reached: roundReached, marks: [], byName });
     }
   }
   const last = (n: number | null): number => n ?? 1e9; // the unseeded after every seed
   all.sort((a, b) => Number(b.byName) - Number(a.byName) || Number(b.alive) - Number(a.alive) ||
     last(a.seed) - last(b.seed) || a.name.localeCompare(b.name));
-  return { total: all.length, hits: all.slice(0, limit).map(({ byName: _, ...hit }) => hit) };
+  return { total: all.length, hits: all.slice(0, limit).map(({ byName, ...hit }) => ({ ...hit, marks: byName ? marksIn(hit.name, parts) : [] })) }; // marked only if shown
 }
 
 /** The match a player was last in: the latest round they played, are playing or are due to play. */

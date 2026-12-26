@@ -49,8 +49,10 @@
 .arc-label { fill: var(--arc-text); paint-order: stroke; stroke: var(--arc-halo); stroke-width: 2px;
   dominant-baseline: central; pointer-events: none; }
 /* a name on a coloured arc takes whichever ink reads on that colour (color.ts INK), with the other as its halo */
-.arc-label.ink-light { fill: #f4f8fc; stroke: rgba(4, 10, 16, .72); }
-.arc-label.ink-dark { fill: #0c1218; stroke: rgba(255, 255, 255, .8); }
+.arc-label.ink-light { fill: var(--ink-light); stroke: var(--ink-light-halo); }
+.arc-label.ink-dark { fill: var(--ink-dark); stroke: var(--ink-dark-halo); }
+/* an arc that has stepped back is near the page's colour, whatever its own: its name goes back to the theme's ink */
+.sunburst.arc-dim-mode .arc-label:not(.arc-hl) { fill: var(--arc-text); stroke: var(--arc-halo); }
 .arc-label.is-out { fill-opacity: .78; }   /* out of the draw: the name steps back, the colour stays */
 
 /* upcoming match: the on-arc order-of-play tag — teal like the card's start time; pointer-events:none and the

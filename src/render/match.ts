@@ -1,8 +1,8 @@
 // The match card: a scoreboard. Two player rows, one column per set, then what else is known about it.
 import type { MatchInsight } from "../derive/insight";
 import { surname } from "../derive/player";
-import { formatScheduled } from "../derive/schedule";
-import { isUpcoming, otherSide, setTiebreak, setWinner, type SetScore, type Side } from "../model";
+import { slotWords } from "../derive/schedule";
+import { isInProgress, isUpcoming, otherSide, setTiebreak, setWinner, type SetScore, type Side } from "../model";
 import { cardHead, escapeHtml, flagImg, icon, NEW_TAB, seedTag } from "./html";
 import { SHARE_BUTTON, SHARE_NOTE } from "./share";
 
@@ -21,10 +21,6 @@ const spoken = (sec: number): string => {
   const min = Math.round(sec / 60), h = Math.floor(min / 60), m = min % 60;
   return h ? `${h}h${m ? ` ${m}m` : ""}` : `${m}m`;
 };
-
-/** A slot as the header says it: formatScheduled's own wording, with tomorrow spelled out. */
-const slotWords = (start: number, nowSec: number): string =>
-  formatScheduled(start, null, { nowSec }).replace(/^Tmrw\b/, "Tomorrow");
 
 /** How the match stands, in words. Every state has some: the card never leaves it to a colour, a dot or a
  *  bare number. A live clock would be up to a refresh behind, so time on court is only said once play has
@@ -112,7 +108,7 @@ function statRow(label: string, v: [number, number] | null): string {
 function favouriteLine(ins: MatchInsight): string {
   if (!ins.favourite) return "";
   const { side, pct } = ins.favourite;
-  const over = ins.winner !== null || !(isUpcoming(ins.status) || ins.status === "live" || ins.status === "suspended");
+  const over = ins.winner !== null || !(isUpcoming(ins.status) || isInProgress(ins.status));
   const text = `${surname(ins[side].name)} ${over ? "was" : "is"} the ${pct}% favourite on ${ins.surface.toLowerCase()} Elo.`;
   return `<p class="mc-fav">${ins.upset ? "<b>Upset.</b> " : ""}${escapeHtml(text)}</p>`;
 }

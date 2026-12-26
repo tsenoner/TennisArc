@@ -37,8 +37,10 @@ describe("colours shared by the stylesheets, the wheel and the page shell", () =
   });
 
   it("the two inks color.ts chooses between are the wheel's text colours", () => {
-    expect(themes.dark["--arc-text"]).toBe(INK.light);
-    expect(themes.light["--arc-text"]).toBe(INK.dark);
+    expect(themes.dark["--ink-light"]).toBe(INK.light);
+    expect(themes.dark["--ink-dark"]).toBe(INK.dark);
+    expect(themes.dark["--arc-text"]).toBe("var(--ink-light)");
+    expect(themes.light["--arc-text"]).toBe("var(--ink-dark)");
   });
 
   it("ball yellow is one token, ringed dark, and never text on the light theme", () => {

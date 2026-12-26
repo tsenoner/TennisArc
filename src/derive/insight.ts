@@ -41,7 +41,7 @@ function feeder(s: Snapshot, m: Match, side: Side): Match | undefined {
  *  player's road both read it here, so they say the same. */
 export function openSlotName(s: Snapshot, m: Match, side: Side): string {
   const from = feeder(s, m, side);
-  const names = [from?.p1, from?.p2].map((id) => knownPlayer(s, id)).filter((p) => p !== null).map((p) => surname(p.name));
+  const names = [from?.p1, from?.p2].map((id) => knownPlayer(s, id)).filter((p) => p !== null).map((p) => surname(p));
   return names.length ? `Winner of ${names[0]} v ${names[1] ?? "to be decided"}` : OPEN_SLOT;
 }
 
