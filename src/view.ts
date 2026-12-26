@@ -63,6 +63,12 @@ export function renderView(state: AppState, snap: Snapshot, nowMs: number): View
   };
 }
 
+/** The wheel's outline, for the square it is about to fill: a ring per round of a full draw, out to where the
+ *  rim will be (the wheel leaves 8 of its 350 units as margin). Its own numbers, so it follows no change to
+ *  how the wheel is drawn; and no <svg>, so the chart's only one is always the wheel itself. */
+const RINGS = `<div class="loading-rings" aria-hidden="true">` +
+  Array.from({ length: 8 }, (_, i) => `<i style="inset:${(50 - (48.86 * (i + 1)) / 8).toFixed(2)}%"></i>`).join("") + `</div>`;
+
 /** The page while there is no draw to show: still loading, or failed with a way to retry. */
 export const renderPlaceholder = (state: AppState): View => ({
   title: "TennisArc", // don't keep naming a tournament the screen no longer shows
@@ -71,7 +77,8 @@ export const renderPlaceholder = (state: AppState): View => ({
     chart: state.loadFailed
       ? `<div class="loading load-error"><p>The draw didn’t load. Check your connection, then try again.</p>` +
         `<button class="btn retry" data-action="retry">Try again</button></div>`
-      : `<div class="loading" role="status">Loading the ${state.tour} draw</div>`,
+      : `<div class="loading" role="status">${RINGS}` +
+        `<p class="loading-note">Loading the ${state.tour === "WTA" ? "women’s" : "men’s"} draw</p></div>`,
     lens: renderLensBar(state.colorDim), card: "", list: "", foot: "",
   },
   card: null,

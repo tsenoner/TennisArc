@@ -152,7 +152,7 @@ describe("switching draws", () => {
     await mount("/atp/2026/wimbledon");
     on = true;
     click('[data-tour="WTA"]');
-    expect($(".loading")!.textContent).toContain("WTA");
+    expect($(".loading")!.textContent).toBe("Loading the women’s draw");
     expect(title()).toBe("TennisArc");
     await tick(20);
     expect(title()).toContain("WTA wimbledon 2026");
