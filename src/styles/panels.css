@@ -21,14 +21,12 @@
 .sp-row.on .nm { font-weight: 700; }
 .sp-tag { flex: none; color: var(--dim); font-size: var(--fs-xs); }
 .sp-tag.upset { color: var(--upset); }
-/* On the smallest phones a row can't hold a name, "unseeded", "upset", a rating and a round side by side:
-   "unseeded" goes under the name, in the height the row has anyway. Asked of the screen, not of the list
-   (a size container here made WebKit drop the list's scroll position on every redraw); the list is this
-   narrow only on an upright phone under 340px, since beside the wheel it is never under 300px. */
-@media (max-width: 339px) {
-  .sp-row .row-who { flex-direction: column; align-items: flex-start; gap: 0; }
-  .sp-row .row-who .sp-tag { line-height: 1.1; }
-}
+/* "unseeded" sits under its name, in the height the row has anyway: beside it, a narrow list (a small
+   phone, or the 300px column beside the wheel) had no room left for the name between the rank and
+   "upset", the rating and the round. One rule at every width: a size container on this list made WebKit
+   drop the list's scroll position on every redraw. */
+.sp-row .row-who { flex-direction: column; align-items: flex-start; gap: 0; }
+.sp-row .row-who .sp-tag { line-height: 1.1; }
 .sp-meta { display: inline-flex; align-items: center; gap: 10px; white-space: nowrap; font-size: var(--fs-s); font-variant-numeric: tabular-nums; }
 .sp-elo { color: var(--dim); }
 .sp-rd { min-width: 38px; text-align: right; color: var(--dim); font-size: var(--fs-s); }
