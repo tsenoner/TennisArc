@@ -19,7 +19,16 @@
   .side { overflow: visible; max-width: 640px; margin-inline: auto; padding-inline: 8px; }
 }
 
-.loading { height: 100%; display: flex; align-items: center; justify-content: center; color: var(--dim); }
+/* Until the draw arrives its square already holds the wheel's outline, so nothing moves when it does. The
+   note sits where the champion's name will. Both fade in once: a draw that arrives quickly never flashes them. */
+.loading { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: var(--dim); }
+.loading-rings { position: absolute; inset: 0; }
+.loading-rings i { position: absolute; border: 1px solid var(--line); border-radius: 50%; }
+.loading-note { position: relative; padding: 3px 10px; border-radius: 999px; background: var(--bg); font-size: var(--fs-xs); }
+@keyframes loading-in { from { opacity: 0; } }
+@media (prefers-reduced-motion: no-preference) {
+  .loading-rings, .loading-note { animation: loading-in .6s ease-out both; }
+}
 .load-error { flex-direction: column; gap: 14px; text-align: center; padding: 0 24px; }
 
 .status { padding: 16px 2px 4px; color: var(--dim); font-size: var(--fs-xs); }

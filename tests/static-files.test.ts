@@ -31,3 +31,19 @@ describe("public/manifest.webmanifest", () => {
     for (const { src } of manifest.icons) expect(statSync(pub(src)).size, src).toBeGreaterThan(0);
   });
 });
+
+describe("index.html", () => {
+  const html = readFileSync(new URL("../index.html", import.meta.url), "utf8");
+
+  it("links only to icons and a manifest that exist", () => {
+    const linked = [...html.matchAll(/<link rel="(?:icon|apple-touch-icon|manifest)" href="\/([^"]+)"/g)].map((m) => m[1]);
+    expect(linked).toEqual(["manifest.webmanifest", "favicon.ico", "logo.svg", "apple-touch-icon-180x180.png"]);
+    for (const file of linked) expect(statSync(pub(file)).size, file).toBeGreaterThan(0);
+  });
+
+  it("says what the page is before any script has run, and when none will", () => {
+    expect(html).toMatch(/<title>TennisArc<\/title>/);
+    expect(html).toMatch(/<meta name="description" content="[^"]{50,160}" \/>/);
+    expect(html).toMatch(/<noscript><p[^>]*>[^<]*JavaScript[^<]*<\/p><\/noscript>/);
+  });
+});
