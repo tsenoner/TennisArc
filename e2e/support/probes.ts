@@ -338,13 +338,13 @@ export function installProbes(): void {
     }
     if (!text) return [...found];
 
-    // Text that lies outside a box that cuts it off, on any side. The checks above ask a box how much it
-    // holds, and a box only counts what can be scrolled to: not what is past its left or its top edge, nor
-    // what a sealed-off box inside it lets out (the match card is one: it is a size container). So here
-    // each box of text is held against every box that clips it, on the way up the page. A box placed with
-    // position: absolute is clipped by the box it is placed in and by those round that one, a fixed one by
-    // the screen alone. Where a box scrolls, the text has to be within what can be scrolled to, and the
-    // boxes round that one are no longer asked: what they cut is the scroller, not the text.
+    // Text that lies outside a box that cuts it off, on any side. The checks above ask a box how wide
+    // what it holds is, and a box counts only what it could scroll to: that misses what is past its left
+    // edge, and whatever is cut from above or from below. So here each box of text is held against every
+    // box that clips it, on the way up the page. A box placed with position: absolute is clipped by the
+    // box it is placed in and by those round that one, a fixed one by the screen alone. Where a box
+    // scrolls, the text has to be within what can be scrolled to, and the boxes round that one are no
+    // longer asked: what they cut is the scroller, not the text.
     const facts = new Map<Element, { x: string; y: string; position: string; places: boolean; placesFixed: boolean }>();
     const fact = (e: Element): { x: string; y: string; position: string; places: boolean; placesFixed: boolean } => {
       let f = facts.get(e);
