@@ -24,9 +24,10 @@ export interface NameReport {
   /** What each box shows, in the order of the page: "Davidovich Fokina", or "D-Fokina" where that is all
    *  the line holds. */
   shown: string[];
-  /** The boxes with something after the name on its line, each as its row and what follows it there:
-   *  "button.row.ct-pl span.sp-rd". Only these were looked at for a name running into its neighbour. */
-  beside: string[];
+  /** Every box, in the order of the page: the name, its row, and everything after the name on its line
+   *  there, which is what the name was held against: ["span.seed", "td.mc-set.won", "td.mc-set"]. A name
+   *  with nothing after it was held against nothing, and cannot have been seen to run into anything. */
+  beside: { name: string; row: string; after: string[] }[];
 }
 export interface WheelReport {
   /** The side of the wheel's square on screen, and screen pixels per unit of its drawing (1 when px-true). */
@@ -35,15 +36,24 @@ export interface WheelReport {
    *  without their outlines. Negative where an arc is drawn past the square. */
   short: { left: number; top: number; right: number; bottom: number };
   arcs: number; ticks: number; labels: number;
-  /** The labels among them that are written straight: outwards along a spoke, or across the centre disc. */
-  spokes: number;
+  /** The labels among them that are written straight (outwards along a spoke, or across the centre disc),
+   *  and those written along their ring. The rest are the rounds' names at 12 o'clock. */
+  spokes: number; rings: number;
+  /** Players shown on the wheel by their flag: the country lens writes no names. */
+  flags: number;
   /** Players written on the wheel by name. */
   named: number;
   /** The smallest label, in pixels on screen. */
   minFont: number;
-  /** Labels longer than the room they were given: "Auger-Aliassime 71>64" for one written along its ring,
-   *  "Kecmanović runs out of its arc (r.0.0.0.0.0.0.1)" for one written along a spoke. */
+  /** Labels that do not fit where they are written, each with its text and its arc. Along a spoke or across
+   *  the centre: '"Kecmanović" runs out of its arc (r.0.0.0.0.0.0.1): of its letters' box (52.3 by 9.0px),
+   *  the top at its last letter lies outside'. Along its ring: '"Auger-Aliassime" along its ring is 71.0px
+   *  long, on a path of 64.0px', '"Mochizuki" along its ring: 5 of its 9 letters are not drawn (they are past
+   *  an end of its path)', and letters that are not over the label's arc. And a straight label whose letters
+   *  are not on its line: '"Ruud" is 4.6px off the line it is set on'. */
   spilled: string[];
+  /** Labels that cannot be read where they are: written upside down, or from right to left. */
+  turned: string[];
 }
 export interface FocusReport {
   /** What has the keyboard focus, as focus() says it. */
@@ -80,8 +90,17 @@ export interface Probes {
   /** `of`: a selector for the controls this state of the page is about (the rows of the draw menu, the
    *  search's suggestions), so that a test can see they were among those measured. */
   targets(of?: string): TargetReport;
-  names(): NameReport;
+  /** `within`: one part of the page (a card, a single name) to be asked about alone. The names in it are
+   *  judged, and held against what else is in it. */
+  names(within?: ParentNode): NameReport;
   cutText(): string[];
+  /** What clips or scrolls sideways and holds something wider than itself, and by how much: "WIDER
+   *  div.find-list holds something 60px wider than itself (468px in 408px), and scrolls sideways". The
+   *  page, the stage and the side column are asked whatever their overflow, in words of their own. A box
+   *  of text that is cut short is not listed here: that is cutText()'s to say, with the text. */
+  wider(): string[];
+  /** How wide a text would be on one line, in the type of the element it is in. */
+  lineWidth(inside: Element, text: string): number;
   wheel(): WheelReport;
   /** What has the keyboard focus: "BODY" when nothing has, and ending in " HIDDEN" when it can't be seen. */
   focus(): string;
@@ -196,16 +215,22 @@ export function installProbes(): void {
     return { coarse, least, checked: controls.length, small, among: of ? controls.filter((e) => e.matches(of)).length : 0 };
   };
 
-  const names: Probes["names"] = () => {
-    const problems: string[] = [], showing: string[] = [], beside: string[] = [];
+  /** The forms a name box falls back to when the whole name doesn't fit: the short one and, where there is
+   *  a third, the shorter one ("" where there is none), with the box that holds those two. */
+  const shorterForms = (box: HTMLElement): { less: HTMLElement | null; short: string; shorter: string } => {
+    // a name with a third form keeps its two shorter ones on a box of their own, where the short one would be
+    const less = box.querySelector<HTMLElement>(":scope > .fit-less");
+    return { less, short: (less ?? box).dataset.short ?? "", shorter: less?.dataset.shorter ?? "" };
+  };
+
+  const names: Probes["names"] = (within = document) => {
+    const problems: string[] = [], showing: string[] = [], beside: NameReport["beside"] = [];
     let boxes = 0;
-    for (const box of document.querySelectorAll<HTMLElement>(".fit")) {
+    for (const box of within.querySelectorAll<HTMLElement>(".fit")) {
       if (!shown(box)) continue;
       boxes++;
       const full = box.querySelector<HTMLElement>(".nm-full")!;
-      // a name with a third form keeps its two shorter ones on a box of their own, where the short one would be
-      const less = box.querySelector<HTMLElement>(":scope > .fit-less");
-      const short = (less ?? box).dataset.short ?? "", shorter = less?.dataset.shorter ?? "";
+      const { less, short, shorter } = shorterForms(box);
       const b = box.getBoundingClientRect(), f = full.getBoundingClientRect();
       const where = named(box.closest("button, li, tr") ?? box);
       // the whole name is on the box's one line; when it doesn't fit there it wraps out of sight
@@ -218,10 +243,10 @@ export function installProbes(): void {
       if (less && !whole) {
         // the shorter one has no width while the short one shows, and the line to itself when it doesn't
         const taken = parseFloat(getComputedStyle(less, "::before").width), line = less.getBoundingClientRect().width;
-        const needs = lineWidth(box, short);
         if (taken <= 1.5) has = line;
         else {
           [form, has] = [shorter, taken];
+          const needs = lineWidth(box, short);
           if (needs <= line - taken + 1) problems.push(`BOTH FORMS ${where} "${shorter}" beside "${short}"`);
           if (needs < box.clientWidth - 1.5) problems.push(`SHORTER THAN IT HAS TO BE ${where} "${shorter}" for "${short}" ${room(needs)}`);
         }
@@ -230,101 +255,285 @@ export function installProbes(): void {
       // the form that shows has to be whole: after the last one there is only an ellipsis
       const needs = whole ? 0 : lineWidth(box, form);
       if (needs > has + 1) problems.push(`SHORT NAME CUT ${where} "${form}" ${room(needs, has)}`);
-      // What follows the name on its line, wherever the name is: the next thing in its row that can be seen
-      // and stands on the same line. Its bar in the court-time list, its figures in the seed list, the round
-      // in a nation's list, the seed, the tick or the first set on the match card. ("unseeded" is in the
-      // row too, but under the name, not on its line.)
+      // What stands after the name on its line, wherever the name is: everything later in its row that can
+      // be seen and is level with it. Its bar and its time in the court-time list, its figures in the seed
+      // list, the round in a nation's list; on the match card the seed, the serve mark and the tick, which
+      // move with the name, and then every set and the points, which do not. ("unseeded" is in the row
+      // too, but under the name, not on its line.) The name may not reach into any of them, and the one it
+      // reaches furthest into is the one named.
       const row = box.closest("li, tr") ?? box.closest("button") ?? box;
-      const next = [...row.querySelectorAll("*")].find((e) => {
-        if (!(box.compareDocumentPosition(e) & Node.DOCUMENT_POSITION_FOLLOWING) || box.contains(e) || !shown(e) || e.closest(".sr-only")) return false;
+      const after = [...row.querySelectorAll("*")].filter((e) => {
+        if (!within.contains(e) || !(box.compareDocumentPosition(e) & Node.DOCUMENT_POSITION_FOLLOWING) || box.contains(e)) return false;
+        if (!shown(e) || e.closest(".sr-only")) return false;
         const r = e.getBoundingClientRect();
         // on the same line: more than half of the lower of the two is level with the other
         return r.width > 0 && r.height > 0 && Math.min(b.bottom, r.bottom) - Math.max(b.top, r.top) > Math.min(b.height, r.height) / 2;
       });
-      if (!next) continue;
-      beside.push(`${where} ${named(next)}`);
-      const into = b.right - next.getBoundingClientRect().left;
-      if (into > 0.5) problems.push(`OVERLAP ${where} "${full.textContent}" runs ${Math.round(into)}px into ${named(next)}`);
+      beside.push({ name: full.textContent!, row: where, after: after.map(named) });
+      let into = 0.5, worst: Element | null = null;
+      for (const e of after) {
+        const reach = b.right - e.getBoundingClientRect().left;
+        if (reach > into) [into, worst] = [reach, e];
+      }
+      if (worst) problems.push(`OVERLAP ${where} "${full.textContent}" runs ${Math.round(into)}px into ${named(worst)}`);
     }
     return { boxes, problems, shown: showing, beside };
   };
 
-  const cutText: Probes["cutText"] = () => {
+  /** What both probes below are made of: one walk over everything on the page that shows. `text` is
+   *  whether text is judged too (cutText) or only what is wider than its box (wider). */
+  const boxes = (text: boolean): string[] => {
     const found = new Set<string>();
-    // the app, and whatever sits beside it on the page: Help, the search
-    const roots = new Set([document.querySelector("#app"), ...document.body.children]);
-    for (const root of roots) {
-      for (const el of root?.querySelectorAll<HTMLElement>("*") ?? []) {
-        if (!shown(el) || el.closest(".sr-only, svg")) continue;
-        const style = getComputedStyle(el);
-        if (el.classList.contains("fit")) {
-          // a name box is cut by design when the whole name doesn't fit; its shortest form must not be
-          const less = el.querySelector<HTMLElement>(":scope > .fit-less");
-          const shortest = less ? less.dataset.shorter! : el.dataset.short ?? "";
-          if (lineWidth(el, shortest) > el.clientWidth + 1) found.add(`${named(el)}: "${shortest}"`);
-          continue;
-        }
-        if (el.closest(".fit, .dd-now")) continue;
-        // A box that ends its text in an ellipsis is judged whatever else it holds: a flag, a seed, a
-        // letter in bold. The opponent on a player's road and a search suggestion are boxes like that.
-        // Any other box is judged by its own text alone: one with elements in it is judged through them.
-        const clips = el.childElementCount
-          ? style.textOverflow === "ellipsis" && style.overflowX !== "visible"
-          : style.textOverflow === "ellipsis" || style.overflowX === "hidden";
-        if (el.childElementCount && !clips) continue;
-        const text = seen(el);
-        if (!text) continue;
-        const what = `${named(el)}: "${text.slice(0, 30)}"`;
-        if (clips && el.scrollWidth > el.clientWidth + 1) found.add(`CUT ${what} (${el.scrollWidth}px in ${el.clientWidth}px)`);
-        if (el.childElementCount) continue;
-        if (style.overflowX === "visible" && style.display !== "inline" && el.scrollWidth > el.clientWidth + 2) found.add(`SPILLS ${what}`);
+    // The boxes whose lines hold text, each with the place its text has on screen. A piece of text
+    // belongs to the nearest box round it that is a box of its own: a letter in bold or a seed is part of
+    // its line, and what holds the line is judged, whatever else it holds (a flag, a seed, an icon). Text
+    // for a screen reader alone is no text here, and the wheel's drawing is wheel.spec.ts's.
+    const lines = new Map<Element, { left: number; top: number; right: number; bottom: number }>();
+    const range = document.createRange(), walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    for (let node = walk.nextNode(); node; node = walk.nextNode()) {
+      let box = node.parentElement!;
+      if (!node.nodeValue!.trim() || box.closest(".sr-only, svg")) continue;
+      range.selectNodeContents(node);
+      const r = range.getBoundingClientRect();
+      if (!range.getClientRects().length) continue; // not laid out: in something hidden
+      while (box.parentElement && /^(inline|contents)$/.test(getComputedStyle(box).display)) box = box.parentElement;
+      // (nor is what a closed section of Help holds drawn, but Chromium gives it a place all the same)
+      if (box.checkVisibility?.() === false) continue;
+      const had = lines.get(box);
+      lines.set(box, had
+        ? { left: Math.min(had.left, r.left), top: Math.min(had.top, r.top), right: Math.max(had.right, r.right), bottom: Math.max(had.bottom, r.bottom) }
+        : { left: r.left, top: r.top, right: r.right, bottom: r.bottom });
+    }
+    const clipsX = (style: CSSStyleDeclaration): boolean => style.overflowX === "hidden" || style.overflowX === "clip";
+    // the three that are asked whatever their overflow, in words of their own: beside the wheel the side
+    // column is what scrolls and under it the stage is (stage.css), and something too wide in one of them
+    // makes the page no wider
+    const stage = document.querySelector(".stage"), side = document.querySelector(".side");
+
+    for (const el of document.querySelectorAll<HTMLElement>("*")) {
+      if (!shown(el) || el.closest(".sr-only, svg")) continue;
+      const style = getComputedStyle(el);
+      if (el.classList.contains("fit")) {
+        // a name box is cut by design when the whole name doesn't fit; its shortest form must not be
+        const { less, short, shorter } = shorterForms(el), shortest = less ? shorter : short, needs = text ? lineWidth(el, shortest) : 0;
+        if (needs > el.clientWidth + 1) found.add(`CUT ${named(el)}: its shortest form "${shortest}" (${Math.round(needs)}px in ${el.clientWidth}px)`);
+        continue;
+      }
+      // (the draw's title is cut by design too, and has its own rule below)
+      if (el.closest(".fit, .dd-now")) continue;
+      const over = el.scrollWidth - el.clientWidth, room = `(${el.scrollWidth}px in ${el.clientWidth}px)`;
+      // A box of text is judged by its text. One that holds text in its own lines is, whatever else it
+      // holds; so is one that ends its text in an ellipsis, wherever in it the text is. Cut: it clips
+      // sideways, with or without an ellipsis, and holds more than it shows. Spilt: it does not clip, and
+      // what it holds runs out of it, over whatever is next to it.
+      const ofText = lines.has(el) || (style.textOverflow === "ellipsis" && style.overflowX !== "visible" && !!seen(el));
+      if (ofText && text) {
+        const what = `${named(el)}: "${seen(el).slice(0, 30)}"`;
+        if (clipsX(style) && over > 1) found.add(`CUT ${what} ${room}`);
+        if (style.overflowX === "visible" && style.display !== "inline" && over > 1) found.add(`SPILLS ${what} ${room}`);
+      }
+      // Nothing that clips or scrolls sideways may hold something wider than itself: what is past its edge
+      // is cut off, or the box scrolls sideways. (A box of text that clips has just been judged, as text.)
+      if (el === document.documentElement) {
+        if (el.scrollWidth > innerWidth + 1) found.add(`PAGE wider than the screen: ${el.scrollWidth} > ${innerWidth}`);
+      } else if (el === stage) {
+        if (over > 1) found.add(`STAGE scrolls sideways: ${el.scrollWidth} > ${el.clientWidth}`);
+      } else if (el === side) {
+        if (over > 1) found.add(`SIDE column holds something wider than itself: ${el.scrollWidth} > ${el.clientWidth}`);
+      } else if (style.overflowX !== "visible" && over > 1 && !(ofText && clipsX(style))) {
+        // (by design, and the one thing that is: a block of code in Help scrolls sideways where a line of
+        // it is longer than the sheet, because a command is not to be wrapped: `.help-body pre`, help.css)
+        if (el.matches(".help-body pre") && !clipsX(style)) continue;
+        found.add(`WIDER ${named(el)} holds something ${over}px wider than itself ${room}, and ${clipsX(style) ? "cuts it off" : "scrolls sideways"}`);
       }
     }
-    if (document.documentElement.scrollWidth > innerWidth + 1) found.add(`PAGE wider than the screen: ${document.documentElement.scrollWidth} > ${innerWidth}`);
-    const stage = document.querySelector(".stage");
-    if (stage && stage.scrollWidth > stage.clientWidth + 1) found.add(`STAGE scrolls sideways: ${stage.scrollWidth} > ${stage.clientWidth}`);
-    // beside the wheel the side column is what scrolls (stage.css): something too wide in it makes neither
-    // the page nor the stage any wider
-    const side = document.querySelector(".side");
-    if (side && side.scrollWidth > side.clientWidth + 1) found.add(`SIDE column holds something wider than itself: ${side.scrollWidth} > ${side.clientWidth}`);
+    if (!text) return [...found];
+
+    // Text that lies outside a box that cuts it off, on any side. The checks above ask a box how wide
+    // what it holds is, and a box counts only what it could scroll to: that misses what is past its left
+    // edge, and whatever is cut from above or from below. So here each box of text is held against every
+    // box that clips it, on the way up the page. A box placed with position: absolute is clipped by the
+    // box it is placed in and by those round that one, a fixed one by the screen alone. Where a box
+    // scrolls, the text has to be within what can be scrolled to, and the boxes round that one are no
+    // longer asked: what they cut is the scroller, not the text.
+    const facts = new Map<Element, { x: string; y: string; position: string; places: boolean; placesFixed: boolean }>();
+    const fact = (e: Element): { x: string; y: string; position: string; places: boolean; placesFixed: boolean } => {
+      let f = facts.get(e);
+      if (!f) {
+        const s = getComputedStyle(e);
+        const placesFixed = s.transform !== "none" || s.filter !== "none" || s.perspective !== "none" ||
+          /paint|layout|strict|content/.test(s.contain) || /transform|filter|perspective/.test(s.willChange);
+        facts.set(e, f = { x: s.overflowX, y: s.overflowY, position: s.position, places: placesFixed || s.position !== "static", placesFixed });
+      }
+      return f;
+    };
+    const page = document.documentElement;
+    for (const [holder, place] of lines) {
+      if (!shown(holder) || holder.closest(".fit, .dd-now")) continue;
+      const what = `${named(holder)}: "${seen(holder).slice(0, 30)}"`;
+      const out = (by: number, edge: string, of: string): void => {
+        if (by > 1) found.add(`CUT ${what} reaches ${Math.round(by)}px over the ${edge} edge of ${of}`);
+      };
+      // what is left of the text to see, on the way up: a box that cuts some of it off leaves the boxes
+      // round it only the rest to cut
+      const at = { ...place };
+      let across = true, down = true, via = "static";
+      for (let box: Element | null = holder; box && box !== page && (across || down); box = box.parentElement) {
+        const f = fact(box);
+        if (box !== holder && ((via === "fixed" && !f.placesFixed) || (via === "absolute" && !f.places))) continue;
+        via = f.position;
+        const r = box.getBoundingClientRect(), left = r.left + box.clientLeft, top = r.top + box.clientTop;
+        if (across && f.x !== "visible") {
+          if (f.x === "hidden" || f.x === "clip") {
+            const right = left + box.clientWidth, of = `${named(box)}, which cuts it off`;
+            out(left - at.left, "left", of);
+            // (on the right a box of text that clips is asked how much it holds, above: once is enough)
+            if (!lines.has(box)) out(at.right - right, "right", of);
+            [at.left, at.right] = [Math.max(at.left, left), Math.min(at.right, right)];
+          } else {
+            const start = left - box.scrollLeft, of = `what ${named(box)} can be scrolled to`;
+            out(start - at.left, "left", of);
+            out(at.right - (start + box.scrollWidth), "right", of);
+            across = false;
+          }
+        }
+        if (down && f.y !== "visible") {
+          if (f.y === "hidden" || f.y === "clip") {
+            const bottom = top + box.clientHeight, of = `${named(box)}, which cuts it off`;
+            out(top - at.top, "top", of);
+            out(at.bottom - bottom, "bottom", of);
+            [at.top, at.bottom] = [Math.max(at.top, top), Math.min(at.bottom, bottom)];
+          } else {
+            const start = top - box.scrollTop, of = `what ${named(box)} can be scrolled to`;
+            out(start - at.top, "top", of);
+            out(at.bottom - (start + box.scrollHeight), "bottom", of);
+            down = false;
+          }
+        }
+      }
+      // and the screen: a page that is locked shows what is on it and nothing else (base.css); one that
+      // scrolls, as far as it scrolls
+      const locked = fact(page).x !== "visible", of = locked ? "the screen" : "what the page can be scrolled to";
+      if (across) {
+        out((locked ? 0 : -scrollX) - at.left, "left", of);
+        out(at.right - (locked ? page.clientWidth : page.scrollWidth - scrollX), "right", of);
+      }
+      if (down) {
+        out((locked ? 0 : -scrollY) - at.top, "top", of);
+        out(at.bottom - (locked ? page.clientHeight : page.scrollHeight - scrollY), "bottom", of);
+      }
+    }
     const title = document.querySelector<HTMLElement>(".dd-now");
     if (title?.clientHeight && title.querySelector(".nm-short")!.scrollWidth > title.clientWidth + 1) found.add("CUT the draw's title");
     return [...found];
   };
 
+  const wider: Probes["wider"] = () => boxes(false);
+  const cutText: Probes["cutText"] = () => boxes(true);
+
   const wheel: Probes["wheel"] = () => {
     const chart = document.querySelector<HTMLElement>(".chart")!, svg = chart.querySelector<SVGSVGElement>(":scope > svg")!;
     const scale = svg.getBoundingClientRect().width / svg.viewBox.baseVal.width;
     const texts = [...svg.querySelectorAll<SVGTextElement>("text")];
-    const spilled: string[] = [];
-    let spokes = 0;
+    const spilled: string[] = [], turned: string[] = [];
+    let spokes = 0, rings = 0;
+    // How much of a line of type counts as its letters, above and below the line through the middle of its
+    // box, as a share of the type's size: 0.36 is a capital letter or a digit (they are 0.70 to 0.73 of the
+    // size high in the faces the suite draws in, and the labels are set with their middle on the line). The
+    // box a browser gives for the line is higher, 1.04 to 1.26 of the size, with room for the tails of g and y
+    // and for accents over capitals, and that box does not fit in the app as it is: a label's size is the
+    // width of its arc at the label's middle (arc-label.ts), and towards the centre of the wheel an arc gets
+    // narrower. The tightest label of all has 0.42 of its size either side of its line at the end nearer
+    // the centre (a time in the outermost ring a phone writes on, in the draw not yet played), so tails and
+    // accents are not counted.
+    const LETTERS = 0.36;
+    // Whether a point lies in an arc's own shape. Its shape, because the thick outline of a match in play next
+    // to it takes a press two pixels into its neighbours. Chromium says no for some points that are in it:
+    // those in a band two millionths of a pixel thin just above the level of a place where two pieces of the
+    // curve of an outline meet. The level line through the middle of the centre disc is such a place, the
+    // final's time is written along exactly that line, and whether the sums put its end in the band depends
+    // on where on the screen the wheel is. So a point found outside is asked about again a thousandth of a
+    // pixel lower.
+    const within = (arc: SVGGeometryElement, at: DOMPoint): boolean =>
+      arc.isPointInFill(at) || arc.isPointInFill(new DOMPoint(at.x, at.y + 0.001));
     for (const text of texts) {
-      // a label along its ring is set on a path of exactly the room it has: letters past the end are not drawn
+      // a round's name stands in the opening at 12 o'clock, over no arc
+      if (!text.classList.contains("arc-label")) continue;
+      const said = `"${text.textContent}"`, toScreen = text.getScreenCTM()!, whose = text.dataset.occupant;
+      // The arc a label is on is the one under its middle. A label that says whose arc it is on has to be on
+      // an arc of theirs (the final's time in the centre says nobody's).
+      const arcUnder = (x: number, y: number): { arc: SVGGeometryElement | null; under: Element | null } => {
+        const at = new DOMPoint(x, y).matrixTransform(toScreen), under = document.elementFromPoint(at.x, at.y);
+        return { arc: under instanceof SVGGeometryElement && under.matches("path.arc") && (!whose || under.dataset.occupant === whose) ? under : null, under };
+      };
       const along = text.querySelector("textPath")?.getAttribute("href");
       const path = along ? svg.querySelector<SVGPathElement>(along) : null;
       if (path) {
+        // A label along its ring is set on a path of exactly the room it has, from its middle. A letter whose
+        // middle is past an end of the path is not drawn at all: Chromium still counts it, with a box of no
+        // size, and WebKit counts only the letters it drew.
+        rings++;
         const room = path.getTotalLength(), needs = text.getComputedTextLength();
-        if (needs > room + 0.5) spilled.push(`${text.textContent} ${needs.toFixed(1)}>${room.toFixed(1)}`);
+        if (needs > room + 0.5) spilled.push(`${said} along its ring is ${needs.toFixed(1)}px long, on a path of ${room.toFixed(1)}px`);
+        const letters = text.textContent!, drawn: number[] = [];
+        for (let i = 0; i < text.getNumberOfChars(); i++) {
+          const box = text.getExtentOfChar(i);
+          if (box.width > 0 || box.height > 0) drawn.push(i);
+        }
+        if (drawn.length < letters.length)
+          spilled.push(`${said} along its ring: ${letters.length - drawn.length} of its ${letters.length} letters are not drawn (they are past an end of its path)`);
+        if (!drawn.length) continue;
+        const middle = path.getPointAtLength(room / 2), { arc, under } = arcUnder(middle.x, middle.y);
+        if (!arc) { spilled.push(`${said} along its ring is not over its arc, but over ${under ? named(under) : "nothing"}`); continue; }
+        // Every letter that is drawn has to be over that arc: the point of its line half way between where
+        // the letter begins and where it ends. (Whether the letters stand on their line or beside it is seen
+        // on the straight labels alone: for a letter on a curve WebKit gives the same box either way.)
+        const toArc = arc.getScreenCTM()!.inverse().multiply(toScreen);
+        const off = drawn.filter((i) => {
+          const from = text.getStartPositionOfChar(i), to = text.getEndPositionOfChar(i);
+          return !within(arc, new DOMPoint((from.x + to.x) / 2, (from.y + to.y) / 2).matrixTransform(toArc));
+        });
+        if (off.length)
+          spilled.push(`${said} along its ring: ${off.length} of its ${letters.length} letters are not over its arc (${arc.dataset.id}), "${letters[off[0]]}" (letter ${off[0] + 1}) the first of them`);
+        // And it has to read from left to right: on the lower half of the wheel a label runs the other way
+        // round its ring for that. Letters stand upright on the line they follow, so one that runs
+        // leftwards is upside down as well.
+        const first = text.getStartPositionOfChar(drawn[0]), last = text.getEndPositionOfChar(drawn[drawn.length - 1]);
+        const from = new DOMPoint(first.x, first.y).matrixTransform(toScreen), to = new DOMPoint(last.x, last.y).matrixTransform(toScreen);
+        if (to.x <= from.x)
+          turned.push(`${said} along its ring runs from right to left, upside down: its last letter ends ${(from.x - to.x).toFixed(1)}px to the left of where its first begins (${arc.dataset.id})`);
         continue;
       }
-      // a round's name stands in the opening at 12 o'clock, over no arc
-      if (!text.classList.contains("arc-label") || along) continue;
       // Any other label is written straight, from its middle: outwards along a spoke through the middle of
       // its arc, or across the centre disc (arc-label.ts). Nothing cuts it, so one that is too long lies over
-      // the next ring. Its arc is the one under its middle, and its two ends have to be over that arc too: the
-      // points half a pixel in from each end, the same half pixel a label along its ring is allowed. Whether
-      // an end is over the arc is asked of the arc's own shape, because the thick outline of a match in play
-      // next to it takes a press two pixels into its neighbours.
+      // the next ring, and one that is off its line over the arc beside it. So the box of its letters has to
+      // be over its arc: its four corners, and the two ends of the line through its middle (an arc bends, and
+      // where it bends towards the label the middle of an end is the first of it to leave). The ends are taken
+      // half a pixel in, the same half pixel a label along its ring is allowed.
       spokes++;
-      const box = text.getBBox(), toScreen = text.getScreenCTM()!, across = box.y + box.height / 2;
-      const middle = new DOMPoint(box.x + box.width / 2, across).matrixTransform(toScreen);
-      const under = document.elementFromPoint(middle.x, middle.y), whose = text.dataset.occupant;
-      // (a label that says whose arc it is on has to be on an arc of theirs: the final's time in the centre says nobody's)
-      const arc = under instanceof SVGGeometryElement && under.matches("path.arc") && (!whose || under.dataset.occupant === whose) ? under : null;
-      const toArc = arc?.getScreenCTM()!.inverse().multiply(toScreen);
-      const inside = (x: number): boolean => arc!.isPointInFill(new DOMPoint(x, across).matrixTransform(toArc));
-      if (!arc) spilled.push(`${text.textContent} is not over its arc, but over ${under ? named(under) : "nothing"}`);
-      else if (!inside(box.x + 0.5) || !inside(box.x + box.width - 0.5)) spilled.push(`${text.textContent} runs out of its arc (${arc.dataset.id})`);
+      const box = text.getBBox(), line = box.y + box.height / 2, reach = LETTERS * parseFloat(getComputedStyle(text).fontSize);
+      const { arc, under } = arcUnder(box.x + box.width / 2, line);
+      if (!arc) spilled.push(`${said} is not over its arc, but over ${under ? named(under) : "nothing"}`);
+      else {
+        const toArc = arc.getScreenCTM()!.inverse().multiply(toScreen);
+        const outside = [["first", box.x + 0.5], ["last", box.x + box.width - 0.5]].flatMap(([letter, x]) =>
+          [["top", line - reach], ["middle", line], ["foot", line + reach]]
+            .filter(([, y]) => !within(arc, new DOMPoint(x as number, y as number).matrixTransform(toArc)))
+            .map(([part]) => `the ${part} at its ${letter} letter`));
+        if (outside.length)
+          spilled.push(`${said} runs out of its arc (${arc.dataset.id}): of its letters' box (${box.width.toFixed(1)} by ${(2 * reach).toFixed(1)}px), ${outside.join(", ")} ${outside.length > 1 ? "lie" : "lies"} outside`);
+      }
+      // Its letters stand half above and half below the line the label is set on, which runs through the
+      // middle of its arc (wheel.css: without dominant-baseline they stand on top of that line, a third of
+      // their size off the middle, and on a wide arc they are still over it). Chromium rounds a face's
+      // heights to whole pixels, which puts the middle of the box up to 0.2px off.
+      const set = Number(text.getAttribute("y") ?? 0);
+      if (Math.abs(line - set) > 1)
+        spilled.push(`${said} is ${Math.abs(line - set).toFixed(1)}px off the line it is set on: the middle of its letters is at ${line.toFixed(1)}, the line at ${set.toFixed(1)}${arc ? ` (${arc.dataset.id})` : ""}`);
+      // The app turns a label on the left half of the wheel round, to be read towards the centre: without
+      // that it would stand on its head. On the screen a label has to run rightwards, with its letters' tops up.
+      if (toScreen.a <= 0 || toScreen.d <= 0)
+        turned.push(`${said} is written upside down: it runs at ${Math.round(Math.atan2(toScreen.b, toScreen.a) * 180 / Math.PI)}° on the screen, where 0° is from left to right${arc ? ` (${arc.dataset.id})` : ""}`);
     }
     // What is drawn: the arcs' own shapes (no outline), on screen. The box and the scale above are CSS's
     // doing and would be the same round a wheel drawn at half its radius.
@@ -345,10 +554,10 @@ export function installProbes(): void {
         right: tenth(box.right - drawn.right), bottom: tenth(box.bottom - drawn.bottom),
       },
       arcs: svg.querySelectorAll("path.arc").length, ticks: svg.querySelectorAll("path.arc.tick").length,
-      labels: texts.length, spokes,
+      labels: texts.length, spokes, rings, flags: svg.querySelectorAll("image.arc-flag").length,
       named: new Set([...svg.querySelectorAll<SVGElement>("text.arc-label[data-occupant]")].map((t) => t.dataset.occupant)).size,
       minFont: Math.min(...texts.map((t) => parseFloat(getComputedStyle(t).fontSize) * scale)),
-      spilled,
+      spilled, turned,
     };
   };
 
@@ -481,5 +690,5 @@ export function installProbes(): void {
     };
   };
 
-  window.e2e = { arcMiddle, arcs, targets, names, cutText, wheel, focus, sameAs, focusAfter, frames, lit, slide, afresh, pressAtEnd };
+  window.e2e = { arcMiddle, arcs, targets, names, cutText, wider, lineWidth, wheel, focus, sameAs, focusAfter, frames, lit, slide, afresh, pressAtEnd };
 }
