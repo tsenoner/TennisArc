@@ -438,11 +438,12 @@ export function installProbes(): void {
     // How much of a line of type counts as its letters, above and below the line through the middle of its
     // box, as a share of the type's size: 0.36 is a capital letter or a digit (they are 0.70 to 0.73 of the
     // size high in the faces the suite draws in, and the labels are set with their middle on the line). The
-    // box a browser gives for the line is higher, 1.04 to 1.23 of the size, with room for the tails of g and y
+    // box a browser gives for the line is higher, 1.04 to 1.26 of the size, with room for the tails of g and y
     // and for accents over capitals, and that box does not fit in the app as it is: a label's size is the
     // width of its arc at the label's middle (arc-label.ts), and towards the centre of the wheel an arc gets
-    // narrower. The tightest label of all has 0.42 of its size either side of its line where it begins (a
-    // time on the outermost ring of the draw not yet played, on a phone), so tails and accents are not counted.
+    // narrower. The tightest label of all has 0.42 of its size either side of its line at the end nearer
+    // the centre (a time in the outermost ring a phone writes on, in the draw not yet played), so tails and
+    // accents are not counted.
     const LETTERS = 0.36;
     // Whether a point lies in an arc's own shape. Its shape, because the thick outline of a match in play next
     // to it takes a press two pixels into its neighbours. Chromium says no for some points that are in it:
