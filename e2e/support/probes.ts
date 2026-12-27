@@ -273,8 +273,8 @@ export function installProbes(): void {
     // middle has to answer for it, and the square of the least size round its middle has to be its own as
     // well: asked at the middle of each of that square's four sides, two pixels in,
     // since a browser answers for whole pixels and a box may begin part of the way into one. What answers
-    // there may be something laid over the page on purpose (overPage, below); nothing else may, be it
-    // another control or a part of the page that only lies there.
+    // there may be one of the things the app lays over the page on purpose (OVERLAYS, below); nothing else
+    // may, be it another control or a part of the page that only lies there.
     const covered = controls.flatMap((e) => {
       const r = e.getBoundingClientRect(), x = Math.round(r.left + r.width / 2), y = Math.round(r.top + r.height / 2);
       const own = (x: number, y: number): boolean => e.contains(document.elementFromPoint(x, y));
@@ -773,15 +773,15 @@ export function installProbes(): void {
     return true;
   };
 
-  /** Whether one element lies over another on purpose: it is in something that stays put while the page
-   *  scrolls under it (fixed: the search, Help; sticky: the lens bar over its list) or that is laid over
-   *  the page with a z-index of its own (the draw menu), and the other is not in there with it. */
+  /** Whether one element lies over another on purpose: it is in one of the things the app lays over the
+   *  page, and the other is not in there with it. They are named, each with what it is placed by: the lens
+   *  bar, which stays put while its list scrolls under it (sticky); the draw menu (a z-index of its own);
+   *  the search and Help, each with the scrim behind it (fixed). Anything else that lies over a control is
+   *  reported, however it is placed: one that is meant to has to be added here. */
+  const OVERLAYS = ".lens, .dd-pop, .find, .find-scrim, .help-sheet, .help-scrim";
   const overPage = (over: Element, under: Element): boolean => {
-    for (let up: Element | null = over; up && !up.contains(under); up = up.parentElement) {
-      const style = getComputedStyle(up);
-      if (style.position === "fixed" || style.position === "sticky" || (style.position !== "static" && style.zIndex !== "auto")) return true;
-    }
-    return false;
+    const layer = over.closest(OVERLAYS);
+    return !!layer && !layer.contains(under);
   };
 
   /** The side, in whole pixels, of the largest square in which every point answers for a control: what
