@@ -1,5 +1,6 @@
 // The wheel itself: drawn in real pixels, as big as its box allows, with no label under 11px and none longer
-// than the arc it is written on. The figures of every run are in the report, as an annotation on the test.
+// than the arc it is written on, whether it runs along the ring or outwards along a spoke. The figures of
+// every run are in the report, as an annotation on the test.
 import type { Page, TestInfo } from "@playwright/test";
 import { DRAW_PATH, click, expect, open, settled, shoot, test } from "./support/app";
 import { ALL_SCREENS, SCREENS, onScreen, type ScreenName } from "./support/viewports";
@@ -14,7 +15,7 @@ async function measure(page: Page, info: TestInfo, screen: ScreenName, arcs: num
   // px-true: a size of 11 in the drawing is 11 pixels on the screen
   expect(wheel.scale, "screen pixels per unit of the drawing").toBeCloseTo(1, 2);
   expect(wheel.minFont, "the smallest label, in pixels").toBeGreaterThanOrEqual(MIN_FONT);
-  expect(wheel.spilled, "labels longer than the room on their arc").toEqual([]);
+  expect(wheel.spilled, "labels longer than the room on their arc, or out of it").toEqual([]);
   expect(wheel.labels, "labels on the wheel").toBeGreaterThan(0);
   // never under the 280px it needs to be read, and close to the shorter side of the screen
   expect(wheel.px, "the wheel's size").toBeGreaterThanOrEqual(Math.max(280, Math.floor(0.85 * Math.min(width, height))));
@@ -36,6 +37,10 @@ for (const screen of ALL_SCREENS) {
       test("the wheel is drawn in real pixels, fills its box, and can be read", async ({ page }, info) => {
         await open(page);
         const wheel = await measure(page, info, screen, 255);
+        // Most names run outwards along a spoke, and those are judged by where their ends lie. Only the
+        // smallest wheel has none: its rings past the names along them are ticks, and its straight labels
+        // are the two lines the centre may hold.
+        if (screen !== "se") expect(wheel.spokes, "labels written along a spoke").toBeGreaterThan(2);
         // a draw that has got somewhere names the players who got furthest, on any screen
         if (draw !== "early") expect(wheel.named, "players named on the wheel").toBeGreaterThanOrEqual(8);
         const picture = PICTURED[`${screen}, ${draw}`];

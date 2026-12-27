@@ -27,11 +27,14 @@ export interface WheelReport {
   /** The side of the wheel's square on screen, and screen pixels per unit of its drawing (1 when px-true). */
   px: number; scale: number;
   arcs: number; ticks: number; labels: number;
+  /** The labels among them that are written straight: outwards along a spoke, or across the centre disc. */
+  spokes: number;
   /** Players written on the wheel by name. */
   named: number;
   /** The smallest label, in pixels on screen. */
   minFont: number;
-  /** Labels longer than the room they were given: "Auger-Aliassime 71>64". */
+  /** Labels longer than the room they were given: "Auger-Aliassime 71>64" for one written along its ring,
+   *  "Kecmanović runs out of its arc (r.0.0.0.0.0.0.1)" for one written along a spoke. */
   spilled: string[];
 }
 export interface ScrollReport {
@@ -225,18 +228,39 @@ export function installProbes(): void {
     const scale = svg.getBoundingClientRect().width / svg.viewBox.baseVal.width;
     const texts = [...svg.querySelectorAll<SVGTextElement>("text")];
     const spilled: string[] = [];
+    let spokes = 0;
     for (const text of texts) {
       // a label along its ring is set on a path of exactly the room it has: letters past the end are not drawn
       const along = text.querySelector("textPath")?.getAttribute("href");
       const path = along ? svg.querySelector<SVGPathElement>(along) : null;
-      if (!path) continue;
-      const room = path.getTotalLength(), needs = text.getComputedTextLength();
-      if (needs > room + 0.5) spilled.push(`${text.textContent} ${needs.toFixed(1)}>${room.toFixed(1)}`);
+      if (path) {
+        const room = path.getTotalLength(), needs = text.getComputedTextLength();
+        if (needs > room + 0.5) spilled.push(`${text.textContent} ${needs.toFixed(1)}>${room.toFixed(1)}`);
+        continue;
+      }
+      // a round's name stands in the opening at 12 o'clock, over no arc
+      if (along || !text.classList.contains("arc-label")) continue;
+      // Any other label is written straight, from its middle: outwards along a spoke through the middle of
+      // its arc, or across the centre disc (arc-label.ts). Nothing cuts it, so one that is too long lies over
+      // the next ring. Its arc is the one under its middle, and its two ends have to be over that arc too: the
+      // points half a pixel in from each end, the same half pixel a label along its ring is allowed. Whether
+      // an end is over the arc is asked of the arc's own shape, because the thick outline of a match in play
+      // next to it takes a press two pixels into its neighbours.
+      spokes++;
+      const box = text.getBBox(), toScreen = text.getScreenCTM()!, across = box.y + box.height / 2;
+      const middle = new DOMPoint(box.x + box.width / 2, across).matrixTransform(toScreen);
+      const under = document.elementFromPoint(middle.x, middle.y), whose = text.dataset.occupant;
+      // (a label that says whose arc it is on has to be on an arc of theirs: the final's time in the centre says nobody's)
+      const arc = under instanceof SVGGeometryElement && under.matches("path.arc") && (!whose || under.dataset.occupant === whose) ? under : null;
+      const toArc = arc?.getScreenCTM()!.inverse().multiply(toScreen);
+      const inside = (x: number): boolean => arc!.isPointInFill(new DOMPoint(x, across).matrixTransform(toArc));
+      if (!arc) spilled.push(`${text.textContent} is not over its arc, but over ${under ? named(under) : "nothing"}`);
+      else if (!inside(box.x + 0.5) || !inside(box.x + box.width - 0.5)) spilled.push(`${text.textContent} runs out of its arc (${arc.dataset.id})`);
     }
     return {
       px: Math.round(chart.getBoundingClientRect().width), scale: Math.round(scale * 1000) / 1000,
       arcs: svg.querySelectorAll("path.arc").length, ticks: svg.querySelectorAll("path.arc.tick").length,
-      labels: texts.length,
+      labels: texts.length, spokes,
       named: new Set([...svg.querySelectorAll<SVGElement>("text.arc-label[data-occupant]")].map((t) => t.dataset.occupant)).size,
       minFont: Math.min(...texts.map((t) => parseFloat(getComputedStyle(t).fontSize) * scale)),
       spilled,

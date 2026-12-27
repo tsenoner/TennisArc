@@ -33,7 +33,7 @@ address "is already used", a run that was killed has left its preview behind: st
 | `names.spec.ts` | every name shows in one form, whole | A name is written in a long and a short form and CSS shows whichever fits. In every list and card: exactly one form shows, it is not cut, and it does not run into its neighbour. Also at the five sizes where the side column is at its narrowest beside the wheel. |
 | | a name steps down through its forms, one whole form at every width | On the match card a family name of several parts has a third form ("D-Fokina"), for a line that holds neither of the others. Whether a screen gets that far depends on its font, so here the line is narrowed a pixel at a time: the whole name, the family name, then the third form, in that order, never two at once and never a shorter one than fits. |
 | `cut-text.spec.ts` | no text is cut, in any state of the page | A sweep of every piece of text for clipping, an ellipsis, or running out of its box, and for sideways scrolling (page, stage and side column), through search, cards, a zoomed section, all three lenses and Help. A box that ends its text in an ellipsis is judged whatever else it holds (a flag, a seed, a letter in bold): the opponent on a player's road, a search suggestion. The finished draw's player card has a five-set match on its road, where a name has least room. Three draws, two themes. |
-| `wheel.spec.ts` | the wheel is drawn in real pixels, fills its box, and can be read | One unit of the drawing is one screen pixel, no label is under 11px or longer than its arc, the wheel is at least 280px and at least 85% of the screen's shorter side, and all 255 arcs are there. |
+| `wheel.spec.ts` | the wheel is drawn in real pixels, fills its box, and can be read | One unit of the drawing is one screen pixel, no label is under 11px, none is longer than its arc along the ring, none written outwards along a spoke (most names are) ends outside its own arc, the wheel is at least 280px and at least 85% of the screen's shorter side, and all 255 arcs are there. |
 | `screenshots.spec.ts` | screenshot | Nothing, by itself: 41 pictures of the states worth looking at. See below. |
 | `smoke.spec.ts` | the default draw loads, and selecting a match leaves the wheel where it is | The page as served, with real data and the real clock. The only file `pnpm e2e:prod` runs. |
 
@@ -117,7 +117,8 @@ Take the pattern away with the fix.
   focus, a 36px close button, a clipped name, corners without their clip, a control wider than a phone,
   a redraw that drops focus, an Escape that leaves the card open, a picked row with ink in its ground's
   colour, a centre pill that takes presses, a third name form with room to show beside the second, a search
-  suggestion with 60px for its name, a road with 30px for the opponent, a list 60px wider than the side column.
+  suggestion with 60px for its name, a road with 30px for the opponent, a list 60px wider than the side column, spoke labels fitted to 30%
+  more room than their arc has.
 - If a check finds something on `main`, report it. Do not loosen the check: excuse exactly what it found,
   as under "Known findings", and list it there.
 - `@playwright/test` is pinned to the version of `playwright` the data scraper uses, so both share one
