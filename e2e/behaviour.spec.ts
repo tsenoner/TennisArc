@@ -315,9 +315,14 @@ for (const screen of ALL_SCREENS) {
             // side column (the one that scrolls where it sits beside the wheel), which would then scroll
             // sideways, and no other box that clips or scrolls (the rule of cut-text.spec.ts, without the text).
             wider: window.e2e.wider(),
-            // what the wheel shows of a pick, and who the list shows as picked
+            // what the wheel shows of a pick, who the list shows as picked, and whatever of a picked row is
+            // written in the colour of its ground (it inverts its colours, and all of it has to)
             lit: window.e2e.lit(),
             picked: [...document.querySelectorAll<HTMLElement>(".row-pinned")].map((row) => row.dataset.player ?? ""),
+            blank: [...document.querySelectorAll(".row-pinned")].flatMap((row) => {
+              const ground = getComputedStyle(row).backgroundColor;
+              return [row, ...row.querySelectorAll("span")].filter((e) => getComputedStyle(e).color === ground).map((e) => `${window.e2e.named(e)} in ${window.e2e.named(row)}`);
+            }),
           };
         }, [of, corners] as const);
         type Look = Awaited<ReturnType<typeof look>>;
@@ -417,6 +422,7 @@ for (const screen of ALL_SCREENS) {
           // back. A player picked in the list has their path lit.
           if (state === STATE.closed || state === STATE.shut || state === STATE.nation)
             expect.soft(now.lit, `the wheel, ${state}: nobody is picked any more`).toEqual(AT_REST);
+          expect.soft(now.blank, `what a picked row has written in the colour of its ground, ${state}`).toEqual([]);
           if (state === STATE.player) {
             expect(now.picked.length, `rows the list shows as picked, ${state}`).toBe(1);
             expect.soft(now.lit, `the wheel, ${state}: the path of the player picked in the list is lit`).toEqual({ tip: null, lit: now.picked, dimmed: true });
@@ -817,14 +823,15 @@ for (const screen of ALL_SCREENS) {
             `pixels ${end.scroller} jumped (${end.before} to ${moved.after}, of ${moved.max}), ${state}`).toBeLessThanOrEqual(2);
           return true;
         };
-        /** A picked row inverts ink and ground: nothing in it may end up written in the ground's colour. */
+        /** A picked row, or the choice taken in a switch, inverts ink and ground: nothing in it may end up
+         *  written in the ground's colour, the row's own text or any part of it. */
         const readable = async (row: Locator, which: string) => {
           await expect(row, `picked rows on the page, ${which}`).toHaveCount(1);
           const unreadable = await row.evaluate((row) => {
             const ground = getComputedStyle(row).backgroundColor;
-            return [...row.querySelectorAll("span")].filter((e) => getComputedStyle(e).color === ground).map((e) => e.className);
+            return [row, ...row.querySelectorAll("span")].filter((e) => getComputedStyle(e).color === ground).map((e) => window.e2e.named(e));
           });
-          expect(unreadable, `parts of the picked row in the colour of its ground, ${which}`).toEqual([]);
+          expect(unreadable, `what is written in the colour of its ground, ${which}`).toEqual([]);
         };
 
         await press(page, page.locator('[data-dim="seed"]'));
@@ -866,6 +873,18 @@ for (const screen of ALL_SCREENS) {
         await press(page, page.locator('[data-dim="country"]'));
         await lensIs(page, "country", 'a press on "Nations" in the lens bar');
         expect(await stays('[data-action="country"]', "picking a nation at the end of its list"), "the nations list scrolls").toBe(true);
+        // and a player of that nation: with the rows of the court-time list (asked on the walk through
+        // the states) and of the seed list, that is every kind of row that can be picked
+        await press(page, page.locator(".ct-pl").first());
+        await readable(page.locator(".ct-pl.row-pinned"), "a player in a nation's list");
+        await readable(page.locator('[data-region="lens"] .ctrl.active'), "the lens taken, in its switch");
+
+        // The other theme has an ink and a ground of its own for what is picked (base.css): the same row
+        // and the same switch again, once the theme switch has been pressed.
+        await press(page, firstShown(page, '[data-action="theme"]'));
+        await expect(page.locator("html"), "the page's theme after a press on the theme switch").toHaveAttribute("data-theme", "light");
+        await readable(page.locator(".ct-pl.row-pinned"), "a player in a nation's list, in the light theme");
+        await readable(page.locator('[data-region="lens"] .ctrl.active'), "the lens taken, in its switch, in the light theme");
       });
     });
   }
