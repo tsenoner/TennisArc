@@ -245,13 +245,13 @@ export function installProbes(): void {
         if (!onScreen(x + dx, y + dy) || !within(e, x + dx, y + dy)) continue;
         const hit = document.elementFromPoint(x + dx, y + dy);
         if (!hit || e.contains(hit)) continue;
-        const other = hit.closest('button, summary, [role="option"], input, a[href]') ?? hit;
+        const control = hit.closest('button, summary, [role="option"], input, a[href]'), other = control ?? hit;
         if (overPage(other, e)) continue;
         // how much of it does answer, pixel by pixel along that line through its middle
         const from = Math.round(dx ? r.left : r.top), to = Math.round(dx ? r.right : r.bottom);
         let can = 0;
         for (let at = from; at < to; at++) if (dx ? own(at, y) : own(x, at)) can++;
-        return [`${label(e)} is covered by ${label(other)}: ${can}px of its ${to - from}px can be pressed ${dx ? "across" : "up and down"}, where ${least}px are needed`];
+        return [`${label(e)} is covered by ${control ? label(control) : named(hit)}: ${can}px of its ${to - from}px can be pressed ${dx ? "across" : "up and down"}, where ${least}px are needed`];
       }
       return [];
     });
