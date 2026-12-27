@@ -28,11 +28,11 @@ async function look(page: Page, where: string, rows: keyof typeof ROWS, known: R
   expect.soft(beside.filter((row) => row.startsWith(ROWS[rows])).length, `names of ${ROWS[rows]} with a neighbour on their line, ${where}`).toBeGreaterThan(0);
 }
 
-/** Every card of a draw in play that is not the first one: the match held over, then each match in play from
- *  the last to the second. A card's names have the room its score leaves them, and a match in play has a
- *  column for the points as well, wider while a label ("break point") stands over them: so the card of a
- *  third set, with that label, is the narrowest there is. The first match in play is left to the caller,
- *  whose card stays open. `knownInTheThirdSet` are the findings excused on that narrowest card. */
+/** Every card of a draw in play: the match held over, then each match in play, the first of them last (its
+ *  card is the one left open). A card's names have the room its score leaves them, and a match in play has
+ *  a column for the points as well, wider while a label ("break point") stands over them: so the card of a
+ *  third set, with that label, is the narrowest there is. `knownInTheThirdSet` are the findings excused on
+ *  that card. */
 async function cardsInPlay(page: Page, knownInTheThirdSet: RegExp[]): Promise<void> {
   const card = page.locator(".match-card");
   /** Open the card of an arc and wait until it is that match's, not the one before. */
@@ -47,20 +47,19 @@ async function cardsInPlay(page: Page, knownInTheThirdSet: RegExp[]): Promise<vo
   await expect(card.locator(".mc-susp")).toHaveCount(1);
   await look(page, "card of the match held over", "card");
 
-  const inPlay = await page.locator("path.arc.live").count();
   const seen: number[] = [];
   let labelled = 0;
-  for (let nth = inPlay - 1; nth > 0; nth--) {
+  for (let nth = (await page.locator("path.arc.live").count()) - 1; nth >= 0; nth--) {
     await openCard("path.arc.live", nth);
     // the points are written onto the card when they arrive, and the label over them with them
     await expect(card.locator('.mc-pts[data-side="p1"]')).toHaveText(/\d/);
     const sets = await card.locator("tr").first().locator(".mc-set").count();
     seen.push(sets);
     labelled += await card.locator(".mc-chip:not([hidden])").count();
-    await look(page, `card of a match in play, ${sets} sets in`, "card", sets === 3 ? knownInTheThirdSet : []);
+    await look(page, `card of a match in play, in set ${sets}`, "card", sets === 3 ? knownInTheThirdSet : []);
   }
   // what this is here for: if the draw the suite winds back changes, keep a third set with a label in it
-  expect(seen, "sets in, on the cards of the matches in play after the first").toEqual([3, 2]);
+  expect(seen, "the set each match in play is in, last match first").toEqual([3, 2, 1]);
   expect(labelled, "cards in play with a label over their points").toBeGreaterThan(0);
 }
 
@@ -72,11 +71,14 @@ for (const screen of ALL_SCREENS) {
       test("every name shows in one form, whole", async ({ page, browserName }) => {
         await open(page);
         await look(page, "court-time list", "time");
-        if (draw === "mid") await cardsInPlay(page, wideFont(browserName) && (screen === "se" || screen === "tab") ? [KNOWN_IN_A_WIDE_FONT] : []);
-        await click(page, draw === "mid" ? "path.arc.live" : 'path.arc[data-id="r.0"]');
-        await expect(page.locator(".match-card")).toHaveCount(1);
+        if (draw === "mid") {
+          await cardsInPlay(page, wideFont(browserName) && (screen === "se" || screen === "tab") ? [KNOWN_IN_A_WIDE_FONT] : []);
+        } else {
+          await click(page, 'path.arc[data-id="r.0"]');
+          await expect(page.locator(".match-card")).toHaveCount(1);
+          await look(page, "match card", "card");
+        }
         // the card stays open under the lists that follow
-        await look(page, "match card", "card");
         await click(page, '[data-dim="seed"]');
         await look(page, "seed list", "seeds");
         await click(page, '[data-sort="elo"]');

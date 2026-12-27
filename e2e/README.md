@@ -30,7 +30,7 @@ address "is already used", a run that was killed has left its preview behind: st
 | | the keyboard never loses its place | After zooming, opening and closing cards, stepping through the years and changing the lens, focus is on something visible, never dropped to `<body>`. A redraw replaces the element that had focus, so the app has to hand it on. |
 | | Help opens with the keyboard inside it, and gives it back | Focus moves into the Help sheet and returns to the Help button on Escape. Help is a lazy chunk: the test waits for `.help-sheet`, not for a length of time. |
 | | a picked row stays readable, and a redraw never changes the scroll position | A picked row inverts its colours and no part of it may vanish into its ground. Pressing something at the end of a scrolled list must not throw the list back to the top (WebKit did, when the list was a size container). |
-| `names.spec.ts` | every name shows in one form, whole | A name is written in a long and a short form and CSS shows whichever fits. With a draw in play, on the card of every match in play (one, two and three sets in, the last with "break point" over its points: the narrowest card there is) and of the one held over. In every list and card: exactly one form shows, it is not cut, and it does not run into its neighbour, which is whatever follows it on its line (the bar in the court-time list, the figures in the seed list, the round in a nation's list, the seed, tick or first set on the match card); each place has to have had such a neighbour to compare. Also at the five sizes where the side column is at its narrowest beside the wheel. |
+| `names.spec.ts` | every name shows in one form, whole | A name is written in a long and a short form and CSS shows whichever fits. In every list and card: exactly one form shows, it is not cut, and it does not run into its neighbour, which is whatever follows it on its line (the bar in the court-time list, the figures in the seed list, the round in a nation's list, the seed, tick or first set on the match card); each place has to have had such a neighbour to compare. With a draw in play the cards are those of every match in play (in its first, second and third set, the last with "break point" over its points: the narrowest card there is) and of the match held over. Also at the five sizes where the side column is at its narrowest beside the wheel. |
 | | a name steps down through its forms, one whole form at every width | On the match card a family name of several parts has a third form ("D-Fokina"), for a line that holds neither of the others. Whether a screen gets that far depends on its font, so here the line is narrowed a pixel at a time: the whole name, the family name, then the third form, in that order, never two at once and never a shorter one than fits. |
 | `cut-text.spec.ts` | no text is cut, in any state of the page | A sweep of every piece of text for clipping, an ellipsis, or running out of its box, and for sideways scrolling (page, stage and side column), through search, cards, a zoomed section, all three lenses and Help. A box that ends its text in an ellipsis is judged whatever else it holds (a flag, a seed, a letter in bold): the opponent on a player's road, a search suggestion. The finished draw's player card has a five-set match on its road, where a name has least room. Three draws, two themes. |
 | `wheel.spec.ts` | the wheel is drawn in real pixels, fills its box, and can be read | One unit of the drawing is one screen pixel, no label is under 11px, none is longer than its arc along the ring, none written outwards along a spoke (most names are) ends outside its own arc, the wheel's box is at least 280px and at least 85% of the screen's shorter side, the arcs themselves are drawn out to 2px from that box on every side (the room for the selected match's outline; up to 4px at the top, where the wheel opens), zoomed in as well, and all 255 arcs are there. |
@@ -94,11 +94,8 @@ Take the pattern away with the fix.
    `KNOWN.roadFourSets` in `cut-text.spec.ts`). A row of the road gives the score the room it needs and
    the name what is left, cut with an ellipsis. On the champion's card of the finished draw, the
    first-round row has five sets and a tiebreak beside "Kecmanović", which needs 93px:
-   - 320px screen, both engines: 52px, so it reads "Kec…".
-   - 820px tablet held upright, WebKit only: 64px. The card is 300px wide there and 382px in Chromium,
-     because WebKit leaves the side column at 640px when a card opens: it does not apply
-     `.side:has(> [data-region="card"]:not(:empty))` (stage.css) to the column when the card region is
-     filled, only to the regions inside it. Hiding and showing the column makes it 804px wide.
+   - 320px screen, both engines: it has 52px, and reads "Kec…".
+   - 820px tablet held upright, WebKit only: 64px, in the narrow card described below.
    - WebKit on the CI runner (DejaVu Sans), where the name needs 105px: 44px on the 320px screen, 84px on
      the 360px one, 56px on the tablet. On the 320px screen the final's row loses its seed too:
      "Zverev 2" beside four sets and a tiebreak, 80px in 72px.
@@ -110,9 +107,15 @@ Take the pattern away with the fix.
    font it needs 194px and fits.
 3. **The card of a match in play in its third set, in a wide font** (`KNOWN_IN_A_WIDE_FONT` in
    `names.spec.ts`). With three sets and "break point" over the points, a name has 67px on the 320px
-   screen, and 79px on the 820px tablet held upright in WebKit (the 300px card of finding 1). "de Minaur"
+   screen, and 79px on the 820px tablet held upright (the narrow card described below). "de Minaur"
    needs 85px in DejaVu Sans and has no shorter form, so it is cut with an ellipsis. Seen only in WebKit
    on the CI runner; it fits in Apple's font.
+
+Behind the tablet cases of 1 and 3 is a fault of its own, which no check asserts yet: **on a tablet held
+upright, WebKit leaves the side column 640px wide when a card opens**, so the card is 300px wide where
+Chromium's is 382px. The rule that widens the column, `.side:has(> [data-region="card"]:not(:empty))` in
+`stage.css`, is not applied to the column when the card region is filled (it is to the regions inside
+it); hiding the column and showing it again makes it 804px. Seen in Playwright's WebKit, on a Mac too.
 
 ## Adding or changing a check
 
@@ -121,11 +124,11 @@ Take the pattern away with the fix.
   list, text measured 15% short, a 9px label floor, padding that appears with the match card, Help without
   focus, a 36px close button, a clipped name, corners without their clip, a control wider than a phone,
   a redraw that drops focus, an Escape that leaves the card open, a picked row with ink in its ground's
-  colour, a centre pill that takes presses, a third name form with room to show beside the second, a search
-  suggestion with 60px for its name, a road with 30px for the opponent, a list 60px wider than the side column, spoke labels fitted to 30%
-  more room than their arc has, a wheel drawn at 70% of its radius, and one drawn with no room for the outline, a round pulled 40px
-  over the name in a nation's list, a seed pulled 30px over the name on the match card, a "break point"
-  label 120px wide.
+  colour, a centre pill that takes presses, a third name form with room to show beside the second, a
+  search suggestion with 60px for its name, a road with 30px for the opponent, a list 60px wider than the
+  side column, spoke labels fitted to 30% more room than their arc has, a wheel drawn at 70% of its
+  radius and one drawn with no room for the outline, a round pulled 40px over the name in a nation's
+  list, a seed pulled 30px over the name on the match card, a "break point" label 120px wide.
 - If a check finds something on `main`, report it. Do not loosen the check: excuse exactly what it found,
   as under "Known findings", and list it there.
 - `@playwright/test` is pinned to the version of `playwright` the data scraper uses, so both share one

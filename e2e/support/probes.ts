@@ -216,16 +216,18 @@ export function installProbes(): void {
           continue;
         }
         if (el.closest(".fit, .dd-now")) continue;
+        // A box that ends its text in an ellipsis is judged whatever else it holds: a flag, a seed, a
+        // letter in bold. The opponent on a player's road and a search suggestion are boxes like that.
+        // Any other box is judged by its own text alone: one with elements in it is judged through them.
+        const clips = el.childElementCount
+          ? style.textOverflow === "ellipsis" && style.overflowX !== "visible"
+          : style.textOverflow === "ellipsis" || style.overflowX === "hidden";
+        if (el.childElementCount && !clips) continue;
         const text = seen(el);
         if (!text) continue;
         const what = `${named(el)}: "${text.slice(0, 30)}"`;
-        const cut = (): boolean => el.scrollWidth > el.clientWidth + 1 && !!found.add(`CUT ${what} (${el.scrollWidth}px in ${el.clientWidth}px)`);
-        // A box that ends its text in an ellipsis is judged whatever else it holds: a flag, a seed, a
-        // letter in bold. The opponent on a player's road and a search suggestion are boxes like that.
-        if (style.textOverflow === "ellipsis" && style.overflowX !== "visible") cut();
-        // any other box is judged by its own text alone: one with elements in it is judged through them
+        if (clips && el.scrollWidth > el.clientWidth + 1) found.add(`CUT ${what} (${el.scrollWidth}px in ${el.clientWidth}px)`);
         if (el.childElementCount) continue;
-        if (style.overflowX === "hidden") cut();
         if (style.overflowX === "visible" && style.display !== "inline" && el.scrollWidth > el.clientWidth + 2) found.add(`SPILLS ${what}`);
       }
     }
@@ -257,7 +259,7 @@ export function installProbes(): void {
         continue;
       }
       // a round's name stands in the opening at 12 o'clock, over no arc
-      if (along || !text.classList.contains("arc-label")) continue;
+      if (!text.classList.contains("arc-label") || along) continue;
       // Any other label is written straight, from its middle: outwards along a spoke through the middle of
       // its arc, or across the centre disc (arc-label.ts). Nothing cuts it, so one that is too long lies over
       // the next ring. Its arc is the one under its middle, and its two ends have to be over that arc too: the
