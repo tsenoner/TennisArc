@@ -163,9 +163,34 @@ export async function pressAt(page: Page, x: number, y: number): Promise<void> {
   if (touched.has(page)) await page.touchscreen.tap(x, y); else await page.mouse.click(x, y);
 }
 
+/** Why a control was not pressed, in words: what answers at its middle in its place. */
+const inTheWay = async (control: Locator): Promise<string> => {
+  if (!(await control.count())) return `nothing on the page is ${control}`;
+  return control.first().evaluate((el) => {
+    const named = (e: Element): string => e.tagName.toLowerCase() + [...e.classList].map((c) => `.${c}`).join("");
+    const label = (el.getAttribute("aria-label") ?? el.textContent ?? "").trim().replace(/\s+/g, " ").slice(0, 24);
+    const who = `${named(el)} "${label}"`;
+    const box = el.getBoundingClientRect(), x = Math.round(box.left + box.width / 2), y = Math.round(box.top + box.height / 2);
+    if (!box.width || !box.height) return `${who} is not shown: it has no box`;
+    const hit = document.elementFromPoint(x, y);
+    if (!hit) return `${who} is off the screen: its middle is at ${x}, ${y}`;
+    if (el.contains(hit)) return `${who} answers at its middle (${x}, ${y}), and was not pressed all the same`;
+    return `${who} does not take a press at its middle (${x}, ${y}): ${named(hit)} answers there`;
+  });
+};
+
 /** A real press on a control, wherever it is on the page: a tap or a click, as pressAt. Playwright brings
- *  the control into view first, as a visitor would, and presses only what answers at its middle. */
-export const press = (page: Page, control: Locator): Promise<void> => (touched.has(page) ? control.tap() : control.click());
+ *  the control into view first, as a visitor would, and presses only what answers at its middle: while
+ *  something else answers there it keeps trying. It is given 15 seconds for that, not the rest of the test,
+ *  and a press that never came says what was in the way. */
+export async function press(page: Page, control: Locator): Promise<void> {
+  try {
+    await (touched.has(page) ? control.tap({ timeout: 15_000 }) : control.click({ timeout: 15_000 }));
+  } catch (failed) {
+    const why = await inTheWay(control).catch(() => `${control} could not be pressed`);
+    throw new Error(`${why}\n${failed instanceof Error ? failed.message : failed}`);
+  }
+}
 
 /** A real press on the middle of an arc, where a finger or the pointer would land. When the page was
  *  scrolled down to its list the wheel is brought back first, as a visitor would have to. */

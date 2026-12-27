@@ -14,14 +14,14 @@ for (const [size, screen] of Object.entries(SIZES)) {
 
     test("the default draw loads, and selecting a match leaves the wheel where it is", async ({ page }, info) => {
       await open(page, "/");
-      await expect(page).toHaveTitle(/ \d{4} — TennisArc$/);
+      await expect(page, "the page's title, once the default draw has loaded").toHaveTitle(/ \d{4} — TennisArc$/);
       expect(await page.locator("path.arc").count(), "arcs on the wheel").toBeGreaterThan(0);
       const before = await boxOf(page, ".chart");
       await shoot(page, info, `smoke-${size}-idle`);
 
       // a real press, where a finger or the pointer lands: the tap of a finger on the touch screens
       await pressArc(page, 'path.arc[data-id="r.0"]');
-      await expect(page.locator(".match-card")).toHaveCount(1);
+      await expect(page.locator(".match-card"), "match cards after a press on the arc of a semi-final (r.0)").toHaveCount(1);
       await painted(page);
       expect(await boxOf(page, ".chart"), "the wheel, with a match selected").toBe(before);
       await shoot(page, info, `smoke-${size}-match`);

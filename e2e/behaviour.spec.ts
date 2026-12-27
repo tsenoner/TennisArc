@@ -82,76 +82,76 @@ async function walk(page: Page, screen: ScreenName, draw: Draw, at: (state: Stat
   // down to its list and back, the WebKit this suite runs has the stage's scrollbar over their outer edge
   // (pressCorner in support/app.ts). The way back is the corner that says "Full draw".
   await pressCorner(page, "tr");
-  await expect(page.locator(".chart nav")).toHaveCount(1);
+  await expect(page.locator(".chart nav"), "the corners of a zoomed wheel (.chart nav), after a press on the upper right corner").toHaveCount(1);
   await settled(page);
   await at(STATE.zoomed, ".chart nav .corner");
   await pressCorner(page, "tl");
-  await expect(page.locator(".chart nav")).toHaveCount(0);
+  await expect(page.locator(".chart nav"), 'the corners of a zoomed wheel (.chart nav), after a press on "Full draw"').toHaveCount(0);
   await settled(page);
 
   await pressArc(page, ARC);
-  await expect(page.locator(".match-card")).toHaveCount(1);
+  await expect(page.locator(".match-card"), `match cards after a press on ${ARC}`).toHaveCount(1);
   await at(STATE.match, ".match-card :is(a, button)");
   if (draw === "mid") {
     // a match in play: its card is written to in place as the points arrive
     await pressArc(page, LIVE);
-    await expect(page.locator(".match-card .mc-live")).toHaveCount(1);
-    await expect(page.locator('.mc-pts[data-side="p1"]')).toHaveText(/\d/);
+    await expect(page.locator(".match-card .mc-live"), `cards of a match in play (.mc-live) after a press on ${LIVE}`).toHaveCount(1);
+    await expect(page.locator('.mc-pts[data-side="p1"]'), "the first player's points on the card of a match in play").toHaveText(/\d/);
     await at(STATE.live, ".match-card :is(a, button)");
     // and one that has been played, as every match of the finished draw has: the card with the most on it
     await pressArc(page, PLAYED);
-    await expect(page.locator(".match-card .mc-won")).toHaveCount(1);
+    await expect(page.locator(".match-card .mc-won"), `winners marked on the card (.mc-won) after a press on ${PLAYED}`).toHaveCount(1);
     await at(STATE.played, ".match-card :is(a, button)");
   }
   await press(page, page.locator(".card-close"));
-  await expect(page.locator(".match-card")).toHaveCount(0);
+  await expect(page.locator(".match-card"), "match cards after a press on the card's close button").toHaveCount(0);
   await at(STATE.closed, '[data-region="list"] button');
 
   // a row of the list picks its player: their card, and on a tall screen the page scrolls back to the wheel
   await press(page, page.locator(".lb-row").first());
-  await expect(page.locator(".player-card")).toHaveCount(1);
+  await expect(page.locator(".player-card"), "player cards after a press on the first row of the court-time list").toHaveCount(1);
   await at(STATE.player, ".player-card button");
   await press(page, page.locator('[data-dim="seed"]'));
-  await expect(page.locator(".seed-panel")).toHaveCount(1);
+  await expect(page.locator(".seed-panel"), 'seed lists after a press on "Seeds" in the lens bar').toHaveCount(1);
   await at(STATE.seeds, ".seed-panel button");
   await press(page, page.locator('[data-sort="elo"]'));
-  await expect(page.locator('[data-sort="elo"][aria-pressed="true"]')).toHaveCount(1);
+  await expect(page.locator('[data-sort="elo"][aria-pressed="true"]'), "the Elo order taken, after a press on its switch").toHaveCount(1);
   await at(STATE.elo, ".seed-panel button");
   await press(page, page.locator('[data-dim="country"]'));
-  await expect(page.locator(".country-panel")).toHaveCount(1);
+  await expect(page.locator(".country-panel"), 'nations lists after a press on "Nations" in the lens bar').toHaveCount(1);
   await at(STATE.nations, ".country-panel button");
   // picking a nation lets the player go: the card closes
   await press(page, page.locator('[data-action="country"]').nth(1));
-  await expect(page.locator(".ct-expand")).toHaveCount(1);
+  await expect(page.locator(".ct-expand"), "nations opened (.ct-expand) after a press on the second nation").toHaveCount(1);
   await at(STATE.nation, ".ct-expand button");
 
   // the draw picker is a menu where the header has no room for its bar
   const menu = firstShown(page, ".only-narrow [data-action=toggle-menu]");
   if (await menu.count()) {
     await press(page, menu);
-    await expect(page.locator(".dd-pop")).toHaveCount(1);
+    await expect(page.locator(".dd-pop"), "draw menus (.dd-pop) after a press on the menu's button").toHaveCount(1);
     await at(STATE.menu, ".dd-pop button");
     await page.keyboard.press("Escape");
-    await expect(page.locator(".dd-pop")).toHaveCount(0);
+    await expect(page.locator(".dd-pop"), "draw menus (.dd-pop) after Escape").toHaveCount(0);
   }
   // every wider screen has to have the bar instead, or neither was looked at
-  else await expect(page.locator(".slam-switch.only-wide")).toBeVisible();
+  else await expect(page.locator(".slam-switch.only-wide"), "the header's bar of slams, on a screen that has no draw menu").toBeVisible();
 
   await press(page, firstShown(page, '[data-action="find-player"]'));
   await page.locator(".find-input").fill("a");
   // under a finger, or in a low window, it offers six players and not eight: the keyboard of a phone takes
   // half the screen (controllers/search.ts)
-  await expect(page.locator(".find-opt")).toHaveCount(SCREENS[screen].touch || SCREENS[screen].height <= 600 ? 6 : 8);
+  await expect(page.locator(".find-opt"), 'players the search offers for "a"').toHaveCount(SCREENS[screen].touch || SCREENS[screen].height <= 600 ? 6 : 8);
   await at(STATE.search, ".find-opt");
   if (await page.locator(".find").count()) await page.keyboard.press("Escape");
-  await expect(page.locator(".find")).toHaveCount(0);
+  await expect(page.locator(".find"), "the search, after Escape or a pick").toHaveCount(0);
 
   // Help is a chunk of its own, fetched on first use: the page is settled when the sheet is up
   await press(page, firstShown(page, '[data-action="toggle-help"]'));
-  await expect(page.locator(".help-sheet")).toBeVisible();
+  await expect(page.locator(".help-sheet"), "Help's sheet, after a press on the Help button").toBeVisible();
   await at(STATE.help, ".help-sheet summary");
   await press(page, page.locator(".help-close"));
-  await expect(page.locator(".help-sheet")).toHaveCount(0);
+  await expect(page.locator(".help-sheet"), "Help's sheets after a press on its cross").toHaveCount(0);
 }
 
 /** What can be scrolled sideways: the page, the stage under the wheel, and the side column. For a test that
@@ -246,7 +246,7 @@ for (const screen of ALL_SCREENS) {
 
         // zoomed in, the corners hold the ways out: the same must hold for them
         await pressCorner(page, "tr");
-        await expect(page.locator(".chart nav")).toHaveCount(1);
+        await expect(page.locator(".chart nav"), "the corners of a zoomed wheel (.chart nav), after a press on the upper right corner").toHaveCount(1);
         const zoomed = await page.evaluate(() => window.e2e.arcs());
         expect(zoomed.probed, "arcs of the zoomed section with their middle on screen").toBe(zoomed.arcs);
         expect(zoomed.arcs).toBeGreaterThan(0);
@@ -384,7 +384,7 @@ for (const screen of ALL_SCREENS) {
             // and a press on a suggestion closes the search and opens that player's latest match
             const picked = await page.locator(".find-opt").nth(1).getAttribute("data-player");
             await press(page, page.locator(".find-opt").nth(1));
-            await expect(page.locator(".find")).toHaveCount(0);
+            await expect(page.locator(".find"), "the search, after a press on a suggestion").toHaveCount(0);
             await expect(page.locator(`.match-card .mc-name[data-player="${picked}"]`), "the card of the player pressed in the search").toHaveCount(1);
           }
         });
@@ -441,18 +441,20 @@ for (const screen of ALL_SCREENS) {
          *  on it first: WebKit does not focus a button it is told to press, so the app does (the click
          *  handler in src/app.ts), or its redraw would have no focus to hand on. Either way the focus has
          *  to end where the code promises. False when the control is not on this screen. */
-        const act = async (how: "Enter" | "a press", control: Locator, after: string, lands: Lands, arrived?: () => Promise<void>): Promise<boolean> => {
+        type Arrived = (after: string) => Promise<void>;
+        const act = async (how: "Enter" | "a press", control: Locator, after: string, lands: Lands, arrived?: Arrived): Promise<boolean> => {
           if (!(await control.count())) return false;
           const same = await control.evaluate((el, focus) => { if (focus) (el as HTMLElement).focus(); return window.e2e.sameAs(el); }, how === "Enter");
           if (how === "Enter") await page.keyboard.press("Enter"); else await press(page, control);
-          await arrived?.();
-          await held(how === "Enter" ? after : `${after}, with a real press`, same, lands);
+          const by = how === "Enter" ? after : `${after}, with a real press`;
+          await arrived?.(by);
+          await held(by, same, lands);
           return true;
         };
-        const enter = (control: Locator, after: string, lands: Lands, arrived?: () => Promise<void>) => act("Enter", control, after, lands, arrived);
-        const real = (control: Locator, after: string, lands: Lands, arrived?: () => Promise<void>) => act("a press", control, after, lands, arrived);
+        const enter = (control: Locator, after: string, lands: Lands, arrived?: Arrived) => act("Enter", control, after, lands, arrived);
+        const real = (control: Locator, after: string, lands: Lands, arrived?: Arrived) => act("a press", control, after, lands, arrived);
         const must = async (pressed: Promise<boolean>, what: string) => expect(await pressed, `${what} is on screen`).toBe(true);
-        const count = (selector: string, n: number) => () => expect(page.locator(selector)).toHaveCount(n);
+        const count = (selector: string, n: number): Arrived => (after) => expect(page.locator(selector), `how many of ${selector} there are after ${after}`).toHaveCount(n);
         const first = (selector: string): Locator => firstShown(page, selector);
 
         await test.step("Help", async () => {
@@ -463,20 +465,20 @@ for (const screen of ALL_SCREENS) {
           await page.keyboard.press("Enter");
           // Help is a chunk of its own, fetched on first use: the page is settled when the sheet is up
           const sheet = page.locator(".help-sheet");
-          await expect(sheet).toBeVisible();
-          await expect(sheet).toBeFocused();
+          await expect(sheet, "Help's sheet, after Enter on the Help button").toBeVisible();
+          await expect(sheet, "keyboard focus on Help's sheet, opened with Enter").toBeFocused();
           expect(await page.locator(".help-body ul").first().evaluate((ul) => getComputedStyle(ul).listStyleType),
             "list markers in Help").toBe("disc");
           await page.keyboard.press("Escape");
-          await expect(sheet).toHaveCount(0);
-          await expect(help).toBeFocused();
+          await expect(sheet, "Help's sheets after Escape").toHaveCount(0);
+          await expect(help, "keyboard focus on the Help button, after Escape on the sheet").toBeFocused();
           // and the same with real presses: on the Help button, and on the sheet's cross
           await press(page, help);
-          await expect(sheet).toBeVisible();
-          await expect(sheet, "Help, opened with a real press").toBeFocused();
+          await expect(sheet, "Help's sheet, after a real press on the Help button").toBeVisible();
+          await expect(sheet, "keyboard focus on Help's sheet, opened with a real press").toBeFocused();
           await press(page, page.locator(".help-close"));
-          await expect(sheet).toHaveCount(0);
-          await expect(help, "the Help button, after a real press on the sheet's cross").toBeFocused();
+          await expect(sheet, "Help's sheets after a real press on its cross").toHaveCount(0);
+          await expect(help, "keyboard focus on the Help button, after a real press on the sheet's cross").toBeFocused();
         });
 
         // What every draw is put through is what a keyboard does. The real presses, and the controls that
@@ -518,14 +520,14 @@ for (const screen of ALL_SCREENS) {
             // with no card left to close, Escape leaves the zoomed section: the wheel is drawn again, and
             // still has the focus
             await page.keyboard.press("Escape");
-            await expect(page.locator(".chart nav")).toHaveCount(0);
+            await expect(page.locator(".chart nav"), "the corners of a zoomed wheel (.chart nav), after Escape with no card open").toHaveCount(0);
             await held("Escape on the zoomed wheel", WHEEL, "itself");
             await pressArc(page, ARC);
           }
           const name = first(".match-card .mc-name");
           const same = await name.evaluate((el) => { (el as HTMLElement).focus(); return window.e2e.sameAs(el); });
           await page.keyboard.press("Escape");
-          await expect(page.locator(".match-card")).toHaveCount(0);
+          await expect(page.locator(".match-card"), "match cards after Escape, with the keyboard on a name in the card").toHaveCount(0);
           // nothing is left in the card's region to land on: the wheel has it
           await held("Escape on the match card", same, { on: WHEEL, pressed: "gone" });
         });
@@ -553,18 +555,18 @@ for (const screen of ALL_SCREENS) {
           // the theme switch says what it will do next, so its label changes when it is pressed: it is
           // still the same control
           await must(real(first('[data-action="theme"]'), "changing the theme", "itself",
-            () => expect(page.locator("html")).toHaveAttribute("data-theme", "light")), "the theme switch");
+            (after) => expect(page.locator("html"), `the page's theme after ${after}`).toHaveAttribute("data-theme", "light")), "the theme switch");
           // The search takes the keyboard into its field and gives it back to what opened it
           // (controllers/search.ts), whichever way it is closed: Escape, or its cross.
           const find = first('[data-action="find-player"]');
           const opener = await find.evaluate((el) => window.e2e.sameAs(el));
           await press(page, find);
-          await expect(page.locator(".find-input")).toBeFocused();
+          await expect(page.locator(".find-input"), "keyboard focus in the search's field, after a real press on Find").toBeFocused();
           await page.keyboard.press("Escape");
-          await expect(page.locator(".find")).toHaveCount(0);
+          await expect(page.locator(".find"), "the search, after Escape").toHaveCount(0);
           await held("Escape on the search", opener, "itself");
           await press(page, find);
-          await expect(page.locator(".find-input")).toBeFocused();
+          await expect(page.locator(".find-input"), "keyboard focus in the search's field, after a second real press on Find").toBeFocused();
           await must(real(page.locator(".find-close"), "closing the search",
             { on: '[data-region="header"] [data-action="find-player"]', pressed: "gone" }, count(".find", 0)), "the search's cross");
         });
@@ -581,8 +583,8 @@ for (const screen of ALL_SCREENS) {
             const control = first(`[data-key="year-${dir}"]:not([disabled])`);
             const year = (await control.count()) ? await control.getAttribute("data-year") : null;
             // the other year's draw has to be fetched: the page is settled when its wheel is up
-            return act(how, control, `a year ${dir === "left" ? "back" : "on"}, to ${year}`, lands, async () => {
-              await expect(page).toHaveTitle(new RegExp(`\\b${year}\\b`));
+            return act(how, control, `a year ${dir === "left" ? "back" : "on"}, to ${year}`, lands, async (after) => {
+              await expect(page, `the page's title after ${after}`).toHaveTitle(new RegExp(`\\b${year}\\b`));
               await settled(page);
             });
           };
@@ -599,7 +601,7 @@ for (const screen of ALL_SCREENS) {
           // three back, three on again, and a fourth that the latest year has no button for
           expect(steps, "year steps taken").toBe(6);
           await page.keyboard.press("Escape");
-          if (menu) await expect(page.locator(".dd-pop")).toHaveCount(0);
+          if (menu) await expect(page.locator(".dd-pop"), "draw menus (.dd-pop) after Escape").toHaveCount(0);
           // Escape puts the menu away and gives the keyboard back to its trigger (menus.ts). The bar has
           // nothing for Escape to close by now, so there the focus stays on the slam it was left on.
           await held("Escape on the draw picker", `[data-region="header"] ${slam}`,
@@ -616,7 +618,7 @@ for (const screen of ALL_SCREENS) {
               .map((arc) => ({ arc, ...window.e2e.arcMiddle(arc) })).reverse()
               .find(({ arc, x, y }) => document.elementFromPoint(x, y) === arc)!.arc.dataset.id!);
             await pressArc(page, `path.arc[data-id="${outside}"]`);
-            await expect(page.locator(".dd-pop")).toHaveCount(0);
+            await expect(page.locator(".dd-pop"), `draw menus (.dd-pop) after a press outside the menu, on ${outside}`).toHaveCount(0);
             await held(`a press outside the draw menu, on ${outside}`, `[data-region="header"] ${slam}`, { on: WHEEL, pressed: "gone" });
             expect(await page.locator(".match-card, .player-card").count(), `cards opened by a press outside the draw menu, on ${outside}`).toBe(0);
             expect(await page.evaluate(() => window.e2e.lit()), `the wheel after a press outside the draw menu, on ${outside}`).toEqual({ tip: null, lit: [], dimmed: false });
@@ -627,14 +629,14 @@ for (const screen of ALL_SCREENS) {
           const other = `${menu ? ".dd-pop" : ".slam-switch"} .slam:not(.active):not([disabled])`;
           if (menu) await press(page, trigger);
           const name = await first(other).innerText();
-          await must(real(first(other), `picking ${name}`, menu ? { on: ".only-narrow [data-action=toggle-menu]", pressed: "gone" } : "itself", async () => {
-            await expect(page).toHaveTitle(new RegExp(`^${name} `));
+          await must(real(first(other), `picking ${name}`, menu ? { on: ".only-narrow [data-action=toggle-menu]", pressed: "gone" } : "itself", async (after) => {
+            await expect(page, `the page's title after ${after}`).toHaveTitle(new RegExp(`^${name} `));
             await settled(page);
           }), "another slam of the year");
           // and the other tour: the same button, now the one taken
           await must(real(first('[data-tour="WTA"]'), "changing the tour", "itself", async () => {
             await page.waitForURL("**/wta/**");
-            await expect(page.locator(".chart > svg")).toHaveCount(1);
+            await expect(page.locator(".chart > svg"), "wheels drawn after changing the tour").toHaveCount(1);
             await settled(page);
           }), "the tour switch");
         });
@@ -657,7 +659,7 @@ for (const screen of ALL_SCREENS) {
         };
         /** A picked row inverts ink and ground: nothing in it may end up written in the ground's colour. */
         const readable = async (row: Locator, which: string) => {
-          await expect(row).toHaveCount(1);
+          await expect(row, `picked rows on the page, ${which}`).toHaveCount(1);
           const unreadable = await row.evaluate((row) => {
             const ground = getComputedStyle(row).backgroundColor;
             return [...row.querySelectorAll("span")].filter((e) => getComputedStyle(e).color === ground).map((e) => e.className);
@@ -666,7 +668,7 @@ for (const screen of ALL_SCREENS) {
         };
 
         await press(page, page.locator('[data-dim="seed"]'));
-        await expect(page.locator(".sp-row.on").first()).toBeVisible();
+        await expect(page.locator(".sp-row.on").first(), "the first player of the seed list who is still in").toBeVisible();
         const wheel = await page.locator(".chart > svg").elementHandle();
         await press(page, page.locator(".sp-row.on").first());
         await readable(page.locator(".row-pinned"), "a player who is still in");
@@ -684,7 +686,7 @@ for (const screen of ALL_SCREENS) {
         // on the largest screen it and the card fit without scrolling). The lens switch stays put while
         // its list scrolls, so it can be pressed at the end of the list.
         await pressArc(page, draw === "mid" ? LIVE : 'path.arc[data-id="r.0"]');
-        await expect(page.locator(".match-card")).toHaveCount(1);
+        await expect(page.locator(".match-card"), "match cards after a press on an arc").toHaveCount(1);
         await stays('[data-dim="time"]', "changing the lens with a card open");
         await stays('[data-dim="seed"]', "changing the lens back with a card open");
       });
