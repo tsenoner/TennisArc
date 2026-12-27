@@ -600,8 +600,16 @@ export function installProbes(): void {
     // round that box may not cut them: at the left, from above or from below.
     for (const [box, called] of cutByDesign)
       for (const edge of reaches(nameAt(box, typeHigh), box, false, () => false)) found.add(`CUT ${called} ${edge}`);
+    // The draw's title shows whole or short, as a name does. Its short form has to fit, and the form that
+    // is on show has to be whole: the whole one is on the box's one line unless it has wrapped out of sight.
     const title = document.querySelector<HTMLElement>(".dd-now");
-    if (title?.clientHeight && title.querySelector(".nm-short")!.scrollWidth > title.clientWidth + 1) found.add("CUT the draw's title");
+    if (title?.clientHeight) {
+      const short = title.querySelector<HTMLElement>(".nm-short")!, whole = title.querySelector<HTMLElement>(".nm-full")!;
+      const w = whole.getBoundingClientRect(), room = title.clientWidth;
+      if (short.scrollWidth > room + 1) found.add(`CUT the draw's title: its short form "${seen(short)}" (${short.scrollWidth}px in ${room}px)`);
+      if (w.top - title.getBoundingClientRect().top < 5 && w.width > room + 1)
+        found.add(`CUT the draw's title: "${seen(whole)}" is on show and is cut (${Math.round(w.width)}px in ${room}px)`);
+    }
     return [...found];
   };
 
