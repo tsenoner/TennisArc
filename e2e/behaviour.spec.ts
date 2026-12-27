@@ -150,6 +150,11 @@ async function walk(page: Page, screen: ScreenName, draw: Draw, at: (state: Stat
   await press(page, firstShown(page, '[data-action="toggle-help"]'));
   await expect(page.locator(".help-sheet"), "Help's sheet, after a press on the Help button").toBeVisible();
   await at(STATE.help, ".help-sheet summary");
+  // a section of Help is a control like any other: the first one that is closed opens under a press
+  const closed = await page.locator(".help-sec").evaluateAll((all) => all.findIndex((section) => !(section as HTMLDetailsElement).open));
+  const section = page.locator(".help-sec").nth(closed);
+  await press(page, section.locator("summary"));
+  await expect(section, "the section of Help that was pressed, closed until then").toHaveAttribute("open", "");
   await press(page, page.locator(".help-close"));
   await expect(page.locator(".help-sheet"), "Help's sheets after a press on its cross").toHaveCount(0);
 }
