@@ -472,8 +472,14 @@ for (const screen of ALL_SCREENS) {
         await expect(section, "the section of Help that was pressed, closed until then").toHaveAttribute("open", "");
         await press(page, page.locator(".help-close"));
         await expect(page.locator(".help-sheet"), "Help's sheets after a press on its cross").toHaveCount(0);
-        // no double-tap zoom: two quick presses of a year step are two presses
-        expect(await page.evaluate(() => getComputedStyle(document.body).touchAction), "the page's touch-action").toBe("manipulation");
+        // No double-tap zoom: two quick presses of a year step are two presses. And a finger slid over the
+        // wheel is the wheel's, to read the draw with, where the browser would make a scroll of it:
+        // sideways on every screen, and up and down too where the wheel is beside its list (wheel.css).
+        // Where it is on top of its list it is part of what scrolls, and up and down is the page's (stage.css).
+        const touch = await page.evaluate(() => [document.body, document.querySelector(".chart > svg")!].map((e) => getComputedStyle(e).touchAction));
+        expect(touch[0], "the page's touch-action").toBe("manipulation");
+        const stacked = SCREENS[screen].height > SCREENS[screen].width;
+        expect(touch[1], `the wheel's touch-action, ${stacked ? "on top of its list" : "beside its list"}`).toBe(stacked ? "pan-y pinch-zoom" : "pinch-zoom");
       });
 
       test("the page is laid out as its styles say, after every change", async ({ page, browserName }) => {
