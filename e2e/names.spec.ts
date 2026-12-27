@@ -1,20 +1,15 @@
 // A name that may not fit is written once with a shorter form beside it (fitName in src/render/html.ts, .fit
 // in src/styles/base.css), and the page shows whichever fits its line. In every list and card, on every
-// screen: exactly one form shows, it is not cut, and it does not run into what follows it.
+// screen: exactly one form shows, it is not cut, and it does not run into what follows it. On the match
+// card a family name of several parts has a third form, "D-Fokina", for a line that holds neither.
 import type { Page } from "@playwright/test";
 import { click, expect, open, shoot, test } from "./support/app";
 import { ALL_SCREENS, NARROW_SIDE, SCREENS, onScreen } from "./support/viewports";
 
-/** A finding on `main` when the suite was written, left for a fix of its own (e2e/README.md). The card of a
- *  match in play has a column for the points. On a 320px screen, in a font as wide as DejaVu Sans (what
- *  WebKit falls back to on the Linux CI runner), the longest surname on the tour does not fit beside it even
- *  in its short form. It fits in Apple's font and in Chromium's on Linux, so everywhere else stays strict. */
-const KNOWN_IN_A_WIDE_FONT: RegExp[] = [/^SHORT NAME CUT button\.mc-name "Davidovich Fokina" \(\d+px in \d+px\)$/];
-
-async function look(page: Page, where: string, known: RegExp[] = []): Promise<void> {
+async function look(page: Page, where: string): Promise<void> {
   const { boxes, problems } = await page.evaluate(() => window.e2e.names());
   expect.soft(boxes, `name boxes on screen, ${where}`).toBeGreaterThan(0);
-  expect.soft(problems.filter((problem) => !known.some((k) => k.test(problem))), `name boxes, ${where}`).toEqual([]);
+  expect.soft(problems, `name boxes, ${where}`).toEqual([]);
 }
 
 for (const screen of ALL_SCREENS) {
@@ -22,18 +17,16 @@ for (const screen of ALL_SCREENS) {
     test.describe(`${screen}, ${draw}`, () => {
       test.use({ ...onScreen(SCREENS[screen]), draw });
 
-      test("every name shows in one form, whole", async ({ page, browserName }) => {
-        const wideFont = process.platform === "linux" && browserName === "webkit";
-        const known = wideFont && screen === "se" && draw === "mid" ? KNOWN_IN_A_WIDE_FONT : [];
+      test("every name shows in one form, whole", async ({ page }) => {
         await open(page);
         await look(page, "court-time list");
         await click(page, draw === "mid" ? "path.arc.live" : 'path.arc[data-id="r.0"]');
         // the card stays open under the lists that follow
-        await look(page, "match card", known);
+        await look(page, "match card");
         await click(page, '[data-dim="seed"]');
-        await look(page, "seed list", known);
+        await look(page, "seed list");
         await click(page, '[data-sort="elo"]');
-        await look(page, "Elo list", known);
+        await look(page, "Elo list");
         await click(page, '[data-dim="country"]');
         for (const nation of [0, 1, 2]) {
           await click(page, '[data-action="country"]', nation);
@@ -70,3 +63,38 @@ for (const [size, screen] of Object.entries(NARROW_SIDE)) {
     });
   });
 }
+
+// Which form a line has room for depends on the font, so the screens above may never get as far as the third
+// one: Apple's font fits "Davidovich Fokina" where DejaVu Sans, on the CI runner, does not. Here the line is
+// taken away a pixel at a time instead, and the name has to step down through its forms in order, one whole
+// form at every width, until the last of them no longer fits.
+test.describe("a name's line, narrowed", () => {
+  test.use({ ...onScreen(SCREENS.phone), draw: "mid" });
+
+  test("a name steps down through its forms, one whole form at every width", async ({ page }) => {
+    await open(page);
+    await click(page, "path.arc.live");
+    const stepped = await page.evaluate(() => {
+      const boxes = () => [...document.querySelectorAll<HTMLElement>(".fit")].filter((box) => box.getClientRects().length);
+      return [...document.querySelectorAll<HTMLElement>(".match-card button.mc-name")].map((name) => {
+        const forms: string[] = [];
+        const at = boxes().indexOf(name.querySelector<HTMLElement>(".fit")!);
+        let ends = "nothing";
+        name.style.flex = "none";
+        for (let width = Math.ceil(name.getBoundingClientRect().width) + 40; width > 0 && ends === "nothing"; width--) {
+          name.style.width = `${width}px`;
+          const { shown, problems } = window.e2e.names();
+          const mine = problems.filter((problem) => problem.includes("button.mc-name"));
+          if (mine.length) ends = mine.join("; ").replace(/ \(.*/, "");
+          else if (shown[at] !== forms.at(-1)) forms.push(shown[at]);
+        }
+        name.style.flex = name.style.width = ""; // the next name is measured on a card as it was
+        return { forms, ends };
+      });
+    });
+    expect(stepped).toEqual([
+      { forms: ["Felix Auger-Aliassime", "Auger-Aliassime", "A-Aliassime"], ends: 'SHORT NAME CUT button.mc-name "A-Aliassime"' },
+      { forms: ["Alejandro Davidovich Fokina", "Davidovich Fokina", "D-Fokina"], ends: 'SHORT NAME CUT button.mc-name "D-Fokina"' },
+    ]);
+  });
+});

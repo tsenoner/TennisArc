@@ -17,7 +17,12 @@ export interface TargetReport {
   /** Controls smaller than that: 'button.card-close "Close match" 30x30'. */
   small: string[];
 }
-export interface NameReport { boxes: number; problems: string[]; }
+export interface NameReport {
+  boxes: number; problems: string[];
+  /** What each box shows, in the order of the page: "Davidovich Fokina", or "D-Fokina" where that is all
+   *  the line holds. */
+  shown: string[];
+}
 export interface WheelReport {
   /** The side of the wheel's square on screen, and screen pixels per unit of its drawing (1 when px-true). */
   px: number; scale: number;
@@ -127,27 +132,44 @@ export function installProbes(): void {
   };
 
   const names: Probes["names"] = () => {
-    const problems: string[] = [];
+    const problems: string[] = [], showing: string[] = [];
     let boxes = 0;
     for (const box of document.querySelectorAll<HTMLElement>(".fit")) {
       if (!shown(box)) continue;
       boxes++;
       const full = box.querySelector<HTMLElement>(".nm-full")!;
-      const short = box.dataset.short ?? "";
+      // a name with a third form keeps its two shorter ones on a box of their own, where the short one would be
+      const less = box.querySelector<HTMLElement>(":scope > .fit-less");
+      const short = (less ?? box).dataset.short ?? "", shorter = less?.dataset.shorter ?? "";
       const b = box.getBoundingClientRect(), f = full.getBoundingClientRect();
       const where = named(box.closest("button, li, tr") ?? box);
       // the whole name is on the box's one line; when it doesn't fit there it wraps out of sight
       const whole = f.top - b.top < 5;
       if (whole && box.clientWidth - f.width > 1.5) problems.push(`BOTH FORMS ${where} "${short}" beside "${full.textContent}"`);
-      const room = (needs: number): string => `(${Math.round(needs)}px in ${box.clientWidth}px)`;
+      const room = (needs: number, has: number = box.clientWidth): string => `(${Math.round(needs)}px in ${Math.round(has)}px)`;
       if (whole && f.width > box.clientWidth + 1) problems.push(`WHOLE NAME CUT ${where} "${full.textContent}" ${room(f.width)}`);
-      const needs = whole ? 0 : lineWidth(box, short);
-      if (needs > box.clientWidth + 1) problems.push(`SHORT NAME CUT ${where} "${short}" ${room(needs)}`);
+      // which of the shorter forms shows when the whole name doesn't, and the room it has
+      let form = short, has = box.clientWidth;
+      if (less && !whole) {
+        // the shorter one has no width while the short one shows, and the line to itself when it doesn't
+        const taken = parseFloat(getComputedStyle(less, "::before").width), line = less.getBoundingClientRect().width;
+        const needs = lineWidth(box, short);
+        if (taken <= 1.5) has = line;
+        else {
+          [form, has] = [shorter, taken];
+          if (needs <= line - taken + 1) problems.push(`BOTH FORMS ${where} "${shorter}" beside "${short}"`);
+          if (needs < box.clientWidth - 1.5) problems.push(`SHORTER THAN IT HAS TO BE ${where} "${shorter}" for "${short}" ${room(needs)}`);
+        }
+      }
+      showing.push(whole ? full.textContent! : form);
+      // the form that shows has to be whole: after the last one there is only an ellipsis
+      const needs = whole ? 0 : lineWidth(box, form);
+      if (needs > has + 1) problems.push(`SHORT NAME CUT ${where} "${form}" ${room(needs, has)}`);
       // in a list row, what follows the name: its figures, or its bar
       const next = box.parentElement!.classList.contains("row-who") ? box.closest("button")?.querySelector(".sp-meta, .bar") : null;
       if (next && b.right > next.getBoundingClientRect().left + 0.5) problems.push(`OVERLAP ${where} "${full.textContent}"`);
     }
-    return { boxes, problems };
+    return { boxes, problems, shown: showing };
   };
 
   const cutText: Probes["cutText"] = () => {
@@ -159,8 +181,10 @@ export function installProbes(): void {
         if (!shown(el) || el.closest(".sr-only, svg")) continue;
         const style = getComputedStyle(el);
         if (el.classList.contains("fit")) {
-          // a name box is cut by design when the whole name doesn't fit; its short form must not be
-          if (lineWidth(el, el.dataset.short ?? "") > el.clientWidth + 1) found.add(`${named(el)}: "${el.dataset.short}"`);
+          // a name box is cut by design when the whole name doesn't fit; its shortest form must not be
+          const less = el.querySelector<HTMLElement>(":scope > .fit-less");
+          const shortest = less ? less.dataset.shorter! : el.dataset.short ?? "";
+          if (lineWidth(el, shortest) > el.clientWidth + 1) found.add(`${named(el)}: "${shortest}"`);
           continue;
         }
         if (el.closest(".fit, .dd-now")) continue;

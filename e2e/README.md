@@ -26,6 +26,7 @@ CI runs it on every pull request, one job per engine: `e2e (chromium)` and `e2e 
 | | Help opens with the keyboard inside it, and gives it back | Focus moves into the Help sheet and returns to the Help button on Escape. Help is a lazy chunk: the test waits for `.help-sheet`, not for a length of time. |
 | | a picked row stays readable, and a redraw never changes the scroll position | A picked row inverts its colours and no part of it may vanish into its ground. Pressing something at the end of a scrolled list must not throw the list back to the top (WebKit did, when the list was a size container). |
 | `names.spec.ts` | every name shows in one form, whole | A name is written in a long and a short form and CSS shows whichever fits. In every list and card: exactly one form shows, it is not cut, and it does not run into its neighbour. Also at the five sizes where the side column is at its narrowest beside the wheel. |
+| | a name steps down through its forms, one whole form at every width | On the match card a family name of several parts has a third form ("D-Fokina"), for a line that holds neither of the others. Whether a screen gets that far depends on its font, so here the line is narrowed a pixel at a time: the whole name, the family name, then the third form, in that order, never two at once and never a shorter one than fits. |
 | `cut-text.spec.ts` | no text is cut, in any state of the page | A sweep of every piece of text for clipping, an ellipsis, or running out of its box, and for sideways scrolling, through search, cards, a zoomed section, all three lenses and Help. Three draws, two themes. |
 | `wheel.spec.ts` | the wheel is drawn in real pixels, fills its box, and can be read | One unit of the drawing is one screen pixel, no label is under 11px or longer than its arc, the wheel is at least 280px and at least 85% of the screen's shorter side, and all 255 arcs are there. |
 | `screenshots.spec.ts` | screenshot | Nothing, by itself: 41 pictures of the states worth looking at. See below. |
@@ -70,16 +71,6 @@ Apple's font. On the CI runner Chromium falls back to Liberation Sans, which is 
 to DejaVu Sans, which is much wider. That makes CI's WebKit the strictest judge of whether text fits: a
 check that is green on a Mac can be red there, and the failure is real for anyone whose system font is wide.
 
-## Known findings
-
-One thing was already wrong on `main` when the suite was written. It is excused by one narrow pattern
-next to the check that finds it, so the check still catches anything else. Remove the pattern with the fix.
-
-1. **Card of a match in play, 320px screen, wide font** (`KNOWN_IN_A_WIDE_FONT` in `names.spec.ts`):
-   "Davidovich Fokina" does not fit beside the points column even in its short form, and is cut with an
-   ellipsis. Seen only in WebKit on the CI runner (DejaVu Sans); it fits in Apple's font. The pattern
-   applies there alone.
-
 ## Adding or changing a check
 
 - Prove it can fail. Break the app on purpose and watch the check go red, then put the app back. Every
@@ -87,7 +78,7 @@ next to the check that finds it, so the check still catches anything else. Remov
   list, text measured 15% short, a 9px label floor, padding that appears with the match card, Help without
   focus, a 36px close button, a clipped name, corners without their clip, a control wider than a phone,
   a redraw that drops focus, an Escape that leaves the card open, a picked row with ink in its ground's
-  colour, a centre pill that takes presses.
+  colour, a centre pill that takes presses, a third name form with room to show beside the second.
 - If a check finds something on `main`, report it. Do not loosen the check.
 - `@playwright/test` is pinned to the version of `playwright` the data scraper uses, so both share one
   set of browsers. Upgrade them together. Until then the CI job runs on `ubuntu-24.04`: Playwright 1.60
