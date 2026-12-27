@@ -45,7 +45,9 @@ const NAMED: Record<ScreenName, Record<Draw, number>> = {
 /** `names`: the players by id, where the wheel is the suite's own draw with names on it: each label is then
  *  held against the player whose arc it is on. */
 async function measure(page: Page, info: TestInfo, screen: ScreenName, arcs: number | null, floor: Floor, names?: Readonly<Record<string, string>>) {
-  const wheel = await page.evaluate((ask) => window.e2e.wheel(ask), { names });
+  // (where the letters of a label along its ring stand can be measured in Chromium alone: see wheel() in support/probes.ts)
+  const letters = page.context().browser()?.browserType().name() === "chromium";
+  const wheel = await page.evaluate((ask) => window.e2e.wheel(ask), { letters, names });
   info.annotations.push({ type: "wheel", description: JSON.stringify(wheel) });
   fills(wheel, SCREENS[screen]);
   expect(wheel.minFont, "the smallest label, in pixels").toBeGreaterThanOrEqual(MIN_FONT);

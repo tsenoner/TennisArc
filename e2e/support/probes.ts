@@ -144,9 +144,10 @@ export interface Probes {
   wider(): string[];
   /** How wide a text would be on one line, in the type of the element it is in. */
   lineWidth(inside: Element, text: string): number;
-  /** `names`: the players by id, where the wheel writes their names, to hold each label against the player
-   *  whose arc it is on. */
-  wheel(ask?: { names?: Readonly<Record<string, string>> }): WheelReport;
+  /** `letters`: whether this browser says where the letters of a label along its ring stand (Chromium
+   *  does; WebKit gives the same boxes for them wherever they stand). `names`: the players by id, where the
+   *  wheel writes their names, to hold each label against the player whose arc it is on. */
+  wheel(ask?: { letters?: boolean; names?: Readonly<Record<string, string>> }): WheelReport;
   /** The part of wheel() that is about the drawing alone: its square, its scale, how far the arcs stop short
    *  of the square, and how many there are. For a test that asks this in every state of the page, and has no
    *  use for a look at every label each time. */
@@ -572,7 +573,7 @@ export function installProbes(): void {
     };
   };
 
-  const wheel: Probes["wheel"] = ({ names: players } = {}) => {
+  const wheel: Probes["wheel"] = ({ letters: placed = false, names: players } = {}) => {
     const chart = document.querySelector<HTMLElement>(".chart")!, svg = chart.querySelector<SVGSVGElement>(":scope > svg")!;
     const scale = svg.getBoundingClientRect().width / svg.viewBox.baseVal.width;
     const texts = [...svg.querySelectorAll<SVGTextElement>("text")];
@@ -656,9 +657,22 @@ export function installProbes(): void {
         if (!drawn.length) continue;
         const middle = path.getPointAtLength(room / 2), { arc, under } = arcUnder(middle.x, middle.y);
         if (!arc) { spilled.push(`${said} along its ring is not over its arc, but over ${under ? named(under) : "nothing"}`); continue; }
+        // The letters stand half above and half below their line, as those of a straight label do. The line
+        // is a piece of a circle round the middle of the wheel, so the middle of each letter's box has to be
+        // as far from there as the line is, within the pixel a straight label has. That is measured where
+        // the browser places a letter's box by where the letter stands. WebKit gives the same boxes for a
+        // label on a curve wherever its letters stand, 5 to 6px off the line in the app as it is: there the
+        // style that sets them on it is asked, which is all that can be.
+        const start = path.getPointAtLength(0), radius = Math.hypot(start.x, start.y);
+        const astray = placed
+          ? Math.max(...drawn.map((i) => { const b = text.getExtentOfChar(i); return Math.abs(Math.hypot(b.x + b.width / 2, b.y + b.height / 2) - radius); }))
+          : 0;
+        if (astray > 1) spilled.push(`${said} along its ring is ${astray.toFixed(1)}px off the line it is set on (${arc.dataset.id})`);
+        const baseline = getComputedStyle(text).dominantBaseline;
+        if (!placed && baseline !== "central")
+          spilled.push(`${said} along its ring is not set with its middle on its line: its dominant-baseline is ${baseline}, not central (${arc.dataset.id})`);
         // Every letter that is drawn has to be over that arc: the point of its line half way between where
-        // the letter begins and where it ends. (Whether the letters stand on their line or beside it is seen
-        // on the straight labels alone: for a letter on a curve WebKit gives the same box either way.)
+        // the letter begins and where it ends.
         const toArc = arc.getScreenCTM()!.inverse().multiply(toScreen);
         const off = drawn.filter((i) => {
           const from = text.getStartPositionOfChar(i), to = text.getEndPositionOfChar(i);
