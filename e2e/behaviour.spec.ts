@@ -36,12 +36,13 @@ const KNOWN = {
  *  The tip is kept on the screen, so above a finger that is close to the upper edge it has less than its
  *  44px. On the one screen that is low and wide, the wheel's outer rings are so near that edge that the tip
  *  has no room above the finger at all and lies under it: per arc, how far the finger is from the top of
- *  the screen there (the finding's first number). With a finger nearer the edge than that it is reported
- *  like anything new. */
-const under = (arc: string, atLeast: number): Known =>
-  ({ finding: new RegExp(`^the tip lies under the finger on ${arc.replaceAll(".", "\\.")} \\(.*\\): the finger is (\\d+)(?:\\.\\d)?px from the top of the screen, and the tip reaches down to [\\d.]+px below it$`), atLeast });
+ *  the screen there (the finding's first number) and how far the tip reaches down below it (its second:
+ *  the same in both engines and in all three fonts, on a Mac and on the CI runner). With a finger nearer
+ *  the edge than that, or a tip that reaches further down, it is reported like anything new. */
+const under = (arc: string, atLeast: number, atMost: number): Known =>
+  ({ finding: new RegExp(`^the tip lies under the finger on ${arc.replaceAll(".", "\\.")} \\(.*\\): the finger is (?<least>\\d+)(?:\\.\\d)?px from the top of the screen, and the tip reaches down to (?<most>[\\d.]+)px below it$`), atLeast, atMost });
 const KNOWN_TIP: Partial<Record<ScreenName, Known[]>> = {
-  land: [under("r.0.0.0.0.0.0.0", 12), under("r.0.0.0.0.0.0", 21), under("r.0.0.0.0.0", 47), under("r.1.1.1.1.1.1.1", 12)],
+  land: [under("r.0.0.0.0.0.0.0", 12, 66.4), under("r.0.0.0.0.0.0", 21, 57.3), under("r.0.0.0.0.0", 47, 31.1), under("r.1.1.1.1.1.1.1", 12, 66.4)],
 };
 
 /** The links that are part of a sentence, and so not measured as controls: the three in the list's foot. */
