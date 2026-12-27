@@ -99,14 +99,21 @@ a { color: inherit; text-underline-offset: 3px; }
    wraps out of sight and the short form has the line to itself, cut only if even that is too long.
    A player's short form is generated (.fit, from fitName in render/html.ts), so the name is in the page once
    and is read out once; the draw title's (.dd-now) carries an icon and is an element of its own. */
-.dd-now, .fit { display: flex; flex-wrap: wrap; align-content: flex-start; min-width: 0; height: 1.45em; line-height: 1.45; overflow: hidden; white-space: nowrap; }
+.dd-now, .fit, .fit-less { display: flex; flex-wrap: wrap; align-content: flex-start; min-width: 0; height: 1.45em; line-height: 1.45; overflow: hidden; white-space: nowrap; }
 .nm-full, .nm-short { display: inline-flex; align-items: center; gap: 6px; height: 100%; }
-.nm-full { flex: none; }
-.nm-short, .fit::before { flex: 1 0 0; width: 0; min-width: 0; overflow: hidden; }
-.fit::before { content: attr(data-short); content: attr(data-short) / ""; text-overflow: ellipsis; }
+.nm-full, .fit-less::after { flex: none; }
+.nm-short, .fit[data-short]::before, .fit-less, .fit-less::before { flex: 1 0 0; width: 0; min-width: 0; overflow: hidden; }
+.fit[data-short]::before { content: attr(data-short); content: attr(data-short) / ""; text-overflow: ellipsis; }
 /* Its own width, never its cell's: stretched across a grid cell or a column, the box would have room left
    beside the whole name and the short form would show in it. */
 .fit { width: max-content; max-width: 100%; }
+/* A third form, where the line may not hold even the short one (the match card on a phone): "D-Fokina" for
+   "Davidovich Fokina". The short form's place is taken by a box of the same kind, .fit-less, which holds
+   the short form and, first and with no room of its own, the shorter one: the same choice, one step down.
+   It is never wider than the short form, or the shorter one would show in the room left beside it. */
+.fit-less { max-width: max-content; }
+.fit-less::before { content: attr(data-shorter); content: attr(data-shorter) / ""; text-overflow: ellipsis; }
+.fit-less::after { content: attr(data-short); content: attr(data-short) / ""; }
 /* live, or (in the match card) serving: the ball, ringed so it shows on a light surface too */
 .live-dot, .mc-serve { display: inline-block; flex: none; width: 8px; height: 8px; border-radius: 50%;
   background: var(--ball); box-shadow: 0 0 0 1px var(--ball-ring); }

@@ -76,7 +76,7 @@ button.mc-name { align-self: stretch; }
 .facts dt { font-size: var(--fs-xs); color: var(--dim); }
 .facts dd { font-weight: 700; font-variant-numeric: tabular-nums; }
 .road-list li + li { border-top: 1px solid var(--hairline); }
-.road { display: grid; grid-template-columns: 44px minmax(0, 1fr) auto; gap: 8px; align-items: center; width: 100%; min-height: 40px;
+.road { display: grid; grid-template-columns: 44px minmax(0, 1fr) auto; gap: 8px; align-items: center; width: 100%; min-height: max(40px, var(--tap));
   text-align: left; font-size: var(--fs-s); }
 .road-rd { color: var(--dim); }
 .road-who { font-weight: 600; }

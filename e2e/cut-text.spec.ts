@@ -5,17 +5,8 @@ import type { Page } from "@playwright/test";
 import { click, expect, open, test } from "./support/app";
 import { SCREENS, onScreen, type ScreenName } from "./support/viewports";
 
-/** Findings on `main` when the suite was written, left for a fix of their own (e2e/README.md). Each is one
- *  element and one kind of text, never a general allowance. */
-const KNOWN: RegExp[] = [
-  // The court-time list's last column is 44px wide. A time of ten hours or more with the star of a match
-  // still in play ("11h52*") is 49px in Apple's system font and hangs 5px into the row's own 8px padding.
-  /^SPILLS span\.lb-time: "\d\dh\d\d\*"$/,
-];
-
 async function sweep(page: Page, state: string): Promise<void> {
-  const found = (await page.evaluate(() => window.e2e.cutText())).filter((f) => !KNOWN.some((known) => known.test(f)));
-  expect.soft(found, `cut text, ${state}`).toEqual([]);
+  expect.soft(await page.evaluate(() => window.e2e.cutText()), `cut text, ${state}`).toEqual([]);
 }
 
 const SWEPT: ScreenName[] = ["se", "small", "phone", "land", "tab", "lap", "desk"];
