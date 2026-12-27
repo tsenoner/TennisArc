@@ -45,7 +45,8 @@ export default defineConfig(({ mode }) => {
       // parallel Claude sessions keep git worktrees under .claude/worktrees — without this
       // exclude their checked-out test copies double the suite (and can fail it from outside).
       // Extend (never replace) vitest's defaults, which already cover node_modules/dist/.git etc.
-      exclude: [...configDefaults.exclude, "**/.claude/**"],
+      // e2e/ is the browser suite: Playwright runs it (`pnpm e2e`), not vitest.
+      exclude: [...configDefaults.exclude, "**/.claude/**", "e2e/**"],
     },
   };
 });

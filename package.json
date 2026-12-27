@@ -11,6 +11,8 @@
     "preview": "vite preview",
     "test": "vitest run",
     "test:watch": "vitest",
+    "e2e": "playwright test",
+    "e2e:prod": "E2E_BASE_URL=https://tennisarc.vercel.app playwright test",
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.api.json",
     "ingest": "tsx ingest/index.ts",
     "reindex": "tsx ingest/reindex.ts",
@@ -26,6 +28,7 @@
     "marked": "^18.0.5"
   },
   "devDependencies": {
+    "@playwright/test": "1.60.0",
     "@types/d3-interpolate": "^3.0.4",
     "@types/d3-shape": "^3.1.6",
     "@types/node": "^25.9.2",
