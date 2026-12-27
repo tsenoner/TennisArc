@@ -26,9 +26,13 @@ export default defineConfig({
   // One retry on CI records a trace of the failure; a test that then passes is reported as flaky, not hidden.
   retries: process.env.CI ? 1 : 0,
   timeout: 60_000,
+  // What a press brings is waited for this long, not Playwright's five seconds: a busy machine is slow,
+  // not wrong, and a wait that runs out says in its own words what did not come.
+  expect: { timeout: 15_000 },
   // On CI a run that has gone badly wrong ends itself, with its report written, well inside the job's own
-  // limit: a job that GitHub has to cancel uploads nothing. A healthy run takes about five minutes.
-  globalTimeout: process.env.CI ? 15 * 60_000 : undefined,
+  // limit: a job that GitHub has to cancel uploads nothing. A healthy run takes about five minutes in
+  // Chromium and about ten in WebKit.
+  globalTimeout: process.env.CI ? 25 * 60_000 : undefined,
   maxFailures: process.env.CI ? 40 : undefined,
   reporter: process.env.CI
     ? [["github"], ["list"], ["html", { open: "never", outputFolder: `${OUT}/report` }]]
