@@ -60,10 +60,10 @@ export interface LitReport {
   lit: string[]; dimmed: boolean;
 }
 export interface FingerReport {
-  /** At each arc the finger was slid over, in turn: the arc, what the wheel showed, how far the tip's lower
-   *  edge was above the finger, whether the tip stood across the finger (not beside it), and whether all
-   *  of it was on the screen. Without a tip the last three are null. */
-  over: (LitReport & { arc: string; above: number | null; across: boolean | null; inside: boolean | null })[];
+  /** At each arc the finger was slid over, in turn: the arc and whose it is, what the wheel showed, how
+   *  far the tip's lower edge was above the finger, whether the tip stood across the finger (not beside
+   *  it), and whether all of it was on the screen. Without a tip the last three are null. */
+  over: (LitReport & { arc: string; whose: string; above: number | null; across: boolean | null; inside: boolean | null })[];
   /** What the wheel showed once the finger had lifted. */
   lifted: LitReport;
 }
@@ -402,7 +402,7 @@ export function installProbes(): void {
       send("pointermove", at);
       const now = lit(), r = now.tip === null ? null : document.querySelector(".tip")!.getBoundingClientRect();
       return {
-        arc: arc.dataset.id!, ...now,
+        arc: arc.dataset.id!, whose: arc.dataset.occupant ?? "", ...now,
         above: r && Math.round((at.y - r.bottom) * 10) / 10,
         across: r && r.left <= at.x && at.x <= r.right,
         inside: r && r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight,

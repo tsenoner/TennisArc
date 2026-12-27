@@ -39,19 +39,19 @@ for (const screen of ALL_SCREENS) {
           // looking: the tip goes, and so does the light, for nobody is picked. Four arcs next to each
           // other across the foot of the wheel, each a player of the round of 16 in every draw.
           const slid = ["r.0.1.1.0", "r.0.1.1.1", "r.1.0.0.0", "r.1.0.0.1"];
-          const whose = await page.evaluate((ids) => ids.map((id) => document.querySelector<SVGElement>(`path.arc[data-id="${id}"]`)!.dataset.occupant!), slid);
           const finger = await page.evaluate((ids) => window.e2e.slide(ids), slid);
-          for (const [i, stop] of finger.over.entries()) {
-            const here = `with a finger on ${stop.arc} (${PLAYERS[whose[i]]})`;
-            expect(stop.tip, `the tip, ${here}`).toContain(PLAYERS[whose[i]]);
+          expect(finger.over.map((stop) => stop.arc), "arcs the finger was slid over").toEqual(slid);
+          for (const stop of finger.over) {
+            const here = `with a finger on ${stop.arc} (${PLAYERS[stop.whose]})`;
+            expect(stop.tip, `the tip, ${here}`).toContain(PLAYERS[stop.whose]);
             // 44px clear of the finger (hover.ts), give or take the pixel a tip's height is rounded by
             expect(Math.abs(stop.above! - 44), `pixels the tip is from 44px above the finger (it is ${stop.above}px above), ${here}`).toBeLessThanOrEqual(1);
             expect(stop.across, `the tip is over the finger, not beside it, ${here}`).toBe(true);
             expect(stop.inside, `the tip is on the screen, ${here}`).toBe(true);
-            expect(stop.lit, `whose path is lit, ${here}`).toEqual([whose[i]]);
+            expect(stop.lit, `whose path is lit, ${here}`).toEqual([stop.whose]);
             expect(stop.dimmed, `the other arcs step back, ${here}`).toBe(true);
           }
-          expect(new Set(whose).size, "players the finger was slid over").toBe(slid.length);
+          expect(new Set(finger.over.map((stop) => stop.whose)).size, "players the finger was slid over").toBe(slid.length);
           expect(finger.lifted, "the wheel, once the finger has lifted").toEqual({ tip: null, lit: [], dimmed: false });
         }
 
@@ -83,14 +83,20 @@ for (const screen of ALL_SCREENS) {
          *  finger has lifted and is done looking: no tip. A mouse is still where it pressed: its tip
          *  stays. Either way what is lit is the pin: the player on the arc, or both players of a match
          *  that is still being played. */
-        const pressed = async (arc: string, pinned: string[]) => {
-          const left = await page.evaluate(() => window.e2e.lit());
-          expect(left.lit, `whose path is lit after a press on ${arc}`).toEqual([...pinned].sort());
+        const pressed = async (arc: string, pin: "the player on it" | "both players of its match") => {
+          const left = await page.evaluate(([arc, both]) => {
+            const whose = (e: Element | null): string => (e as SVGElement).dataset.occupant!;
+            const on = document.querySelector<SVGElement>(arc)!;
+            // the two players of a match stand on the two arcs one ring out from its own
+            const pinned = both ? [0, 1].map((side) => whose(document.querySelector(`path.arc[data-id="${on.dataset.id}.${side}"]`))) : [whose(on)];
+            return { ...window.e2e.lit(), pinned: pinned.sort() };
+          }, [arc, pin === "both players of its match"] as const);
+          expect(left.pinned.filter(Boolean).length, `players to be lit after a press on ${arc}`).toBe(pin === "the player on it" ? 1 : 2);
+          expect(left.lit, `whose path is lit after a press on ${arc}: ${pin}`).toEqual(left.pinned);
           expect(left.dimmed, `the other arcs step back after a press on ${arc}`).toBe(true);
           if (SCREENS[screen].touch) expect(left.tip, `the tip after a tap on ${arc}`).toBeNull();
           else expect(left.tip, `the tip after a click on ${arc}`).not.toBeNull();
         };
-        const occupant = (arc: string): Promise<string> => page.locator(arc).first().evaluate((e) => (e as SVGElement).dataset.occupant!);
         // Whatever scrolls down may not scroll sideways too: the page, the stage under the wheel, and the
         // side column, which is the one that scrolls where it sits beside the wheel (stage.css).
         const sideways = () => page.evaluate(() => {
@@ -108,7 +114,7 @@ for (const screen of ALL_SCREENS) {
         await expect(page.locator(".match-card")).toHaveCount(1);
         await painted(page);
         expect(await boxOf(page, ".chart"), "the wheel, with a match selected").toBe(before);
-        await pressed("r.0.0", [await occupant('path.arc[data-id="r.0.0"]')]);
+        await pressed('path.arc[data-id="r.0.0"]', "the player on it");
         // the card has a place of its own: beside the wheel or below it
         const clear = await page.evaluate(() => {
           const card = document.querySelector(".match-card")!.getBoundingClientRect();
@@ -126,9 +132,7 @@ for (const screen of ALL_SCREENS) {
           await expect(page.locator('.mc-pts[data-side="p1"]')).toHaveText(/\d/);
           await painted(page);
           expect(await boxOf(page, ".chart"), "the wheel, with a live match selected").toBe(before);
-          // the two players of a match stand on the two arcs one ring out from its own
-          const match = await page.locator("path.arc.live").first().getAttribute("data-id");
-          await pressed("a match in play", [await occupant(`path.arc[data-id="${match}.0"]`), await occupant(`path.arc[data-id="${match}.1"]`)]);
+          await pressed("path.arc.live", "both players of its match");
           await laidOut("with a live match selected");
         }
 
@@ -238,8 +242,8 @@ for (const screen of ALL_SCREENS) {
           | { on: string; pressed: "gone" | "still there" }; // what the code promises the focus instead
         const WHEEL = '.chart[data-region="chart"]';
         const held = async (after: string, same: string, lands: Lands) => {
-          await painted(page);
-          const now = await page.evaluate(([same, landing]) => window.e2e.focusAfter(same, landing),
+          // once the redraw is laid out and painted
+          const now = await page.evaluate(async ([same, landing]) => { await window.e2e.frames(2); return window.e2e.focusAfter(same, landing); },
             [same, lands === "itself" ? null : lands.on] as const);
           // whether the control is still there is part of what a step expects: a landing place is only
           // right while the control is gone, and a step that expects the control has to find it
@@ -253,8 +257,7 @@ for (const screen of ALL_SCREENS) {
          *  control is not on this screen. */
         const enter = async (control: Locator, after: string, lands: Lands, arrived?: () => Promise<void>): Promise<boolean> => {
           if (!(await control.count())) return false;
-          const same = await control.evaluate((el) => window.e2e.sameAs(el));
-          await control.focus();
+          const same = await control.evaluate((el) => { (el as HTMLElement).focus(); return window.e2e.sameAs(el); });
           await page.keyboard.press("Enter");
           await arrived?.();
           await held(after, same, lands);
@@ -284,8 +287,7 @@ for (const screen of ALL_SCREENS) {
             { on: ".match-card .card-close", pressed: "gone" },
             () => expect(page.locator(".match-card")).toHaveCount(1)), "a match on the player's road");
           const name = onScreenFirst(".match-card .mc-name");
-          const same = await name.evaluate((el) => window.e2e.sameAs(el));
-          await name.focus();
+          const same = await name.evaluate((el) => { (el as HTMLElement).focus(); return window.e2e.sameAs(el); });
           await page.keyboard.press("Escape");
           await expect(page.locator(".match-card")).toHaveCount(0);
           // nothing is left in the card's region to land on: the wheel has it
