@@ -123,7 +123,7 @@ export function renderLeaderboard(rows: LeaderRow[], pinned: string | null): str
             `<span class="row-who">${flagImg(r.country, 11, r.country)}${fitName(r.name, r.short)}` +
             `</span>` +
             `<span class="bar" aria-hidden="true"><i style="width:${w}%"></i></span>` +
-            `<span class="lb-time">${formatDuration(r.sec)}${r.provisional ? "*" : ""}</span>` +
+            `<span class="lb-time">${formatDuration(r.sec)}${r.provisional ? `<span class="lb-est">*</span>` : ""}</span>` +
             `</button></li>`
           );
         })

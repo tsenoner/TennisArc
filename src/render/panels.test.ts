@@ -100,7 +100,9 @@ describe("renderLeaderboard", () => {
     expect(html).toContain("Jannik &lt;Sinner&gt;"); // escaped, no raw <
     expect(html).not.toContain("Jannik <Sinner>");
     expect(html).toContain("3h20"); // 12000s = 200m = 3h20
-    expect(html).toContain("*"); // provisional marker on the live leader
+    // the star of a time still running, in a place of its own after the digits (.lb-est in panels.css)
+    expect(html).toContain(`<span class="lb-time">1h40<span class="lb-est">*</span></span>`);
+    expect(html).toContain(`<span class="lb-time">3h20</span>`);
     expect(html).toContain("width:100%");
   });
 });
