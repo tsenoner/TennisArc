@@ -153,67 +153,109 @@ for (const screen of ALL_SCREENS) {
       });
 
       test("the keyboard never loses its place", async ({ page }) => {
-        const held = async (after: string) => {
+        // A press redraws part of the page, and the element that had the focus is replaced. The app hands
+        // the focus on (paint() in src/app.ts): to the same control in the new markup, and only when that
+        // is gone or can't be pressed any more to a landing place (the card's close button, the slam on
+        // screen), and failing that to the wheel. Every one of those can be seen, so "focus is on something
+        // visible" is true of a page that has stopped handing it back: each step says where it has to be.
+        type Lands =
+          | "itself" // the control pressed is still there after the redraw: the focus is back on it
+          | { on: string; pressed: "gone" | "still there" }; // what the code promises the focus instead
+        const WHEEL = '.chart[data-region="chart"]';
+        const held = async (after: string, same: string, lands: Lands) => {
           await painted(page);
-          expect(await page.evaluate(() => window.e2e.focus()), `keyboard focus after ${after}`).not.toMatch(/^BODY$| HIDDEN$/);
+          const now = await page.evaluate(([same, landing]) => window.e2e.focusAfter(same, landing),
+            [same, lands === "itself" ? null : lands.on] as const);
+          // whether the control is still there is part of what a step expects: a landing place is only
+          // right while the control is gone, and a step that expects the control has to find it
+          expect(now.there, `the control pressed (${same}) is on screen and can be pressed, after ${after}`)
+            .toBe(lands === "itself" || lands.pressed === "still there");
+          const wanted = lands === "itself" ? `the control pressed, ${same}` : lands.on;
+          expect((lands === "itself" ? now.back : now.landed) ? wanted : now.on, `keyboard focus after ${after}`).toBe(wanted);
         };
         const onScreenFirst = (selector: string): Locator => page.locator(selector).locator("visible=true").first();
         /** Focus a control and press Enter on it; `arrived` waits for what the press brings. False when the
          *  control is not on this screen. */
-        const enter = async (control: Locator, after: string, arrived?: () => Promise<void>): Promise<boolean> => {
+        const enter = async (control: Locator, after: string, lands: Lands, arrived?: () => Promise<void>): Promise<boolean> => {
           if (!(await control.count())) return false;
+          const same = await control.evaluate((el) => window.e2e.sameAs(el));
           await control.focus();
           await page.keyboard.press("Enter");
           await arrived?.();
-          await held(after);
+          await held(after, same, lands);
           return true;
         };
         const must = async (pressed: Promise<boolean>, what: string) => expect(await pressed, `${what} is on screen`).toBe(true);
 
         await test.step("zooming in, across and out", async () => {
-          await must(enter(onScreenFirst(".corner.tr"), "zooming in", () => expect(page.locator(".chart nav")).toHaveCount(1)), "a quarter's corner");
-          await must(enter(onScreenFirst(".corner.br"), "going to the next section"), "the next section's corner");
-          await must(enter(onScreenFirst(".corner.tl"), "zooming out",
+          // A corner is the same control wherever the wheel is zoomed to: its data-key is its place, and
+          // zooming changes only what it does (quarters.ts). A quarter's corner becomes "Zoom out", the
+          // next section's stays the next section's, "Full draw" becomes a quarter's again.
+          await must(enter(onScreenFirst(".corner.tr"), "zooming in", "itself", () => expect(page.locator(".chart nav")).toHaveCount(1)), "a quarter's corner");
+          await must(enter(onScreenFirst(".corner.br"), "going to the next section", "itself"), "the next section's corner");
+          await must(enter(onScreenFirst(".corner.tl"), "zooming out", "itself",
             () => expect(page.locator('path.arc[data-id="r.0.0"]')).toHaveCount(1)), "the way back to the full draw");
         });
 
         await test.step("the cards", async () => {
           await click(page, 'path.arc[data-id="r.0.0"]');
+          // the player's card takes the match card's place and has no button for the player in it: the
+          // card region's landing place is its close button
           await must(enter(onScreenFirst(".match-card button.mc-name"), "picking a player on the match card",
+            { on: ".player-card .card-close", pressed: "gone" },
             () => expect(page.locator(".player-card")).toHaveCount(1)), "a name on the match card");
+          // and the match card takes the road's place: its close button again
           await must(enter(onScreenFirst(".road"), "opening a match from a player's road",
+            { on: ".match-card .card-close", pressed: "gone" },
             () => expect(page.locator(".match-card")).toHaveCount(1)), "a match on the player's road");
-          await onScreenFirst(".match-card .mc-name").focus();
+          const name = onScreenFirst(".match-card .mc-name");
+          const same = await name.evaluate((el) => window.e2e.sameAs(el));
+          await name.focus();
           await page.keyboard.press("Escape");
           await expect(page.locator(".match-card")).toHaveCount(0);
-          await held("Escape on the match card");
+          // nothing is left in the card's region to land on: the wheel has it
+          await held("Escape on the match card", same, { on: WHEEL, pressed: "gone" });
         });
 
         await test.step("the draw picker", async () => {
           // a menu on a narrow screen, a row of buttons in the bar on a wide one
+          // The menu takes the keyboard in with it, to the slam on screen (menus.ts): its trigger is still
+          // there, and rightly without the focus.
           const menu = await enter(onScreenFirst(".only-narrow [data-action=toggle-menu]"), "opening the draw menu",
+            { on: '.dd-pop .slam.active[aria-checked="true"]', pressed: "still there" },
             () => expect(page.locator(".dd-pop")).toHaveCount(1));
-          const step = (dir: "left" | "right") => async (): Promise<boolean> => {
+          const slam = `${menu ? ".dd-pop" : ".slam-switch"} .slam.active`;
+          const step = (dir: "left" | "right", lands: Lands) => async (): Promise<boolean> => {
             const control = onScreenFirst(`[data-key="year-${dir}"]:not([disabled])`);
             const year = (await control.count()) ? await control.getAttribute("data-year") : null;
             // the other year's draw has to be fetched: the page is settled when its wheel is up
-            return enter(control, `a year ${dir === "left" ? "back" : "on"}`, async () => {
+            return enter(control, `a year ${dir === "left" ? "back" : "on"}, to ${year}`, lands, async () => {
               await expect(page).toHaveTitle(new RegExp(`\\b${year}\\b`));
               await settled(page);
             });
           };
+          // A year step is the same control in every year (its data-key), so the focus stays on it for as
+          // long as there is a year to step to: back to 2025, 2024 and 2023 (the draws go back to 2009),
+          // on to 2024 and 2025. The step on to 2026 arrives at the latest year, where "Next year" is
+          // disabled and can't take the focus: the header's landing place is the slam on screen.
+          const latest: Lands = { on: slam, pressed: "gone" };
           let steps = 0;
-          for (const press of [step("left"), step("left"), step("left"), step("right"), step("right"), step("right"), step("right")])
+          for (const press of [step("left", "itself"), step("left", "itself"), step("left", "itself"),
+            step("right", "itself"), step("right", "itself"), step("right", latest), step("right", latest)])
             if (await press()) steps++;
           // three back, three on again, and a fourth that the latest year has no button for
           expect(steps, "year steps taken").toBe(6);
           await page.keyboard.press("Escape");
           if (menu) await expect(page.locator(".dd-pop")).toHaveCount(0);
-          await held("Escape on the draw picker");
+          // Escape puts the menu away and gives the keyboard back to its trigger (menus.ts). The bar has
+          // nothing for Escape to close by now, so there the focus stays on the slam it was left on.
+          await held("Escape on the draw picker", `[data-region="header"] ${slam}`,
+            menu ? { on: ".only-narrow [data-action=toggle-menu]", pressed: "gone" } : "itself");
         });
 
         await test.step("the lens", async () => {
-          await must(enter(onScreenFirst('[data-dim="seed"]'), "changing the lens",
+          // the lens switch is redrawn with another choice taken: the same button, now the chosen one
+          await must(enter(onScreenFirst('[data-dim="seed"]'), "changing the lens", "itself",
             () => expect(page.locator(".seed-panel")).toHaveCount(1)), "the lens switch");
         });
       });

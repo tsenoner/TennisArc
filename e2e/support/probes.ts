@@ -45,6 +45,14 @@ export interface WheelReport {
    *  "Kecmanović runs out of its arc (r.0.0.0.0.0.0.1)" for one written along a spoke. */
   spilled: string[];
 }
+export interface FocusReport {
+  /** What has the keyboard focus, as focus() says it. */
+  on: string;
+  /** Whether the control that was pressed is still on screen and can be pressed, and whether it has the focus. */
+  there: boolean; back: boolean;
+  /** Whether the focus is on the landing place that was asked about. */
+  landed: boolean;
+}
 export interface ScrollReport {
   scroller: string;
   /** Where it was scrolled to before the press, where it is after the redraw, and how far it can go now. */
@@ -63,6 +71,13 @@ export interface Probes {
   wheel(): WheelReport;
   /** What has the keyboard focus: "BODY" when nothing has, and ending in " HIDDEN" when it can't be seen. */
   focus(): string;
+  /** What makes a control the same one after the page is redrawn, as a selector: the region it is in, and
+   *  its data-key or, without one, everything it is wired to. This is the app's own rule (identity() and
+   *  paint() in src/app.ts), written out again here so that the app can be held to it. */
+  sameAs(control: Element): string;
+  /** Where the keyboard is, for a control pressed before a redraw (its sameAs) and, where the focus is
+   *  promised to something else, a selector for that landing place. */
+  focusAfter(same: string, landing: string | null): FocusReport;
   frames(n: number): Promise<void>;
   /** Scroll whatever scrolls to its end, press the first control on screen that matches, wait for the page
    *  to be redrawn and say where the scroll position was and is. Null when nothing scrolls. */
@@ -319,6 +334,24 @@ export function installProbes(): void {
     return !el || el === document.body ? "BODY" : named(el) + (shown(el) ? "" : " HIDDEN");
   };
 
+  const sameAs: Probes["sameAs"] = (control) => {
+    const wired = control.hasAttribute("data-key") ? [control.getAttributeNode("data-key")!]
+      : [...control.attributes].filter((a) => /^(data-|href$)/.test(a.name));
+    const region = control.closest("[data-region]")?.getAttribute("data-region");
+    return `${region ? `[data-region="${region}"] ` : ""}${wired.map((a) => `[${a.name}="${CSS.escape(a.value)}"]`).join("") || named(control)}`;
+  };
+
+  const focusAfter: Probes["focusAfter"] = (same, landing) => {
+    const el = document.activeElement;
+    const pressable = (e: Element): boolean => shown(e) && !e.hasAttribute("disabled");
+    return {
+      on: focus(),
+      there: [...document.querySelectorAll(same)].some(pressable),
+      back: !!el && el.matches(same) && pressable(el),
+      landed: !!el && !!landing && el.matches(landing) && shown(el),
+    };
+  };
+
   const pressAtEnd: Probes["pressAtEnd"] = async (selector) => {
     // What a visitor can scroll: the side column beside the wheel, the stage under it on a tall screen, or
     // the page itself in a window too small to lock (stage.css). A locked page has overflow: hidden, and
@@ -352,5 +385,5 @@ export function installProbes(): void {
     };
   };
 
-  window.e2e = { arcMiddle, arcs, targets, names, cutText, wheel, focus, frames, pressAtEnd };
+  window.e2e = { arcMiddle, arcs, targets, names, cutText, wheel, focus, sameAs, focusAfter, frames, pressAtEnd };
 }
