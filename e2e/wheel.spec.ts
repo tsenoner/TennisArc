@@ -1,0 +1,72 @@
+// The wheel itself: drawn in real pixels, as big as its box allows, with no label under 11px and none longer
+// than the arc it is written on. The figures of every run are in the report, as an annotation on the test.
+import type { Page, TestInfo } from "@playwright/test";
+import { DRAW_PATH, click, expect, open, settled, shoot, test } from "./support/app";
+import { ALL_SCREENS, SCREENS, onScreen, type ScreenName } from "./support/viewports";
+
+/** The smallest a label may be on screen (MIN_FONT in src/render/arc-label.ts). */
+const MIN_FONT = 11;
+
+async function measure(page: Page, info: TestInfo, screen: ScreenName, arcs: number | null) {
+  const wheel = await page.evaluate(() => window.e2e.wheel());
+  info.annotations.push({ type: "wheel", description: JSON.stringify(wheel) });
+  const { width, height } = SCREENS[screen];
+  // px-true: a size of 11 in the drawing is 11 pixels on the screen
+  expect(wheel.scale, "screen pixels per unit of the drawing").toBeCloseTo(1, 2);
+  expect(wheel.minFont, "the smallest label, in pixels").toBeGreaterThanOrEqual(MIN_FONT);
+  expect(wheel.spilled, "labels longer than the room on their arc").toEqual([]);
+  expect(wheel.labels, "labels on the wheel").toBeGreaterThan(0);
+  // never under the 280px it needs to be read, and close to the shorter side of the screen
+  expect(wheel.px, "the wheel's size").toBeGreaterThanOrEqual(Math.max(280, Math.floor(0.85 * Math.min(width, height))));
+  if (arcs !== null) expect(wheel.arcs, "arcs").toBe(arcs);
+  return wheel;
+}
+
+/** The wheels kept as a picture too, at the device's own pixels: screen and draw, and the picture's name. */
+const PICTURED: Record<string, string> = {
+  "phone, done": "done-phone", "desk, done": "done-desk", "land, done": "land",
+  "phone, mid": "mid-phone", "phone, early": "early-phone", "desk, early": "early-desk",
+};
+
+for (const screen of ALL_SCREENS) {
+  for (const draw of ["done", "mid", "early"] as const) {
+    test.describe(`${screen}, ${draw}`, () => {
+      test.use({ ...onScreen(SCREENS[screen]), draw });
+
+      test("the wheel is drawn in real pixels, fills its box, and can be read", async ({ page }, info) => {
+        await open(page);
+        const wheel = await measure(page, info, screen, 255);
+        // a draw that has got somewhere names the players who got furthest, on any screen
+        if (draw !== "early") expect(wheel.named, "players named on the wheel").toBeGreaterThanOrEqual(8);
+        const picture = PICTURED[`${screen}, ${draw}`];
+        if (picture) await shoot(page, info, `wheel-${picture}`, ".chart");
+      });
+    });
+  }
+}
+
+/** The other ways the wheel is drawn: a zoomed section (which has fewer arcs than the draw), another lens,
+ *  the other tour in the light theme. Each is kept as a picture too. */
+const VIEWS: { name: string; screen: ScreenName; path?: string; light?: boolean; zoom?: boolean }[] = [
+  { name: "zoom-phone", screen: "phone", zoom: true },
+  { name: "zoom-desk", screen: "desk", zoom: true },
+  { name: "country-desk", screen: "desk", path: `${DRAW_PATH}?view=country` },
+  { name: "seed-light-tab", screen: "tab", path: "/wta/2026/wimbledon?view=seed", light: true },
+];
+
+for (const view of VIEWS) {
+  test.describe(`view ${view.name}`, () => {
+    test.use({ ...onScreen(SCREENS[view.screen]), colorScheme: view.light ? "light" : "dark" });
+
+    test("the wheel is drawn in real pixels, fills its box, and can be read", async ({ page }, info) => {
+      await open(page, view.path);
+      if (view.zoom) {
+        await click(page, ".corner");
+        await expect(page.locator(".chart nav")).toHaveCount(1);
+        await settled(page);
+      }
+      await measure(page, info, view.screen, view.zoom ? null : 255);
+      await shoot(page, info, `wheel-${view.name}`, ".chart");
+    });
+  });
+}

@@ -10,6 +10,7 @@ Built with **Vite + TypeScript (vanilla DOM)**; data ingested from SofaScore via
 pnpm install
 pnpm dev          # http://localhost:5173  (serves the committed /data seed)
 pnpm test         # vitest (TZ=UTC pinned)
+pnpm e2e          # the built app in Chromium + WebKit (see e2e/README.md)
 pnpm typecheck    # tsc --noEmit
 pnpm build        # tsc --noEmit && vite build → dist/
 pnpm preview      # serve dist/

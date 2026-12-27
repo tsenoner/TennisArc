@@ -1,0 +1,220 @@
+// How the page behaves under a finger, a pointer and a keyboard, on every screen, with a finished draw and
+// with one in play.
+import type { Locator } from "@playwright/test";
+import { boxOf, click, expect, open, painted, pressArc, settled, test } from "./support/app";
+import { ALL_SCREENS, SCREENS, onScreen } from "./support/viewports";
+
+/** Controls under the size a finger needs on `main` when the suite was written, left for a fix of their own
+ *  (e2e/README.md). One kind of control each, never a general allowance. */
+const KNOWN_SMALL: RegExp[] = [
+  // a match on a player's road: 40px high on a touch screen, where everything else is 44px
+  /^button\.road(\.won)? .* \d+x40$/,
+];
+
+for (const screen of ALL_SCREENS) {
+  for (const draw of ["done", "mid"] as const) {
+    test.describe(`${screen}, ${draw}`, () => {
+      test.use({ ...onScreen(SCREENS[screen]), draw });
+      test.beforeEach(async ({ page }) => { await open(page); });
+
+      test("an arc is pressed at its middle, and no corner covers one", async ({ page }) => {
+        const full = await page.evaluate(() => window.e2e.arcs());
+        expect(full.arcs, "arcs of a 128 draw").toBe(255);
+        expect(full.probed, "arcs with their middle on screen").toBe(full.arcs);
+        expect(full.missed, "arcs with something else over their middle").toEqual([]);
+        expect(full.cornered, "points on an arc that a corner would take the press for").toBe(0);
+
+        // zoomed in, the corners hold the ways out: the same must hold for them
+        await click(page, ".corner.tr");
+        await expect(page.locator(".chart nav")).toHaveCount(1);
+        const zoomed = await page.evaluate(() => window.e2e.arcs());
+        expect(zoomed.probed, "arcs of the zoomed section with their middle on screen").toBe(zoomed.arcs);
+        expect(zoomed.arcs).toBeGreaterThan(0);
+        expect(zoomed.missed, "zoomed: arcs with something else over their middle").toEqual([]);
+        expect(zoomed.cornered, "zoomed: points on an arc that a corner would take the press for").toBe(0);
+      });
+
+      test("the wheel never moves or resizes when a match is selected or the draw is zoomed", async ({ page }) => {
+        const before = await boxOf(page, ".chart");
+        const sideways = () => page.evaluate(() => {
+          const stage = document.querySelector(".stage")!;
+          return Math.max(document.documentElement.scrollWidth - innerWidth, stage.scrollWidth - stage.clientWidth);
+        });
+
+        await pressArc(page, 'path.arc[data-id="r.0.0"]');
+        await expect(page.locator(".match-card")).toHaveCount(1);
+        await painted(page);
+        expect(await boxOf(page, ".chart"), "the wheel, with a match selected").toBe(before);
+        // the card has a place of its own: beside the wheel or below it
+        const clear = await page.evaluate(() => {
+          const card = document.querySelector(".match-card")!.getBoundingClientRect();
+          const wheel = document.querySelector(".chart")!.getBoundingClientRect();
+          return card.top >= wheel.bottom - 1 || card.left >= wheel.right - 1;
+        });
+        expect(clear, "the match card is clear of the wheel").toBe(true);
+        expect(await sideways(), "pixels the page can be scrolled sideways").toBeLessThanOrEqual(0);
+
+        if (draw === "mid") {
+          // a match in play: its card is written to in place as the points arrive
+          await pressArc(page, "path.arc.live");
+          await expect(page.locator(".match-card .mc-live")).toHaveCount(1);
+          await expect(page.locator('.mc-pts[data-side="p1"]')).toHaveText(/\d/);
+          await painted(page);
+          expect(await boxOf(page, ".chart"), "the wheel, with a live match selected").toBe(before);
+        }
+
+        await page.keyboard.press("Escape");
+        await expect(page.locator(".match-card")).toHaveCount(0);
+        await painted(page);
+        expect(await boxOf(page, ".chart"), "the wheel, with the card closed again").toBe(before);
+
+        // a real press where a corner's name is written
+        const name = (await page.locator(".corner.tr .corner-name").boundingBox())!;
+        await page.mouse.click(name.x + name.width - 6, name.y + 5);
+        await expect(page.locator(".chart nav")).toHaveCount(1);
+        await settled(page);
+        expect(await boxOf(page, ".chart"), "the wheel, zoomed in").toBe(before);
+        expect(await sideways(), "pixels the page can be scrolled sideways, zoomed in").toBeLessThanOrEqual(0);
+      });
+
+      test("every control is big enough to press", async ({ page }) => {
+        const check = async (state: string) => {
+          const found = await page.evaluate(() => window.e2e.targets());
+          // the screen is judged as what it is: 44px under a finger, 24px under a pointer
+          expect(found.coarse, "the page takes the screen for a touch screen").toBe(SCREENS[screen].touch);
+          expect(found.checked, `controls on screen, ${state}`).toBeGreaterThan(5);
+          const small = found.small.filter((control) => !KNOWN_SMALL.some((known) => known.test(control)));
+          expect.soft(small, `controls under ${found.least}px, ${state}`).toEqual([]);
+        };
+        await click(page, 'path.arc[data-id="r.0.0"]');
+        await expect(page.locator(".match-card")).toHaveCount(1);
+        await check("with a match card open");
+        await click(page, ".match-card button.mc-name");
+        await expect(page.locator(".player-card")).toHaveCount(1);
+        await check("with a player card open");
+        // no double-tap zoom: two quick presses of a year step are two presses
+        expect(await page.evaluate(() => getComputedStyle(document.body).touchAction)).toBe("manipulation");
+      });
+
+      test("the keyboard never loses its place", async ({ page }) => {
+        const held = async (after: string) => {
+          await painted(page);
+          expect(await page.evaluate(() => window.e2e.focus()), `keyboard focus after ${after}`).not.toMatch(/^BODY$| HIDDEN$/);
+        };
+        const onScreenFirst = (selector: string): Locator => page.locator(selector).locator("visible=true").first();
+        /** Focus a control and press Enter on it; `arrived` waits for what the press brings. False when the
+         *  control is not on this screen. */
+        const enter = async (control: Locator, after: string, arrived?: () => Promise<void>): Promise<boolean> => {
+          if (!(await control.count())) return false;
+          await control.focus();
+          await page.keyboard.press("Enter");
+          await arrived?.();
+          await held(after);
+          return true;
+        };
+        const must = async (pressed: Promise<boolean>, what: string) => expect(await pressed, `${what} is on screen`).toBe(true);
+
+        await test.step("zooming in, across and out", async () => {
+          await must(enter(onScreenFirst(".corner.tr"), "zooming in", () => expect(page.locator(".chart nav")).toHaveCount(1)), "a quarter's corner");
+          await must(enter(onScreenFirst(".corner.br"), "going to the next section"), "the next section's corner");
+          await must(enter(onScreenFirst(".corner.tl"), "zooming out",
+            () => expect(page.locator('path.arc[data-id="r.0.0"]')).toHaveCount(1)), "the way back to the full draw");
+        });
+
+        await test.step("the cards", async () => {
+          await click(page, 'path.arc[data-id="r.0.0"]');
+          await must(enter(onScreenFirst(".match-card button.mc-name"), "picking a player on the match card",
+            () => expect(page.locator(".player-card")).toHaveCount(1)), "a name on the match card");
+          await must(enter(onScreenFirst(".road"), "opening a match from a player's road",
+            () => expect(page.locator(".match-card")).toHaveCount(1)), "a match on the player's road");
+          await onScreenFirst(".match-card .mc-name").focus();
+          await page.keyboard.press("Escape");
+          await expect(page.locator(".match-card")).toHaveCount(0);
+          await held("Escape on the match card");
+        });
+
+        await test.step("the draw picker", async () => {
+          // a menu on a narrow screen, a row of buttons in the bar on a wide one
+          const menu = await enter(onScreenFirst(".only-narrow [data-action=toggle-menu]"), "opening the draw menu",
+            () => expect(page.locator(".dd-pop")).toHaveCount(1));
+          const step = (dir: "left" | "right") => async (): Promise<boolean> => {
+            const control = onScreenFirst(`[data-key="year-${dir}"]:not([disabled])`);
+            const year = (await control.count()) ? await control.getAttribute("data-year") : null;
+            // the other year's draw has to be fetched: the page is settled when its wheel is up
+            return enter(control, `a year ${dir === "left" ? "back" : "on"}`, async () => {
+              await expect(page).toHaveTitle(new RegExp(`\\b${year}\\b`));
+              await settled(page);
+            });
+          };
+          let steps = 0;
+          for (const press of [step("left"), step("left"), step("left"), step("right"), step("right"), step("right"), step("right")])
+            if (await press()) steps++;
+          // three back, three on again, and a fourth that the latest year has no button for
+          expect(steps, "year steps taken").toBe(6);
+          await page.keyboard.press("Escape");
+          if (menu) await expect(page.locator(".dd-pop")).toHaveCount(0);
+          await held("Escape on the draw picker");
+        });
+
+        await test.step("the lens", async () => {
+          await must(enter(onScreenFirst('[data-dim="seed"]'), "changing the lens",
+            () => expect(page.locator(".seed-panel")).toHaveCount(1)), "the lens switch");
+        });
+      });
+
+      test("Help opens with the keyboard inside it, and gives it back", async ({ page }) => {
+        const help = page.locator(".ctrl.help").locator("visible=true").first();
+        await help.focus();
+        await page.keyboard.press("Enter");
+        // Help is a chunk of its own, fetched on first use: the page is settled when the sheet is up
+        const sheet = page.locator(".help-sheet");
+        await expect(sheet).toBeVisible();
+        await expect(sheet).toBeFocused();
+        expect(await page.locator(".help-body ul").first().evaluate((ul) => getComputedStyle(ul).listStyleType),
+          "list markers in Help").toBe("disc");
+        await page.keyboard.press("Escape");
+        await expect(sheet).toHaveCount(0);
+        await expect(help).toBeFocused();
+      });
+
+      test("a picked row stays readable, and a redraw never changes the scroll position", async ({ page }) => {
+        /** Press at the end of whatever scrolls and see that the redraw left it there. False when the page
+         *  is short enough to need no scrolling. */
+        const stays = async (pressed: string, state: string): Promise<boolean> => {
+          const moved = await page.evaluate((selector) => window.e2e.pressAtEnd(selector), pressed);
+          if (!moved) return false;
+          expect(moved.before, `scrolled down before the press, ${state}`).toBeGreaterThan(0);
+          // where it was, or as far as the redrawn page still goes
+          expect(Math.abs(moved.after - Math.min(moved.before, moved.max)),
+            `pixels ${moved.scroller} jumped (${moved.before} to ${moved.after}, of ${moved.max}), ${state}`).toBeLessThanOrEqual(2);
+          return true;
+        };
+
+        await click(page, '[data-dim="seed"]');
+        await expect(page.locator(".sp-row.on").first()).toBeVisible();
+        const wheel = await page.locator(".chart > svg").elementHandle();
+        await click(page, ".sp-row.on");
+        const picked = page.locator(".row-pinned");
+        await expect(picked).toHaveCount(1);
+        expect(await wheel!.evaluate((svg) => svg.isConnected), "picking a row left the wheel as it was drawn").toBe(true);
+        // a picked row inverts ink and ground: nothing in it may end up written in the ground's colour
+        const unreadable = await picked.evaluate((row) => {
+          const ground = getComputedStyle(row).backgroundColor;
+          return [...row.querySelectorAll("span")].filter((e) => getComputedStyle(e).color === ground).map((e) => e.className);
+        });
+        expect(unreadable, "parts of the picked row in the colour of its ground").toEqual([]);
+
+        // letting the row go redraws the list and takes the player's card away. The seed list is longer
+        // than any of these screens, so here there is always something to scroll.
+        expect(await stays(".row-pinned", "letting a picked row go"), "the seed list scrolls").toBe(true);
+
+        // with a match card open, a change of lens redraws the list under it (the court-time list is short:
+        // on the largest screen it and the card fit without scrolling)
+        await click(page, draw === "mid" ? "path.arc.live" : 'path.arc[data-id="r.0"]');
+        await expect(page.locator(".match-card")).toHaveCount(1);
+        await stays('[data-dim="time"]', "changing the lens with a card open");
+        await stays('[data-dim="seed"]', "changing the lens back with a card open");
+      });
+    });
+  }
+}

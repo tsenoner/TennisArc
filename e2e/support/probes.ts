@@ -1,0 +1,244 @@
+// What the suite measures inside the page. `installProbes` runs in the browser before the app's own scripts
+// (app.ts adds it as an init script) and leaves the measurements on `window.e2e`, so a test asks for one with
+// `page.evaluate(() => window.e2e.names())`. It is sent to the page as source text: it must not use
+// anything from outside its own body.
+
+export interface ArcReport {
+  /** Arcs on the wheel, and how many of them had their middle on screen to be tried. */
+  arcs: number; probed: number;
+  /** Arcs whose own middle is under something else: "r.0.1: a corner". */
+  missed: string[];
+  /** Points just inside an arc's outline that a corner's press target covers. */
+  cornered: number;
+}
+export interface TargetReport {
+  /** Whether the page thinks it is touched, and the smallest side a control may then have. */
+  coarse: boolean; least: number; checked: number;
+  /** Controls smaller than that: 'button.card-close "Close match" 30x30'. */
+  small: string[];
+}
+export interface NameReport { boxes: number; problems: string[]; }
+export interface WheelReport {
+  /** The side of the wheel's square on screen, and screen pixels per unit of its drawing (1 when px-true). */
+  px: number; scale: number;
+  arcs: number; ticks: number; labels: number;
+  /** Players written on the wheel by name. */
+  named: number;
+  /** The smallest label, in pixels on screen. */
+  minFont: number;
+  /** Labels longer than the room they were given: "Auger-Aliassime 71>64". */
+  spilled: string[];
+}
+export interface ScrollReport {
+  scroller: string;
+  /** Where it was scrolled to before the press, where it is after the redraw, and how far it can go now. */
+  before: number; after: number; max: number;
+}
+
+export interface Probes {
+  /** The middle of an arc on screen: half way round it and half way through its ring. */
+  arcMiddle(arc: SVGGeometryElement): { x: number; y: number };
+  arcs(): ArcReport;
+  targets(): TargetReport;
+  names(): NameReport;
+  cutText(): string[];
+  wheel(): WheelReport;
+  /** What has the keyboard focus: "BODY" when nothing has, and ending in " HIDDEN" when it can't be seen. */
+  focus(): string;
+  frames(n: number): Promise<void>;
+  /** Scroll whatever scrolls to its end, press the first control on screen that matches, wait for the page
+   *  to be redrawn and say where the scroll position was and is. Null when nothing scrolls. */
+  pressAtEnd(selector: string): Promise<ScrollReport | null>;
+}
+
+declare global {
+  interface Window { e2e: Probes; }
+}
+
+export function installProbes(): void {
+  const shown = (e: Element): boolean => e.getClientRects().length > 0;
+  const frame = (): Promise<void> => new Promise((done) => requestAnimationFrame(() => done()));
+  const frames = async (n: number): Promise<void> => { for (let i = 0; i < n; i++) await frame(); };
+  const onScreen = (x: number, y: number): boolean => x >= 0 && y >= 0 && x < innerWidth && y < innerHeight;
+  const named = (e: Element): string =>
+    `${e.tagName.toLowerCase()}${(e.getAttribute("class") ?? "").trim().split(/\s+/).filter(Boolean).map((c) => `.${c}`).join("")}`;
+  /** How wide a text would be on one line, in the type of the element it is in. */
+  const lineWidth = (inside: Element, text: string): number => {
+    const probe = document.createElement("span");
+    probe.textContent = text;
+    probe.style.cssText = "position:absolute;visibility:hidden;white-space:nowrap";
+    inside.append(probe);
+    const width = probe.getBoundingClientRect().width;
+    probe.remove();
+    return width;
+  };
+
+  const arcMiddle: Probes["arcMiddle"] = (arc) => {
+    // Points all round the outline, in the wheel's own coordinates (its centre is 0,0). Their directions
+    // from the centre average out to the arc's mid-angle, and their distances span its ring.
+    const n = 48, length = arc.getTotalLength();
+    let dx = 0, dy = 0, inner = Infinity, outer = 0;
+    for (let i = 0; i < n; i++) {
+      const p = arc.getPointAtLength((length * (i + 0.5)) / n), r = Math.hypot(p.x, p.y);
+      if (r > 0) { dx += p.x / r; dy += p.y / r; }
+      inner = Math.min(inner, r); outer = Math.max(outer, r);
+    }
+    const lean = Math.hypot(dx, dy);
+    // a full circle (the disc in the middle) leans nowhere: its middle is the wheel's
+    const r = lean / n < 0.05 ? 0 : (inner + outer) / 2;
+    const at = new DOMPoint(r ? (r * dx) / lean : 0, r ? (r * dy) / lean : 0).matrixTransform(arc.getScreenCTM()!);
+    return { x: at.x, y: at.y };
+  };
+
+  const arcs: Probes["arcs"] = () => {
+    const all = [...document.querySelectorAll<SVGPathElement>(".chart path.arc")];
+    const missed: string[] = [];
+    let probed = 0, cornered = 0;
+    for (const arc of all) {
+      const { x, y } = arcMiddle(arc);
+      if (onScreen(x, y)) {
+        probed++;
+        const top = document.elementFromPoint(x, y);
+        if (top !== arc) missed.push(`${arc.dataset.id}: ${!top ? "nothing" : top.closest(".corner") ? "a corner" : named(top)}`);
+      }
+      // just inside its outline, where a corner's press target would reach it first
+      const toScreen = arc.getScreenCTM()!, length = arc.getTotalLength();
+      for (let i = 0; i < 6; i++) {
+        const p = arc.getPointAtLength((length * (i + 0.5)) / 6);
+        const at = new DOMPoint(p.x * 0.985, p.y * 0.985).matrixTransform(toScreen);
+        if (onScreen(at.x, at.y) && document.elementFromPoint(at.x, at.y)?.closest(".corner")) cornered++;
+      }
+    }
+    return { arcs: all.length, probed, missed, cornered };
+  };
+
+  const targets: Probes["targets"] = () => {
+    const coarse = matchMedia("(pointer: coarse)").matches;
+    const least = coarse ? 44 : 24;
+    // A corner of the wheel is left out: what is pressed there is its ::before, cut along the wheel's rim,
+    // not the box this would measure.
+    const controls = [...document.querySelectorAll<HTMLElement>("button, a.btn")].filter((e) => shown(e) && !e.closest(".corner"));
+    const small = controls.flatMap((e) => {
+      const r = e.getBoundingClientRect();
+      const name = (e.getAttribute("aria-label") || e.textContent!.trim()).slice(0, 24);
+      return r.height < least || r.width < 24 ? [`${named(e)} "${name}" ${Math.round(r.width)}x${Math.round(r.height)}`] : [];
+    });
+    return { coarse, least, checked: controls.length, small };
+  };
+
+  const names: Probes["names"] = () => {
+    const problems: string[] = [];
+    let boxes = 0;
+    for (const box of document.querySelectorAll<HTMLElement>(".fit")) {
+      if (!shown(box)) continue;
+      boxes++;
+      const full = box.querySelector<HTMLElement>(".nm-full")!;
+      const short = box.dataset.short ?? "";
+      const b = box.getBoundingClientRect(), f = full.getBoundingClientRect();
+      const where = named(box.closest("button, li, tr") ?? box);
+      // the whole name is on the box's one line; when it doesn't fit there it wraps out of sight
+      const whole = f.top - b.top < 5;
+      if (whole && box.clientWidth - f.width > 1.5) problems.push(`BOTH FORMS ${where} "${short}" beside "${full.textContent}"`);
+      const room = (needs: number): string => `(${Math.round(needs)}px in ${box.clientWidth}px)`;
+      if (whole && f.width > box.clientWidth + 1) problems.push(`WHOLE NAME CUT ${where} "${full.textContent}" ${room(f.width)}`);
+      const needs = whole ? 0 : lineWidth(box, short);
+      if (needs > box.clientWidth + 1) problems.push(`SHORT NAME CUT ${where} "${short}" ${room(needs)}`);
+      // in a list row, what follows the name: its figures, or its bar
+      const next = box.parentElement!.classList.contains("row-who") ? box.closest("button")?.querySelector(".sp-meta, .bar") : null;
+      if (next && b.right > next.getBoundingClientRect().left + 0.5) problems.push(`OVERLAP ${where} "${full.textContent}"`);
+    }
+    return { boxes, problems };
+  };
+
+  const cutText: Probes["cutText"] = () => {
+    const found = new Set<string>();
+    // the app, and whatever sits beside it on the page: Help, the search
+    const roots = new Set([document.querySelector("#app"), ...document.body.children]);
+    for (const root of roots) {
+      for (const el of root?.querySelectorAll<HTMLElement>("*") ?? []) {
+        if (!shown(el) || el.closest(".sr-only, svg")) continue;
+        const style = getComputedStyle(el);
+        if (el.classList.contains("fit")) {
+          // a name box is cut by design when the whole name doesn't fit; its short form must not be
+          if (lineWidth(el, el.dataset.short ?? "") > el.clientWidth + 1) found.add(`${named(el)}: "${el.dataset.short}"`);
+          continue;
+        }
+        if (el.closest(".fit, .dd-now")) continue;
+        const text = el.textContent!.trim();
+        if (el.childElementCount || !text) continue;
+        const what = `${named(el)}: "${text.slice(0, 30)}"`;
+        if ((style.overflowX === "hidden" || style.textOverflow === "ellipsis") && el.scrollWidth > el.clientWidth + 1) found.add(`CUT ${what}`);
+        if (style.overflowX === "visible" && style.display !== "inline" && el.scrollWidth > el.clientWidth + 2) found.add(`SPILLS ${what}`);
+      }
+    }
+    if (document.documentElement.scrollWidth > innerWidth + 1) found.add(`PAGE wider than the screen: ${document.documentElement.scrollWidth} > ${innerWidth}`);
+    const stage = document.querySelector(".stage");
+    if (stage && stage.scrollWidth > stage.clientWidth + 1) found.add(`STAGE scrolls sideways: ${stage.scrollWidth} > ${stage.clientWidth}`);
+    const title = document.querySelector<HTMLElement>(".dd-now");
+    if (title?.clientHeight && title.querySelector(".nm-short")!.scrollWidth > title.clientWidth + 1) found.add("CUT the draw's title");
+    return [...found];
+  };
+
+  const wheel: Probes["wheel"] = () => {
+    const chart = document.querySelector<HTMLElement>(".chart")!, svg = chart.querySelector<SVGSVGElement>(":scope > svg")!;
+    const scale = svg.getBoundingClientRect().width / svg.viewBox.baseVal.width;
+    const texts = [...svg.querySelectorAll<SVGTextElement>("text")];
+    const spilled: string[] = [];
+    for (const text of texts) {
+      // a label along its ring is set on a path of exactly the room it has: letters past the end are not drawn
+      const along = text.querySelector("textPath")?.getAttribute("href");
+      const path = along ? svg.querySelector<SVGPathElement>(along) : null;
+      if (!path) continue;
+      const room = path.getTotalLength(), needs = text.getComputedTextLength();
+      if (needs > room + 0.5) spilled.push(`${text.textContent} ${needs.toFixed(1)}>${room.toFixed(1)}`);
+    }
+    return {
+      px: Math.round(chart.getBoundingClientRect().width), scale: Math.round(scale * 1000) / 1000,
+      arcs: svg.querySelectorAll("path.arc").length, ticks: svg.querySelectorAll("path.arc.tick").length,
+      labels: texts.length,
+      named: new Set([...svg.querySelectorAll<SVGElement>("text.arc-label[data-occupant]")].map((t) => t.dataset.occupant)).size,
+      minFont: Math.min(...texts.map((t) => parseFloat(getComputedStyle(t).fontSize) * scale)),
+      spilled,
+    };
+  };
+
+  const focus: Probes["focus"] = () => {
+    const el = document.activeElement;
+    return !el || el === document.body ? "BODY" : named(el) + (shown(el) ? "" : " HIDDEN");
+  };
+
+  const pressAtEnd: Probes["pressAtEnd"] = async (selector) => {
+    // What a visitor can scroll: the side column beside the wheel, the stage under it on a tall screen, or
+    // the page itself in a window too small to lock (stage.css). A locked page has overflow: hidden, and
+    // scrolling it from a script would be a state nobody can reach.
+    const scrolls = (e: Element | null): e is HTMLElement => !!e && e.scrollHeight > e.clientHeight + 40 &&
+      /auto|scroll/.test(getComputedStyle(e).overflowY.replace(/^visible$/, e === document.scrollingElement ? "auto" : "visible"));
+    const scroller = [document.querySelector(".side"), document.querySelector(".stage"), document.scrollingElement].find(scrolls);
+    if (!scroller) return null;
+    // a scroll an earlier press started (back up to the wheel) has to have come to rest first
+    for (let last = NaN, still = 0, i = 0; still < 3 && i < 600; i++) {
+      await frame();
+      still = scroller.scrollTop === last ? still + 1 : 0;
+      last = scroller.scrollTop;
+    }
+    scroller.scrollTop = 1e6;
+    const before = scroller.scrollTop;
+    const control = [...document.querySelectorAll<HTMLElement>(selector)].find(shown);
+    if (!control) throw new Error(`nothing on screen to press: ${selector}`);
+    // the redraw: the app putting new markup into one of its regions
+    const redrawn = new Promise<void>((done, fail) => {
+      const seen = new MutationObserver(() => { seen.disconnect(); done(); });
+      seen.observe(document.querySelector("#app")!, { childList: true, subtree: true });
+      setTimeout(() => { seen.disconnect(); fail(new Error(`pressing ${selector} redrew nothing`)); }, 5000);
+    });
+    control.click();
+    await redrawn;
+    await frames(2); // laid out and painted: a browser that is going to move the scroll position has by now
+    return {
+      scroller: named(scroller), before, after: scroller.scrollTop,
+      max: scroller.scrollHeight - scroller.clientHeight,
+    };
+  };
+
+  window.e2e = { arcMiddle, arcs, targets, names, cutText, wheel, focus, frames, pressAtEnd };
+}

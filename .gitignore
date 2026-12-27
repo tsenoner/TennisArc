@@ -5,6 +5,9 @@ node_modules/
 dist/
 *.tsbuildinfo
 
+# browser suite (pnpm e2e): its build, report, traces and screenshots
+e2e/.output/
+
 # vercel
 .vercel/
 
