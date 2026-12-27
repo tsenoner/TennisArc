@@ -63,6 +63,11 @@ export interface WheelReport {
   spilled: string[];
   /** Labels that cannot be read where they are: written upside down, or from right to left. */
   turned: string[];
+  /** What is written on the wheel and cannot be seen there: '"Sinner" is not painted: it is not displayed,
+   *  or hidden, or fully transparent, or something it is in is', '"Sinner" is painted under the arcs: it
+   *  comes before them in the drawing, and what comes later is painted over it'. The rounds' names and the
+   *  flags are asked as the labels are. Whether its colour can be told from the arc's is not asked. */
+  unseen: string[];
 }
 export interface FocusReport {
   /** What has the keyboard focus: "BODY" when nothing has, and ending in " HIDDEN" when it can't be seen. */
@@ -559,8 +564,19 @@ export function installProbes(): void {
     const chart = document.querySelector<HTMLElement>(".chart")!, svg = chart.querySelector<SVGSVGElement>(":scope > svg")!;
     const scale = svg.getBoundingClientRect().width / svg.viewBox.baseVal.width;
     const texts = [...svg.querySelectorAll<SVGTextElement>("text")];
-    const spilled: string[] = [], turned: string[] = [];
+    const spilled: string[] = [], turned: string[] = [], unseen: string[] = [];
     let spokes = 0, rings = 0;
+    // What is written has to be painted, which a place and a size do not say: a label that is hidden or
+    // fully transparent keeps both. And it has to be painted over the arcs. A drawing has no layers but
+    // the order it is written in, so a label has to come after the last of them.
+    const lastArc = [...svg.querySelectorAll("path.arc, path.arc-hatch")].at(-1);
+    const gone = new Set<Element>();
+    for (const e of [...texts, ...svg.querySelectorAll("image.arc-flag")]) {
+      const said = e instanceof SVGTextElement ? `"${e.textContent}"` : "a flag";
+      if (!shown(e)) { gone.add(e); unseen.push(`${said} is not painted: it is not displayed, or hidden, or fully transparent, or something it is in is`); }
+      else if (lastArc && !(lastArc.compareDocumentPosition(e) & Node.DOCUMENT_POSITION_FOLLOWING))
+        unseen.push(`${said} is painted under the arcs: it comes before them in the drawing, and what comes later is painted over it`);
+    }
     // How much of a line of type counts as its letters, above and below the line through the middle of its
     // box, as a share of the type's size: 0.36 is a capital letter or a digit (they are 0.70 to 0.73 of the
     // size high in the faces the suite draws in, and the labels are set with their middle on the line). The
@@ -581,8 +597,9 @@ export function installProbes(): void {
     const inArc = (arc: SVGGeometryElement, at: DOMPoint): boolean =>
       arc.isPointInFill(at) || arc.isPointInFill(new DOMPoint(at.x, at.y + 0.001));
     for (const text of texts) {
-      // a round's name stands in the opening at 12 o'clock, over no arc
-      if (!text.classList.contains("arc-label")) continue;
+      // a round's name stands in the opening at 12 o'clock, over no arc; a label that is not painted has
+      // been told above, and has no place to be judged by
+      if (!text.classList.contains("arc-label") || gone.has(text)) continue;
       const said = `"${text.textContent}"`, toScreen = text.getScreenCTM()!, whose = text.dataset.occupant;
       // The arc a label is on is the one under its middle. A label that says whose arc it is on has to be on
       // an arc of theirs (the final's time in the centre says nobody's).
@@ -665,6 +682,8 @@ export function installProbes(): void {
       named: new Set([...svg.querySelectorAll<SVGElement>("text.arc-label[data-occupant]")].map((t) => t.dataset.occupant)).size,
       minFont: Math.min(...texts.map((t) => parseFloat(getComputedStyle(t).fontSize) * scale)),
       spilled, turned,
+      // (a fault in the rule for every label is one fault: its first labels say what it is)
+      unseen: unseen.length > 12 ? [...unseen.slice(0, 12), `and ${unseen.length - 12} more`] : unseen,
     };
   };
 

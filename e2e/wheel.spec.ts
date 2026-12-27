@@ -1,6 +1,7 @@
 // The wheel itself: drawn in real pixels, out to the edge of a box as big as the screen allows, with no label
 // under 11px, none out of the arc it is written on and none upside down, whether it runs along the ring or
-// outwards along a spoke. The figures of every run are in the report, as an annotation on the test.
+// outwards along a spoke, and every one of them painted where it can be seen. The figures of every run are
+// in the report, as an annotation on the test.
 import type { Page, TestInfo } from "@playwright/test";
 import { DRAW_PATH, click, expect, open, settled, shoot, test } from "./support/app";
 import { ALL_SCREENS, SCREENS, onScreen, type ScreenName } from "./support/viewports";
@@ -30,6 +31,7 @@ async function measure(page: Page, info: TestInfo, screen: ScreenName, arcs: num
   info.annotations.push({ type: "wheel", description: JSON.stringify(wheel) });
   fills(wheel, SCREENS[screen]);
   expect(wheel.minFont, "the smallest label, in pixels").toBeGreaterThanOrEqual(MIN_FONT);
+  expect(wheel.unseen, "what is written on the wheel and cannot be seen").toEqual([]);
   expect(wheel.spilled, "labels longer than the room on their arc, or out of it").toEqual([]);
   expect(wheel.turned, "labels written upside down, or from right to left").toEqual([]);
   // A wheel with nothing written on it has no label that is out of its arc. The rounds' names at 12 o'clock
@@ -116,6 +118,7 @@ for (const draw of ["mid", "early"] as const) {
       expect(at.fraction, "the wheel is a fraction of a pixel down the screen").toBe(true);
       expect(at.time, "the final's time, across the centre").not.toEqual([]);
       const wheel = await page.evaluate(() => window.e2e.wheel());
+      expect(wheel.unseen, "what is written on the wheel and cannot be seen").toEqual([]);
       expect(wheel.spilled, "labels longer than the room on their arc, or out of it").toEqual([]);
       expect(wheel.turned, "labels written upside down, or from right to left").toEqual([]);
     });
