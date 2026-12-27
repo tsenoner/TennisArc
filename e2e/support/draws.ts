@@ -2,15 +2,17 @@
 // the same draw wound back to the middle of the round of 16 and to its first day. Nothing in public/data is
 // touched: the wound-back ones are built in memory and handed to the page in place of the files (app.ts).
 import { readFileSync } from "node:fs";
-import type { LiveRecord, Match, MatchStatus, SlamIndex, Snapshot } from "../../src/model";
+import { snapshotPath, winnerId, type LiveRecord, type Match, type MatchStatus, type SlamIndex, type Snapshot } from "../../src/model";
+import { SLAM_ORDER } from "../../src/slams";
 
 /** `done`: every match played. `mid`: the round of 16 part-played, with matches live, suspended and still to
  *  start. `early`: day one, most of the first round still to come. */
 export type Draw = "done" | "mid" | "early";
 
-/** The page every draw is opened at. */
-export const DRAW_PATH = "/atp/2026/wimbledon";
-const SNAPSHOT = "slams/2026/atp-wimbledon.json";
+/** The one draw the suite shows, the page it is opened at, and its file under the data root. */
+const DRAW = { tour: "ATP", year: 2026, slam: "wimbledon" } as const;
+export const DRAW_PATH = `/${DRAW.tour.toLowerCase()}/${DRAW.year}/${DRAW.slam}`;
+export const SNAPSHOT = snapshotPath(DRAW.tour, DRAW.year, DRAW.slam);
 
 /** The moment the page believes it is: Tuesday 14 July 2026, 10:00 in London (the browser's time zone, see
  *  playwright.config.ts), two days after the final. Every label that depends on the clock ("Today 13:00",
@@ -21,8 +23,6 @@ const HOUR = 3600, DAY = 86400;
 
 const DATA = new URL("../../public/data/", import.meta.url);
 const read = <T>(file: string): T => JSON.parse(readFileSync(new URL(file, DATA), "utf8")) as T;
-
-const winnerOf = (m: Match): string | null => (m.winner ? m[m.winner] : null);
 
 /** Take a match's result away and give it another state. */
 const undecide = (m: Match, status: MatchStatus, extra: Partial<Match> = {}): void => {
@@ -68,15 +68,26 @@ function rewind(round: number, share: number): Snapshot {
     if (r.index <= round) continue;
     for (const id of r.matchIds) {
       const feeders = Object.values(s.matches).filter((x) => x.nextMatchId === id).sort((a, b) => a.slot - b.slot);
-      s.matches[id].p1 = feeders[0] ? winnerOf(feeders[0]) : null;
-      s.matches[id].p2 = feeders[1] ? winnerOf(feeders[1]) : null;
+      s.matches[id].p1 = feeders[0] ? winnerId(feeders[0]) : null;
+      s.matches[id].p2 = feeders[1] ? winnerId(feeders[1]) : null;
     }
   }
   return s;
 }
 
-/** What the page is served for one draw. `done` is the seed itself, so it has nothing to put in its place. */
-export interface Served { index: SlamIndex; snapshot: Snapshot; live: { matches: LiveRecord[] }; }
+/** The manifest as it stood at NOW: the draws up to the suite's own and none after. The clock is pinned, so
+ *  the list of draws has to be too, or a seed that has gained a season would give the page later years to
+ *  step to and other draws to make the default. */
+function manifest(): SlamIndex {
+  const index = read<SlamIndex>("index.json");
+  const order = (slam: string): number => (SLAM_ORDER as readonly string[]).indexOf(slam);
+  index.slams = index.slams.filter((e) => e.year < DRAW.year || (e.year === DRAW.year && order(e.slam) <= order(DRAW.slam)));
+  return index;
+}
+
+/** What the page is served for one draw. `done` is the seed's own finished draw, so only its manifest is
+ *  stood in for; a wound-back draw also has its snapshot and its live scores. */
+export interface Served { index: SlamIndex; snapshot?: Snapshot; live?: { matches: LiveRecord[] }; }
 
 /** A name as the live feed writes it: "Sinner J.". */
 const feedName = (name: string): string => {
@@ -86,8 +97,8 @@ const feedName = (name: string): string => {
 
 function serve(snapshot: Snapshot): Served {
   // the manifest has to say the slam is in play, or the app would not ask for live scores
-  const index = read<SlamIndex>("index.json");
-  for (const e of index.slams) if (e.tour === "ATP" && e.year === 2026 && e.slam === "wimbledon") e.status = "live";
+  const index = manifest();
+  for (const e of index.slams) if (e.tour === DRAW.tour && e.year === DRAW.year && e.slam === DRAW.slam) e.status = "live";
   const matches = Object.values(snapshot.matches).filter((m) => m.status === "live").map((m, i): LiveRecord => ({
     id: `live${i}`, stage: 2,
     home: feedName(snapshot.players[m.p1!].name), away: feedName(snapshot.players[m.p2!].name),
@@ -96,9 +107,10 @@ function serve(snapshot: Snapshot): Served {
   return { index, snapshot, live: { matches } };
 }
 
-const built = new Map<Draw, Served | null>();
-/** The stand-ins for one draw, built once per worker; null for `done`. */
-export function served(draw: Draw): Served | null {
-  if (!built.has(draw)) built.set(draw, draw === "done" ? null : serve(draw === "mid" ? rewind(3, 0.25) : rewind(0, 0.3)));
-  return built.get(draw)!;
+const built = new Map<Draw, Served>();
+/** The stand-ins for one draw, built once per worker. */
+export function served(draw: Draw): Served {
+  let stand = built.get(draw);
+  if (!stand) built.set(draw, stand = draw === "done" ? { index: manifest() } : serve(draw === "mid" ? rewind(3, 0.25) : rewind(0, 0.3)));
+  return stand;
 }

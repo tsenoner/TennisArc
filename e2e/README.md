@@ -13,7 +13,12 @@ pnpm e2e:prod                                  # smoke.spec.ts alone, against ht
 ```
 
 CI runs it on every pull request, one job per engine: `e2e (chromium)` and `e2e (webkit)` in
-`.github/workflows/ci.yml`.
+`.github/workflows/ci.yml`. There a run ends itself after 40 failed tests or 15 minutes, so that even a
+badly broken build leaves a report.
+
+The preview is served on a port worked out from the checkout's path, so two checkouts on one machine (git
+worktrees) never answer for each other; `E2E_PORT=4319 pnpm e2e` picks one by hand. If a run says its
+address "is already used", a run that was killed has left its preview behind: stop that `vite preview`.
 
 ## What each check protects
 
@@ -41,8 +46,11 @@ Every test also fails if the page logs an error or throws.
 - `mid`: the round of 16 a quarter played, with three matches live, one suspended, the rest scheduled.
 - `early`: the first round a third played.
 
-The snapshot, the manifest and the live feeds are stood in for at the network (`support/app.ts`), and the
-page's clock starts at 10:00 in London on 14 July 2026 every time, so "in 2 hours" always reads the same.
+The snapshot and the live feeds of a wound-back draw are stood in for at the network (`support/app.ts`), and
+the page's clock starts at 10:00 in London on 14 July 2026 every time, so "in 2 hours" always reads the same.
+The manifest is stood in for with every draw, `done` too: it ends at Wimbledon 2026, as it did at that
+moment, so a seed that has gained a season since gives the page no later year to step to. A test fails if
+the page never asked for one of its stand-ins, because it then saw the real file.
 Only `Date` is replaced. Timers and animation frames stay the browser's own, because the redraw and scroll
 checks are about what the browser really does.
 
@@ -58,7 +66,8 @@ A test waits for the thing it needs: `settled()` for a wheel drawn at the size o
 ## Screenshots
 
 Saved to `e2e/.output/screenshots/<engine>/`, with contact sheets in `sheets/`, and uploaded by CI as the
-`e2e-screenshots-<engine>` artifacts. They are **for a person to look at and are never compared** with a
+`e2e-screenshots-<engine>` artifacts. The folder is emptied when a run starts, so it only ever holds the
+last run's pictures: a run of one file leaves only that file's. They are **for a person to look at and are never compared** with a
 stored picture: fonts differ between a Mac and the CI runner, and a pixel comparison would fail for
 reasons that are not bugs. The HTML report (`e2e/.output/report`, the `e2e-report-<engine>` artifacts) has
 each test's pictures and, after a failed retry, its trace.
