@@ -25,18 +25,18 @@ address "is already used", a run that was killed has left its preview behind: st
 
 | File | Test | What breaks if it goes red |
 | --- | --- | --- |
-| `behaviour.spec.ts` | an arc is pressed at its middle, and no corner covers one | A press on a match lands on something else: a label, the centre pill, or the corner buttons, whose square boxes reach over the wheel. Checked on the full draw and zoomed in. On a touch screen a finger is also slid across four arcs: the tip names the player under the finger, stands 44px above the finger (not beside it, as it does a mouse) and follows from arc to arc, each player's path is lit in turn, and tip and light are gone when the finger lifts. |
-| | the wheel never moves or resizes when a match is selected or the draw is zoomed | **The owner's first rule.** The wheel's box is compared to a tenth of a pixel before and after a card opens, a live card updates, the card closes and the draw zooms. Also: the card never lies over the wheel, and nothing scrolls sideways: not the page, not the stage, not the side column (the one that scrolls where it sits beside the wheel). The presses are real ones, a tap where the screen is touched: after one, what is lit on the wheel is the pin (the player on the arc, or both players of a match in play), a finger leaves no tip behind and a mouse keeps its own. And the page is laid out as its styles say: after each of those changes the browser is made to work every style out again, and the header, the stage, the wheel, the side column, the card and the list all have to be where they were. A part that moves had been left in a stale layout, which is what a visitor sees until something else redraws the page; a screenshot does not show it, because taking one makes WebKit lay the page out again. |
-| | every control is big enough to press | 44px each way under a finger, 24px each way under a pointer (WCAG 2.5.8): a control that is high enough and too narrow is missed as easily. A control is measured where it shows, so one page is taken through every state that shows some: as opened, the draw menu (where the header has no room for its bar), the search with its suggestions, a match card, a player card, the seed and Elo lists, a nation's players, a zoomed section, Help. Measured are buttons, Help's sections, the search's field and suggestions, and links that are a box of their own; a link in a sentence is not, nor a corner of the wheel. Each state has to have had its own controls among those measured. The search is pressed for real on the way: it offers six players under a finger and eight under a pointer, a press beside its field leaves the field the focus (and a phone its keyboard), and a pressed suggestion opens that player's match. Also that double-tap zoom is off, so two quick presses are two presses. |
-| | the keyboard never loses its place | A redraw replaces the element that had focus, so the app has to hand it on. After zooming, opening and closing cards, stepping through the years and changing the lens, focus is where the app promises it, step by step: back on the control that was pressed while that is still there (a corner, a year step, the lens switch); when it is gone or disabled, on its region's landing place (a card's close button, the slam on screen); with nothing to land on, on the wheel. The draw menu takes focus in with it and gives it back to its trigger. "On something visible" is not enough: every fallback can be seen, so a page that stopped handing focus back would pass. |
-| | Help opens with the keyboard inside it, and gives it back | Focus moves into the Help sheet and returns to the Help button on Escape. Help is a lazy chunk: the test waits for `.help-sheet`, not for a length of time. |
-| | a picked row stays readable, and a redraw never changes the scroll position | A picked row inverts its colours and no part of it may vanish into its ground. Pressing something at the end of a scrolled list must not throw the list back to the top (WebKit did, when the list was a size container). |
+| `behaviour.spec.ts` | an arc is pressed at its middle, and no corner covers one | A press on a match lands on something else: a label, the centre pill, or the corner buttons, whose square boxes reach over the wheel. Checked on the full draw and zoomed in. On a touch screen a finger is also slid over the wheel, twice. Across four arcs at its foot: the tip names the player under the finger, is over the finger (not beside it, as it is a mouse) and 44px above it, and follows from arc to arc; each player's path is lit in turn, and tip and light are gone when the finger lifts. And at the top, in from the rim ring by ring and over the wheel's opening, where the screen's edge is near: the tip is kept on the screen, so there it has less than 44px above the finger, has to be as high as it goes (8px from the edge), and has to end above the middle of the touch (Known findings, 7). That slide ends as one does that the browser makes a scroll of, with the touch cancelled, and tip and light have to go just the same. On a screen with a mouse the pointer is laid on an arc: the tip names its player and stands 14px from the pointer each way, on the screen, the path is lit, and both go when the mouse leaves the page. Not judged: what the tip says after the name, and the tip of a mouse close to an edge of the screen, where it changes sides. |
+| | the wheel never moves or resizes, and every control is big enough to press, in any state of the page | **The owner's first rule**, and the size of every control, asked of one page that is taken through every state with real presses: as opened, zoomed in, a match card (with a draw in play also the card of a match being played, and of one that is over), the card closed, a player card, the seed list, its Elo order, the nations list, a nation's players, the draw menu (where the header has no room for its bar), the search with its suggestions, Help. **The wheel, in each state:** its box is where it was on the page and the size it was, to a tenth of a pixel, and the wheel is drawn in it as it was: as big, one unit a screen pixel, stopping as far short of its box on every side. (A wheel can keep its box and be drawn smaller in it. A zoomed section has rings of its own: at the top, where the wheel opens, it is held to the 1.5 to 4.5px that `wheel.spec.ts` allows any wheel.) After the press on an arc what is lit is the pin: the player on the arc, or both players of a match in play. A finger leaves no tip behind; a mouse keeps its own, on the screen, naming the arc's player or, on an arc nobody has won yet, both sides of its match. The card is clear of the wheel, and with a card open or the draw zoomed nothing scrolls sideways: not the page, not the stage, not the side column. **The controls, in each state:** 44px each way under a finger, 24px each way under a pointer (WCAG 2.5.8): a control that is high enough and too narrow is missed as easily. Measured are buttons, Help's sections, the search's field and suggestions, and links that are a box of their own. A corner of the wheel is measured as opened and zoomed in, and not by its box, which the wheel's rim cuts: by the largest square in which every point takes a press for it (Known findings, 6). A box of the right size has to be the control's own as well: at the four points half that size from its middle nothing else may answer, be it another control or anything that lies there, and the finding says how many pixels are left ("... is covered by ...: 28px of its 44px can be pressed across"). Let through are what is laid over the page on purpose (the lens bar that stays while its list scrolls, the draw menu, the search, Help) and a point that is scrolled out of sight. A link in a sentence is not measured, as WCAG leaves it out: those are the links that are `display: inline`, and the test holds the ones it left out against a list, the footer's "Tennis Abstract", "Flashscore" and "Report a problem", so a fourth is noticed (a link that is laid out in a row or a grid can never be one). Each state has to have had its own controls among those measured. The search, on the way: six players under a finger and eight under a pointer, a press beside its field leaves the field the focus (and a phone its keyboard), a pressed suggestion opens that player's match. A closed section of Help opens under a press. And double-tap zoom is off, so two quick presses are two presses. Not judged here: whether the page is laid out as its styles say (the next test: this one takes the page as the browser left it, which is what a visitor has); something over a control that reaches none of those four points; the arcs (the test above). |
+| | the page is laid out as its styles say, after every change | A part of the page left in a stale layout: drawn where its styles no longer put it, which is what a visitor sees until something else redraws the page. In every state of the same walk the browser is made to work every style out again and lay the page out by the result. Every element of the page is compared before and after, and none may be anywhere else or another size; the outermost ones that are get reported by name, with both sets of numbers ("the side column is 640px wide (at 90, 784, 1083.4px high), and 804px wide once laid out afresh (at 8, 784, 684.8px high)", "button.ctrl "Seeds" in the lens bar is ..."). What is inside one of them moved with it and is not listed, so behind a known finding a second fault inside the same part is not seen (Known findings, 5). A screenshot does not show such a fault, because taking one makes WebKit lay the page out again. An animation, a transition or a scroll on its way cannot be taken for one: both measurements are made in one go, with no frame drawn between them, and those move only when a frame is drawn. Asking repairs the page, so every step starts from a page that is right and makes one change: a fault that needs two changes in a row with nothing between them is not seen here. Asked with the draw in play alone: it has every state the finished draw has and two cards more. The one thing only the finished draw has, the champion's row at the top of the list, is not looked at. |
+| | the keyboard never loses its place, and Help gives it back | A redraw replaces the element that had focus, so the app has to hand it on. Step by step, focus has to be where the app promises it: back on the control that was pressed while that is still there (a corner, a year step, a row, a switch, the theme switch whose label changes); when it is gone or disabled, on its region's landing place (a card's close button, the slam on screen); with nothing to land on, on the wheel. "On something visible" is not enough: every fallback can be seen, so a page that stopped handing focus back would pass. Help takes focus into its sheet and gives it back to its button, opened with Enter and closed with Escape, and again opened with a real press and closed with one on its cross. The draw menu takes focus in with it and gives it back to its trigger; the search gives it back to what opened it, closed with Escape or with its cross. With Enter, in both draws: zooming in, across and out, a name on the match card, a match on a player's road, a match at the top of the list, the lens switch, the draw menu, six year steps there and back (two of them real presses), Escape on the card and on the draw picker. With the finished draw also, most of it with real presses, where nothing has put the keyboard on the control first (WebKit does not focus a button it is told to press, so the app does): "Zoom in here", the card's close button, Escape on the zoomed wheel, rows of all three lists, the sort and lens switches, a nation and a player of it, the theme, the search, another slam, the other tour, and a press outside the open draw menu, which closes it and does nothing else: no card, nothing lit. Not judged: the order Tab goes through the page in, and what a screen reader is told. |
+| | a picked row stays readable, and a redraw never changes the scroll position | A picked row inverts its colours and no part of it may vanish into its ground: asked of a player who is still in and of one who is out. Pressing something at the end of a scrolled list must not throw the list back to the top (WebKit did, when the list was a size container). The presses are real ones: whatever scrolls on this screen (the side column, the stage, or the page) is scrolled to its end, and the last control of its kind that a finger can reach there is pressed: a picked row to let it go, and with a card open the lens switch, there and back. After the redraw the list has to be where it was, to 2px, or as far down as it still goes. Not judged: a press that is meant to scroll (picking a row brings the wheel back into view). |
+| | the wheel is drawn again for the size its box has now | Two pages that change size under the wheel: a phone turned on its side and back, a desktop window made smaller. The wheel is drawn in real pixels, so it has to be drawn again for its new box; left as it was it would only be scaled, its 11px type with it. After each change: one unit a screen pixel, at least 85% of the screen's shorter side, all 255 arcs, out to 2px from the box (4px at the top), nothing scrolls sideways, and the wheel's box is the one a page opened at that size has. A wheel that is never drawn again fails with what it saw: "a wheel drawn 374 wide in a box of 382px". |
 | `names.spec.ts` | every name shows in one form, whole | A name is written in a long and a short form and CSS shows whichever fits. In every list and card: exactly one form shows, it is not cut, and it does not run into its neighbour, which is whatever follows it on its line (the bar in the court-time list, the figures in the seed list, the round in a nation's list, the seed, tick or first set on the match card); each place has to have had such a neighbour to compare. With a draw in play the cards are those of every match in play (in its first, second and third set, the last with "break point" over its points: the narrowest card there is) and of the match held over. Also at the five sizes where the side column is at its narrowest beside the wheel. |
 | | a name steps down through its forms, one whole form at every width | On the match card a family name of several parts has a third form ("D-Fokina"), for a line that holds neither of the others. Whether a screen gets that far depends on its font, so here the line is narrowed a pixel at a time: the whole name, the family name, then the third form, in that order, never two at once and never a shorter one than fits. |
 | `cut-text.spec.ts` | no text is cut, in any state of the page | A sweep of every piece of text for clipping, an ellipsis, or running out of its box, and for sideways scrolling (page, stage and side column), through search, cards, a zoomed section, all three lenses and Help. A box that ends its text in an ellipsis is judged whatever else it holds (a flag, a seed, a letter in bold): the opponent on a player's road, a search suggestion. The finished draw's player card has a five-set match on its road, where a name has least room. Three draws, two themes. |
 | `wheel.spec.ts` | the wheel is drawn in real pixels, fills its box, and can be read | One unit of the drawing is one screen pixel, no label is under 11px, none is longer than its arc along the ring, none written outwards along a spoke (most names are) ends outside its own arc, the wheel's box is at least 280px and at least 85% of the screen's shorter side, the arcs themselves are drawn out to 2px from that box on every side (the room for the selected match's outline; up to 4px at the top, where the wheel opens), zoomed in as well, and all 255 arcs are there. |
-| `screenshots.spec.ts` | screenshot | Nothing, by itself: 42 pictures of the states worth looking at. See below. |
-| `smoke.spec.ts` | the default draw loads, and selecting a match leaves the wheel where it is | The page as served, with real data and the real clock. The only file `pnpm e2e:prod` runs. |
+| `screenshots.spec.ts` | screenshot | Nothing, by itself: 42 pictures of the states worth looking at. See below. The states are reached with clicks sent straight to the element, not with real presses: a picture is of the state alone, and a real press with a mouse would leave the pointer's tip and its hover in it. So a control that cannot be pressed still gets its picture: that it can be is `behaviour.spec.ts`'s to show. |
+| `smoke.spec.ts` | the default draw loads, and selecting a match leaves the wheel where it is | The page as served, with real data and the real clock: it has a title with a year in it and arcs on the wheel, a real press on the arc of a semi-final (a tap on the phone) opens a match card, and the wheel's box is then where it was, to a tenth of a pixel. Nothing else of the page is judged: with real data there is no telling what it holds. The only file `pnpm e2e:prod` runs. |
 
 Every test also fails if the page logs an error or throws.
 
@@ -64,17 +64,52 @@ asserts on.
 Six of the screens are touch screens, and the app treats a finger differently from a mouse: the tip stands
 above a finger, what is under it is found from where it is, and a lifted finger is done looking
 (`controllers/hover.ts`); the search offers fewer players and keeps a phone's keyboard up
-(`controllers/search.ts`). So a real press is made with what the screen has: `pressArc`, `pressAt` and
-`press` in `support/app.ts` tap on a touch screen and click with the mouse on any other. `click` there is
-not a press: it sends a click straight to an element, for a test that is about what the page shows next.
+(`controllers/search.ts`). So a real press is made with what the screen has: a tap on a touch screen, a
+click of the mouse on any other. `support/app.ts` has four of them:
+
+- `press`, for a control. Playwright brings it into view, as a visitor would, and presses its middle only
+  when the control answers there. When something else does, the test stops and says what:
+  "button.icon-btn.card-close "Close match" does not take a press at its middle (352, 422): div.card-hd
+  answers there".
+- `pressAt`, for a point of the screen.
+- `pressArc`, for the middle of an arc, and `pressCorner`, for a corner of the wheel where its name is
+  written (a corner's box reaches over the wheel, so its middle is an arc's). Both bring the wheel back
+  first when the page was scrolled down to its list (`wheelBack` in `support/probes.ts`), as a visitor has to.
+
+`behaviour.spec.ts` and `smoke.spec.ts` get to every state with these, on every screen: the corners, the
+arcs, a card's close button, the rows of the three lists, the lens and sort switches, a nation, the draw
+menu, the search with the line under its suggestions and one of them, Help with a section and its cross;
+with the finished draw also a name and a road on a card, the theme, the search's cross, another slam and
+the other tour, and in both draws two year steps. A press at the end of a scrolled list is one too (`toEnd` finds the place, `pressAt` presses
+it). What the keyboard test does with Enter and Escape is a keyboard's. Not pressed for real: Share (it
+hands the page to the system and redraws nothing), "Zoom in here" and a player in a nation's list (Enter
+only), the refresh button of a draw in play, "Try again", and the links that leave the page.
+
+`click` is not a press: it sends a click straight to an element, wherever it is and whatever lies over it,
+for a test that is about what the page shows next. `screenshots.spec.ts` uses it, and the sweeps for text
+and names.
+
 The slide of a finger is sent to the page as pointer events of the touch kind, all of them to the arc the
-finger came down on, as a browser sends them: Playwright has taps, but no finger that moves.
+finger came down on, as a browser sends them: Playwright has taps, but no finger that moves. It ends with
+the finger lifting or, as when a browser makes a scroll of it, with the touch cancelled.
+
+One thing here is the browser's and not the app's. Once the stage of a narrow screen has been scrolled,
+the desktop WebKit this suite runs lays the stage's scrollbar over the outer 15px at the screen's right
+edge, and it takes the presses there (a phone's scrollbar takes none). So `pressCorner` goes along the
+name to the first place that answers for the corner, and the walk through the states zooms in before
+anything has scrolled, which is where the corners are measured.
 
 ## Nothing waits for a length of time
 
 A test waits for the thing it needs: `settled()` for a wheel drawn at the size of its box (the app redraws
 120ms after a resize), `.help-sheet` for the lazy Help chunk, the document title for a change of year, a
-`MutationObserver` for the redraw after a press in a scrolled list. Do not add a sleep; find what changes.
+`MutationObserver` for the redraw after a press in a scrolled list (`toEnd` and `redrawn` in
+`support/probes.ts`). A scroll the app has started, back up to the wheel when a row is picked, is waited
+for by watching it: it is over when the scroller has been in one place for three frames (`atRest`). After
+a press, "laid out and painted" is two frames (`frames(2)`), not a length of time. Every wait says in its
+failure what the press should have brought ("match cards after a press on the card's close button"), and
+a `press` gives its control 15 seconds to answer, not the rest of the test. Do not add a sleep; find what
+changes.
 
 ## Screenshots
 
@@ -108,10 +143,12 @@ the pixel as on the runner. It is a rehearsal of WebKit: in Chromium the excuses
 ## Known findings
 
 Things that are wrong in the app as it is, found by a check and left for a fix of their own. Each is
-excused by one narrow pattern next to the check that finds it: one kind of element with its text or its
-size, in the one state of the page, on the screens, the draw and the engine where it happens. The check still catches
-anything else, and an excuse that no longer finds its fault fails the test, so it cannot outlive the fix.
-Take the pattern away with the fix.
+excused by one narrow pattern next to the check that finds it: one kind of element with its text, its size
+or its place, on the screens, in the draw and the engine where it happens, and in the states of the page
+where it happens. For 1 to 3 that is one state. Finding 4 is there in every state, because the header is;
+5 in the four states where a card has just come or gone; 6 in the two where the wheel's corners are
+measured; 7 on four arcs of one slide. The check still catches anything else, and an excuse that no
+longer finds its fault fails the test, so it cannot outlive the fix. Take the pattern away with the fix.
 
 1. **A player's road: the opponent's name beside a long score** (`KNOWN.roadFiveSets` and
    `KNOWN.roadFourSets` in `cut-text.spec.ts`). A row of the road gives the score the room it needs and
@@ -133,22 +170,54 @@ Take the pattern away with the fix.
    screen, and 79px on the 820px tablet held upright (the narrow card of finding 5). "de Minaur"
    needs 85px in DejaVu Sans and has no shorter form, so it is cut with an ellipsis. Seen only in WebKit
    on the CI runner; it fits in Apple's font.
-4. **The header's year steps under a finger** (`KNOWN_SMALL` in `behaviour.spec.ts`). In the bar the
+4. **The header's year steps under a finger** (`KNOWN.yearSteps` in `behaviour.spec.ts`). In the bar the
    "Previous year" and "Next year" buttons are 30px wide and 44px high (`.slam-switch .icon-btn` in
    `header.css`). Under a pointer that is enough; under a finger the app's own rule is 44px each way. The
-   bar shows from 900px up, so this is on a tablet held sideways (1180x820), in both engines, in every
-   state of the page. In the menu that narrower screens get, the same steps are 44px wide.
-5. **The side column of a tablet held upright, in WebKit** (`KNOWN_STALE` in `behaviour.spec.ts`). The
-   column is 640px wide, and up to 880px while it holds a card, with the card and the list side by side:
-   the three rules in `stage.css` that begin `.side:has(> [data-region="card"]:not(:empty))`. When the
-   card's region fills, WebKit applies the one for that region (the card floats left, half the column
-   wide) and neither of the others. On the 820x1180 screen the column stays 640px wide and the list keeps
-   its full width: the card is 300px wide with nothing beside it, and the list starts under it, 404px
-   further down. Chromium's card is 382px wide with the list next to it. Once WebKit has worked the styles
-   out again (a change of theme does it) the column is 804px wide with the two side by side; and it stays
-   804px wide when the card closes, where it should be 640px again. Found by having the page laid out
-   afresh after each change; seen in Playwright's WebKit, on a Mac too, with a finished draw and with one
-   in play. This is what is behind the tablet cases of 1 and 3.
+   bar shows from 900px up, so this is on a tablet held sideways (1180x820), in both engines, with a
+   finished draw and with one in play, and in every state the page is taken through, Help and the search
+   included: the header is there in all of them, and the excuse is for these two buttons at 30x44 in each.
+   In the menu that narrower screens get, the same steps are 44px wide.
+5. **The side column of a tablet held upright, in WebKit** (`KNOWN.cardFills` and `KNOWN.cardEmpties` in
+   `behaviour.spec.ts`). The column is 640px wide, and up to 880px while it holds a card, with the card and
+   the list side by side: the three rules in `stage.css` that begin
+   `.side:has(> [data-region="card"]:not(:empty))`. When the card's region fills, WebKit applies the one
+   for that region (the card floats left, half the column wide) and neither of the others. On the 820x1180
+   screen the column stays 640px wide and the list keeps its full width: the card is 300px wide with
+   nothing beside it, and the list starts under it, 404px further down. Chromium's card is 382px wide with
+   the list next to it. Once WebKit has worked the styles out again (a change of theme does it) the column
+   is 804px wide with the two side by side; and it stays 804px wide when the card closes, where it should
+   be 640px again. Found by having the page laid out afresh after each change, and excused by its numbers:
+   "the side column is 640px wide (at 90, ...), and 804px wide once laid out afresh (at 8, ...)" in the two
+   states where a card has just come into an empty region (a match selected, a player picked in the list),
+   and the same the other way round, 804px at 8 to 640px at 90, in the two where the region has just
+   emptied (the card closed, a nation picked, which lets the player go). A card that takes another card's
+   place, the live match's or the played one's, leaves nothing stale. Seen in Playwright's WebKit, on a Mac
+   too; the layout is asked with the draw in play, and the last round measured the same with a finished
+   draw. This is what is behind the tablet cases of 1 and 3.
+   What the excuse hides: a finding names the outermost element that changed, and everything in the side
+   column moves with it. So in those four states, on this screen in WebKit, a second stale fault inside
+   the column (in the lens bar, the card or the list) cannot be seen. Tried: a stale gap between the
+   buttons of the lens bar, and a stale margin on the list, went unseen there and were reported on every
+   other screen.
+6. **The corners of the wheel on the smallest phone** (`KNOWN.corner` in `behaviour.spec.ts`). A corner
+   takes a press in what the wheel's rim leaves of its box (the `clip-path` of `.corner::before` in
+   `wheel.css`). On the 320x568 screen that box is 122px a side, and the largest square in which every
+   point answers for the corner is 42 or 43px: a pixel or two under the 44px a finger needs. In Chromium
+   three corners have 43px and the lower right one 42px; in WebKit most have 42px. Both engines, a
+   finished draw and one in play, as opened (the four quarters) and zoomed in (the ways out). On the
+   360px screen the square is 48px, on the 390px one 52px. The excuse is for a square of 42px or more in a
+   box of 122x122: a smaller one is reported.
+7. **The tip under the finger, at the top of a phone held sideways** (`KNOWN_TIP` in
+   `behaviour.spec.ts`). The tip stands 44px above a finger and is kept on the screen, 8px from its upper
+   edge, so above a finger near that edge it has less than 44px. On the 844x390 screen the wheel's outer
+   rings are so near the edge that the tip, about 70px high, has no room above the finger at all and lies
+   under it. With the finger on the outermost arc at the top, 12px from the edge (Sinner's first round,
+   and Zverev's across the wheel's opening), the tip reaches 66px below the finger; one ring in, at 21px,
+   57px below; two rings in, at 47px, 31px below. Three rings in, at 91px, it ends 13px above the finger.
+   Both engines, a finished draw and one in play. On the other touch screens the tip ends above the finger
+   all along that slide: by 19 or 20px on the tablets' outermost arc, by 35px on the phones', by 44px wherever
+   there is room. The excuse is per arc, with how far the finger is from the screen's edge there: a tip
+   under a finger that is nearer the edge than that, or on any other arc, is reported.
 
 ## Adding or changing a check
 
@@ -167,7 +236,22 @@ Take the pattern away with the fix.
   its proof in the app as it is: WebKit's side column on a tablet held upright (Known findings, 5). For
   the finger: a lift that leaves the tip, a tip placed by the mouse's rule, a tip that stays with the arc
   the finger came down on, a tip shown on `mousemove` (it outlives a tap), one player lit for a match in
-  play, eight suggestions under a finger, a search field that loses the focus to a press beside it.
+  play, eight suggestions under a finger, a search field that loses the focus to a press beside it, a
+  cancelled touch that leaves the tip, a tip let off the top of the screen, a tip beside the finger. For
+  the mouse: a tip that stays when the pointer has left the page, a tip 4px from the pointer, a tip hidden
+  by the redraw a click brings, a tip moved off the screen by it, a tip that names the player the ratings
+  expect on an arc nobody has won. For the wheel: one drawn 6px smaller while a match is selected, or
+  while it is zoomed, one moved 3px while a player's card or the seed list is up, while the draw menu is
+  open, and while the search or Help is. For the controls: corners a third of their size, the header's
+  buttons pulled 16px over each other, a strip that is no control over the edge of one, a row of Help and
+  a search suggestion made too low, Help without its sections, a fourth link in the footer's sentence, a
+  close button and a section of Help that take no press, a layer over the list. For the layout: a gap in
+  the lens bar and a margin on the list that only show once a card is up (stale in WebKit, on every screen
+  but the tablet of finding 5), a side column of another width there, and an animation on the lens bar,
+  which has to go unreported. For the keyboard: a control that is told apart by its label, a button that
+  is not given the focus when pressed (WebKit), a search that keeps the focus when it closes, a menu that
+  lets the press that closes it through to the arc under it, Help that keeps the focus when it closes.
+  For a change of size: a wheel that is not drawn again.
 - If a check finds something on `main`, report it. Do not loosen the check: excuse exactly what it found,
   as under "Known findings", and list it there.
 - `@playwright/test` is pinned to the version of `playwright` the data scraper uses, so both share one
