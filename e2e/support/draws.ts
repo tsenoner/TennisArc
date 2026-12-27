@@ -85,6 +85,11 @@ function manifest(): SlamIndex {
   return index;
 }
 
+/** Everyone in the draw by the id the page knows them by, with their name: the same people in all three
+ *  draws. For a test that has to say whose arc something is. */
+export const PLAYERS: Readonly<Record<string, string>> =
+  Object.fromEntries(Object.entries(read<Snapshot>(SNAPSHOT).players).map(([id, player]) => [id, player.name]));
+
 /** What the page is served for one draw. `done` is the seed's own finished draw, so only its manifest is
  *  stood in for; a wound-back draw also has its snapshot and its live scores. */
 export interface Served { index: SlamIndex; snapshot?: Snapshot; live?: { matches: LiveRecord[] }; }

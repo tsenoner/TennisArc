@@ -1,11 +1,11 @@
 // The suite's `test`: Playwright's own, plus the draw the page is served, a clock that always starts at the
 // same moment, the in-page probes, and a failure for anything the page logs as an error.
-import { test as base, expect, type BrowserContext, type Page, type TestInfo } from "@playwright/test";
-import { DRAW_PATH, NOW_MS, SNAPSHOT, served, type Draw } from "./draws";
+import { test as base, expect, type BrowserContext, type Locator, type Page, type TestInfo } from "@playwright/test";
+import { DRAW_PATH, NOW_MS, PLAYERS, SNAPSHOT, served, type Draw } from "./draws";
 import { installProbes } from "./probes";
 
 export { expect };
-export { DRAW_PATH, type Draw };
+export { DRAW_PATH, PLAYERS, type Draw };
 
 /** Where the screenshots go, one folder per engine: uploaded by CI, never compared. */
 export const SHOTS = "e2e/.output/screenshots";
@@ -60,6 +60,9 @@ export function errorsOf(page: Page): string[] {
   return errors;
 }
 
+/** The pages that are on a touch screen: there a real press is a finger's. */
+const touched = new WeakSet<Page>();
+
 export const test = base.extend<{ draw: Draw | null }>({
   draw: ["done", { option: true }],
   context: async ({ context, draw }, use) => {
@@ -67,7 +70,8 @@ export const test = base.extend<{ draw: Draw | null }>({
     await use(context);
     expect(unasked(), "stand-ins the page never asked for").toEqual([]);
   },
-  page: async ({ page }, use) => {
+  page: async ({ page, hasTouch }, use) => {
+    if (hasTouch) touched.add(page);
     const errors = errorsOf(page);
     await use(page);
     expect(errors, "the page reported errors").toEqual([]);
@@ -110,10 +114,20 @@ export const boxOf = (page: Page, selector: string): Promise<string> =>
 export const arcPoint = (page: Page, selector: string, nth = 0): Promise<{ x: number; y: number }> =>
   page.locator(selector).nth(nth).evaluate((arc) => window.e2e.arcMiddle(arc as SVGGeometryElement));
 
+/** A real press at a point of the screen: the tap of a finger on a touch screen, a click of the mouse on any
+ *  other. The app tells the two apart (controllers/hover.ts, controllers/search.ts), and a touch screen
+ *  pressed with a mouse would only ever show what a mouse gets. */
+export async function pressAt(page: Page, x: number, y: number): Promise<void> {
+  if (touched.has(page)) await page.touchscreen.tap(x, y); else await page.mouse.click(x, y);
+}
+
+/** A real press on a control, wherever it is on the page: a tap or a click, as pressAt. */
+export const press = (page: Page, control: Locator): Promise<void> => (touched.has(page) ? control.tap() : control.click());
+
 /** A real press on the middle of an arc, where a finger or the pointer would land. */
 export async function pressArc(page: Page, selector: string, nth = 0): Promise<void> {
   const { x, y } = await arcPoint(page, selector, nth);
-  await page.mouse.click(x, y);
+  await pressAt(page, x, y);
 }
 
 /** A click sent straight to an element, wherever it is: for an arc or a row that may be scrolled out of

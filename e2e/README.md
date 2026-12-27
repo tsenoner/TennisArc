@@ -25,9 +25,9 @@ address "is already used", a run that was killed has left its preview behind: st
 
 | File | Test | What breaks if it goes red |
 | --- | --- | --- |
-| `behaviour.spec.ts` | an arc is pressed at its middle, and no corner covers one | A press on a match lands on something else: a label, the centre pill, or the corner buttons, whose square boxes reach over the wheel. Checked on the full draw and zoomed in. |
-| | the wheel never moves or resizes when a match is selected or the draw is zoomed | **The owner's first rule.** The wheel's box is compared to a tenth of a pixel before and after a card opens, a live card updates, the card closes and the draw zooms. Also: the card never lies over the wheel, and nothing scrolls sideways: not the page, not the stage, not the side column (the one that scrolls where it sits beside the wheel). And the page is laid out as its styles say: after each of those changes the browser is made to work every style out again, and the header, the stage, the wheel, the side column, the card and the list all have to be where they were. A part that moves had been left in a stale layout, which is what a visitor sees until something else redraws the page; a screenshot does not show it, because taking one makes WebKit lay the page out again. |
-| | every control is big enough to press | 44px each way under a finger, 24px each way under a pointer (WCAG 2.5.8): a control that is high enough and too narrow is missed as easily. A control is measured where it shows, so one page is taken through every state that shows some: as opened, the draw menu (where the header has no room for its bar), the search with its suggestions, a match card, a player card, the seed and Elo lists, a nation's players, a zoomed section, Help. Measured are buttons, Help's sections, the search's field and suggestions, and links that are a box of their own; a link in a sentence is not, nor a corner of the wheel. Each state has to have had its own controls among those measured. Also that double-tap zoom is off, so two quick presses are two presses. |
+| `behaviour.spec.ts` | an arc is pressed at its middle, and no corner covers one | A press on a match lands on something else: a label, the centre pill, or the corner buttons, whose square boxes reach over the wheel. Checked on the full draw and zoomed in. On a touch screen a finger is also slid across four arcs: the tip names the player under the finger, stands 44px above the finger (not beside it, as it does a mouse) and follows from arc to arc, each player's path is lit in turn, and tip and light are gone when the finger lifts. |
+| | the wheel never moves or resizes when a match is selected or the draw is zoomed | **The owner's first rule.** The wheel's box is compared to a tenth of a pixel before and after a card opens, a live card updates, the card closes and the draw zooms. Also: the card never lies over the wheel, and nothing scrolls sideways: not the page, not the stage, not the side column (the one that scrolls where it sits beside the wheel). The presses are real ones, a tap where the screen is touched: after one, what is lit on the wheel is the pin (the player on the arc, or both players of a match in play), a finger leaves no tip behind and a mouse keeps its own. And the page is laid out as its styles say: after each of those changes the browser is made to work every style out again, and the header, the stage, the wheel, the side column, the card and the list all have to be where they were. A part that moves had been left in a stale layout, which is what a visitor sees until something else redraws the page; a screenshot does not show it, because taking one makes WebKit lay the page out again. |
+| | every control is big enough to press | 44px each way under a finger, 24px each way under a pointer (WCAG 2.5.8): a control that is high enough and too narrow is missed as easily. A control is measured where it shows, so one page is taken through every state that shows some: as opened, the draw menu (where the header has no room for its bar), the search with its suggestions, a match card, a player card, the seed and Elo lists, a nation's players, a zoomed section, Help. Measured are buttons, Help's sections, the search's field and suggestions, and links that are a box of their own; a link in a sentence is not, nor a corner of the wheel. Each state has to have had its own controls among those measured. The search is pressed for real on the way: it offers six players under a finger and eight under a pointer, a press beside its field leaves the field the focus (and a phone its keyboard), and a pressed suggestion opens that player's match. Also that double-tap zoom is off, so two quick presses are two presses. |
 | | the keyboard never loses its place | A redraw replaces the element that had focus, so the app has to hand it on. After zooming, opening and closing cards, stepping through the years and changing the lens, focus is where the app promises it, step by step: back on the control that was pressed while that is still there (a corner, a year step, the lens switch); when it is gone or disabled, on its region's landing place (a card's close button, the slam on screen); with nothing to land on, on the wheel. The draw menu takes focus in with it and gives it back to its trigger. "On something visible" is not enough: every fallback can be seen, so a page that stopped handing focus back would pass. |
 | | Help opens with the keyboard inside it, and gives it back | Focus moves into the Help sheet and returns to the Help button on Escape. Help is a lazy chunk: the test waits for `.help-sheet`, not for a length of time. |
 | | a picked row stays readable, and a redraw never changes the scroll position | A picked row inverts its colours and no part of it may vanish into its ground. Pressing something at the end of a scrolled list must not throw the list back to the top (WebKit did, when the list was a size container). |
@@ -58,6 +58,17 @@ checks are about what the browser really does.
 
 The measuring is done inside the page by `window.e2e` (`support/probes.ts`), which each test calls and then
 asserts on.
+
+## A press is a finger's where the screen is touched
+
+Six of the screens are touch screens, and the app treats a finger differently from a mouse: the tip stands
+above a finger, what is under it is found from where it is, and a lifted finger is done looking
+(`controllers/hover.ts`); the search offers fewer players and keeps a phone's keyboard up
+(`controllers/search.ts`). So a real press is made with what the screen has: `pressArc`, `pressAt` and
+`press` in `support/app.ts` tap on a touch screen and click with the mouse on any other. `click` there is
+not a press: it sends a click straight to an element, for a test that is about what the page shows next.
+The slide of a finger is sent to the page as pointer events of the touch kind, all of them to the arc the
+finger came down on, as a browser sends them: Playwright has taps, but no finger that moves.
 
 ## Nothing waits for a length of time
 
@@ -143,7 +154,10 @@ Take the pattern away with the fix.
   list, a seed pulled 30px over the name on the match card, a "break point" label 120px wide, a close
   button 30px wide, a row of the draw menu 36px high, a redraw that no longer knows the control that was
   pressed (focus on the wheel or a landing place instead). The check that lays the page out afresh has
-  its proof in the app as it is: WebKit's side column on a tablet held upright (Known findings, 5).
+  its proof in the app as it is: WebKit's side column on a tablet held upright (Known findings, 5). For
+  the finger: a lift that leaves the tip, a tip placed by the mouse's rule, a tip that stays with the arc
+  the finger came down on, a tip shown on `mousemove` (it outlives a tap), one player lit for a match in
+  play, eight suggestions under a finger, a search field that loses the focus to a press beside it.
 - If a check finds something on `main`, report it. Do not loosen the check: excuse exactly what it found,
   as under "Known findings", and list it there.
 - `@playwright/test` is pinned to the version of `playwright` the data scraper uses, so both share one

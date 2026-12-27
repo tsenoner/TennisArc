@@ -2,7 +2,7 @@
 // every state a visitor can put the page in: the lenses, the cards, the search, a zoomed section, Help.
 // The draws carry the longest names of the tour (Auger-Aliassime, Davidovich Fokina), on purpose.
 import type { Page } from "@playwright/test";
-import { click, expect, open, test, wideFont } from "./support/app";
+import { click, expect, open, press, test, wideFont } from "./support/app";
 import { ALL_SCREENS, SCREENS, onScreen, type ScreenName } from "./support/viewports";
 
 /** Findings on the app as it is, each left for a fix of its own (e2e/README.md, "Known findings"). An excuse
@@ -52,7 +52,7 @@ for (const screen of SWEPT) {
         await open(page);
         await sweep(page, "as opened");
 
-        await page.locator('[data-action="find-player"]').locator("visible=true").first().click();
+        await press(page, page.locator('[data-action="find-player"]').locator("visible=true").first());
         await page.locator(".find-input").fill("a");
         await expect(page.locator(".find-opt").first()).toBeVisible();
         // a suggestion's name holds the typed letters in bold: a box with elements in it, judged all the same
@@ -87,10 +87,10 @@ for (const screen of SWEPT) {
         await expect(page.locator(".ct-expand")).toHaveCount(1);
         await sweep(page, "a nation's players");
 
-        await page.locator('[data-action="toggle-help"]').locator("visible=true").first().click();
+        await press(page, page.locator('[data-action="toggle-help"]').locator("visible=true").first());
         await expect(page.locator(".help-sheet")).toBeVisible();
         const closed = page.locator(".help-sheet details:not([open]) > summary");
-        while (await closed.count()) await closed.first().click();
+        while (await closed.count()) await press(page, closed.first());
         await sweep(page, "Help, with every section open");
       });
     });

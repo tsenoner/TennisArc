@@ -1,7 +1,7 @@
 // How the page behaves under a finger, a pointer and a keyboard, on every screen, with a finished draw and
 // with one in play.
 import type { Locator } from "@playwright/test";
-import { boxOf, click, expect, open, painted, pressArc, settled, test } from "./support/app";
+import { PLAYERS, boxOf, click, expect, open, painted, press, pressArc, pressAt, settled, test } from "./support/app";
 import { ALL_SCREENS, SCREENS, onScreen } from "./support/viewports";
 
 /** A finding on the app as it is, left for a fix of its own (e2e/README.md, "Known findings"). In the
@@ -32,6 +32,29 @@ for (const screen of ALL_SCREENS) {
         expect(full.missed, "arcs with something else over their middle").toEqual([]);
         expect(full.cornered, "points on an arc that a corner would take the press for").toBe(0);
 
+        if (SCREENS[screen].touch) {
+          // A finger laid on the wheel and slid across it explores the draw (controllers/hover.ts): the
+          // tip names the arc under the finger, stands above the finger, which would otherwise cover it,
+          // and follows from arc to arc; each player's path is lit in turn. A lifted finger is done
+          // looking: the tip goes, and so does the light, for nobody is picked. Four arcs next to each
+          // other across the foot of the wheel, each a player of the round of 16 in every draw.
+          const slid = ["r.0.1.1.0", "r.0.1.1.1", "r.1.0.0.0", "r.1.0.0.1"];
+          const whose = await page.evaluate((ids) => ids.map((id) => document.querySelector<SVGElement>(`path.arc[data-id="${id}"]`)!.dataset.occupant!), slid);
+          const finger = await page.evaluate((ids) => window.e2e.slide(ids), slid);
+          for (const [i, stop] of finger.over.entries()) {
+            const here = `with a finger on ${stop.arc} (${PLAYERS[whose[i]]})`;
+            expect(stop.tip, `the tip, ${here}`).toContain(PLAYERS[whose[i]]);
+            // 44px clear of the finger (hover.ts), give or take the pixel a tip's height is rounded by
+            expect(Math.abs(stop.above! - 44), `pixels the tip is from 44px above the finger (it is ${stop.above}px above), ${here}`).toBeLessThanOrEqual(1);
+            expect(stop.across, `the tip is over the finger, not beside it, ${here}`).toBe(true);
+            expect(stop.inside, `the tip is on the screen, ${here}`).toBe(true);
+            expect(stop.lit, `whose path is lit, ${here}`).toEqual([whose[i]]);
+            expect(stop.dimmed, `the other arcs step back, ${here}`).toBe(true);
+          }
+          expect(new Set(whose).size, "players the finger was slid over").toBe(slid.length);
+          expect(finger.lifted, "the wheel, once the finger has lifted").toEqual({ tip: null, lit: [], dimmed: false });
+        }
+
         // zoomed in, the corners hold the ways out: the same must hold for them
         await click(page, ".corner.tr");
         await expect(page.locator(".chart nav")).toHaveCount(1);
@@ -57,6 +80,18 @@ for (const screen of ALL_SCREENS) {
           expect.soft(known.filter((k) => !moved.some((part) => k.test(part))).map(String), `excuses for nothing, ${state}: take them away`).toEqual([]);
         };
         await laidOut("as opened");
+        /** What a real press on an arc leaves on the wheel, once its card is up (controllers/hover.ts). A
+         *  finger has lifted and is done looking: no tip. A mouse is still where it pressed: its tip stays,
+         *  naming the arc. Either way what is lit is the pin: the player on the arc, or both players of a
+         *  match that is still being played. */
+        const pressed = async (arc: string, pinned: string[]) => {
+          const left = await page.evaluate(() => window.e2e.lit());
+          expect(left.lit, `whose path is lit after a press on ${arc}`).toEqual([...pinned].sort());
+          expect(left.dimmed, `the other arcs step back after a press on ${arc}`).toBe(true);
+          if (SCREENS[screen].touch) expect(left.tip, `the tip after a tap on ${arc}`).toBeNull();
+          else expect(left.tip, `the tip after a click on ${arc}`).not.toBeNull();
+        };
+        const occupant = (arc: string): Promise<string> => page.locator(arc).first().evaluate((e) => (e as SVGElement).dataset.occupant!);
         // Whatever scrolls down may not scroll sideways too: the page, the stage under the wheel, and the
         // side column, which is the one that scrolls where it sits beside the wheel (stage.css).
         const sideways = () => page.evaluate(() => {
@@ -73,6 +108,7 @@ for (const screen of ALL_SCREENS) {
         await expect(page.locator(".match-card")).toHaveCount(1);
         await painted(page);
         expect(await boxOf(page, ".chart"), "the wheel, with a match selected").toBe(before);
+        await pressed("r.0.0", [await occupant('path.arc[data-id="r.0.0"]')]);
         // the card has a place of its own: beside the wheel or below it
         const clear = await page.evaluate(() => {
           const card = document.querySelector(".match-card")!.getBoundingClientRect();
@@ -90,6 +126,9 @@ for (const screen of ALL_SCREENS) {
           await expect(page.locator('.mc-pts[data-side="p1"]')).toHaveText(/\d/);
           await painted(page);
           expect(await boxOf(page, ".chart"), "the wheel, with a live match selected").toBe(before);
+          // the two players of a match stand on the two arcs one ring out from its own
+          const match = await page.locator("path.arc.live").first().getAttribute("data-id");
+          await pressed("a match in play", [await occupant(`path.arc[data-id="${match}.0"]`), await occupant(`path.arc[data-id="${match}.1"]`)]);
           await laidOut("with a live match selected");
         }
 
@@ -101,7 +140,7 @@ for (const screen of ALL_SCREENS) {
 
         // a real press where a corner's name is written
         const name = (await page.locator(".corner.tr .corner-name").boundingBox())!;
-        await page.mouse.click(name.x + name.width - 6, name.y + 5);
+        await pressAt(page, name.x + name.width - 6, name.y + 5);
         await expect(page.locator(".chart nav")).toHaveCount(1);
         await settled(page);
         expect(await boxOf(page, ".chart"), "the wheel, zoomed in").toBe(before);
@@ -140,12 +179,21 @@ for (const screen of ALL_SCREENS) {
         // every wider screen has to have the bar instead, or neither was measured
         else await expect(page.locator(".slam-switch.only-wide")).toBeVisible();
 
-        await click(page, '[data-action="find-player"]');
+        // The search is pressed for real, with a finger where the screen is touched (controllers/search.ts).
+        await press(page, page.locator('[data-action="find-player"]').locator("visible=true").first());
         await page.locator(".find-input").fill("a");
-        await expect(page.locator(".find-opt").first()).toBeVisible();
+        // under a finger, or in a low window, it offers six players and not eight: the keyboard of a phone
+        // takes half the screen
+        await expect(page.locator(".find-opt")).toHaveCount(SCREENS[screen].touch || SCREENS[screen].height <= 600 ? 6 : 8);
         await check("with the search open and its suggestions", ".find-opt");
-        await page.keyboard.press("Escape");
+        // a press on the search that is not in its field leaves the field the focus, and a phone its keyboard
+        await press(page, page.locator(".find-status"));
+        await expect(page.locator(".find-input"), "the search field, after a press on the line under the suggestions").toBeFocused();
+        // and a press on a suggestion closes the search and opens that player's latest match
+        const found = await page.locator(".find-opt").nth(1).getAttribute("data-player");
+        await press(page, page.locator(".find-opt").nth(1));
         await expect(page.locator(".find")).toHaveCount(0);
+        await expect(page.locator(`.match-card .mc-name[data-player="${found}"]`), "the card of the player pressed in the search").toHaveCount(1);
 
         await click(page, 'path.arc[data-id="r.0.0"]');
         await expect(page.locator(".match-card")).toHaveCount(1);

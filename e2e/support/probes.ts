@@ -53,6 +53,20 @@ export interface FocusReport {
   /** Whether the focus is on the landing place that was asked about. */
   landed: boolean;
 }
+export interface LitReport {
+  /** What the tip says, or null when it is not showing. */
+  tip: string | null;
+  /** The players whose path through the wheel is lit, by id, and whether every other arc has stepped back. */
+  lit: string[]; dimmed: boolean;
+}
+export interface FingerReport {
+  /** At each arc the finger was slid over, in turn: the arc, what the wheel showed, how far the tip's lower
+   *  edge was above the finger, whether the tip stood across the finger (not beside it), and whether all
+   *  of it was on the screen. Without a tip the last three are null. */
+  over: (LitReport & { arc: string; above: number | null; across: boolean | null; inside: boolean | null })[];
+  /** What the wheel showed once the finger had lifted. */
+  lifted: LitReport;
+}
 export interface ScrollReport {
   scroller: string;
   /** Where it was scrolled to before the press, where it is after the redraw, and how far it can go now. */
@@ -79,6 +93,10 @@ export interface Probes {
    *  promised to something else, a selector for that landing place. */
   focusAfter(same: string, landing: string | null): FocusReport;
   frames(n: number): Promise<void>;
+  /** What the wheel shows of the pointer or the pin: the tip, and the lit path. */
+  lit(): LitReport;
+  /** Slide a finger across the wheel: down on the first of these arcs, over each of them in turn, and up. */
+  slide(arcIds: string[]): FingerReport;
   /** Have the browser work the page out again from nothing, and say which of its parts are then somewhere
    *  else or another size: "the side column is 640px wide (at 90, 784, 1083.4px high), and 804px wide once
    *  laid out afresh (at 8, 784, 684.8px high)". Nothing, on a page that was laid out as its styles say. A
@@ -357,6 +375,43 @@ export function installProbes(): void {
     };
   };
 
+  const lit: Probes["lit"] = () => {
+    const tip = document.querySelector<HTMLElement>(".tip");
+    return {
+      tip: tip && !tip.hidden && shown(tip) ? seen(tip) : null,
+      lit: [...new Set([...document.querySelectorAll<SVGElement>(".chart path.arc.arc-hl")].map((arc) => arc.dataset.occupant ?? ""))].sort(),
+      dimmed: !!document.querySelector(".sunburst.arc-dim-mode"),
+    };
+  };
+
+  const slide: Probes["slide"] = (arcIds) => {
+    const path = arcIds.map((id) => document.querySelector<SVGGeometryElement>(`.chart path.arc[data-id="${id}"]`)!);
+    // A finger is a pointer of its own kind, and while it is down the browser sends every one of its events
+    // to the element it came down on, wherever it has got to since: so here they all go to the first arc,
+    // with the place the finger is at. The app has to find what is under it from that place.
+    const send = (type: string, at: { x: number; y: number }): void => {
+      path[0].dispatchEvent(new PointerEvent(type, {
+        bubbles: true, cancelable: true, composed: true, pointerId: 7, pointerType: "touch", isPrimary: true,
+        clientX: at.x, clientY: at.y, width: 24, height: 24, buttons: type === "pointerup" ? 0 : 1,
+      }));
+    };
+    let at = arcMiddle(path[0]);
+    send("pointerdown", at);
+    const over = path.map((arc) => {
+      at = arcMiddle(arc);
+      send("pointermove", at);
+      const now = lit(), r = now.tip === null ? null : document.querySelector(".tip")!.getBoundingClientRect();
+      return {
+        arc: arc.dataset.id!, ...now,
+        above: r && Math.round((at.y - r.bottom) * 10) / 10,
+        across: r && r.left <= at.x && at.x <= r.right,
+        inside: r && r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight,
+      };
+    });
+    send("pointerup", at);
+    return { over, lifted: lit() };
+  };
+
   const afresh: Probes["afresh"] = async () => {
     // the parts of the page, each with the part it is in
     const PARTS: [what: string, selector: string, inside: string | null][] = [
@@ -426,5 +481,5 @@ export function installProbes(): void {
     };
   };
 
-  window.e2e = { arcMiddle, arcs, targets, names, cutText, wheel, focus, sameAs, focusAfter, frames, afresh, pressAtEnd };
+  window.e2e = { arcMiddle, arcs, targets, names, cutText, wheel, focus, sameAs, focusAfter, frames, lit, slide, afresh, pressAtEnd };
 }
