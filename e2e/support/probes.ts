@@ -211,6 +211,10 @@ export function installProbes(): void {
     if (document.documentElement.scrollWidth > innerWidth + 1) found.add(`PAGE wider than the screen: ${document.documentElement.scrollWidth} > ${innerWidth}`);
     const stage = document.querySelector(".stage");
     if (stage && stage.scrollWidth > stage.clientWidth + 1) found.add(`STAGE scrolls sideways: ${stage.scrollWidth} > ${stage.clientWidth}`);
+    // beside the wheel the side column is what scrolls (stage.css): something too wide in it makes neither
+    // the page nor the stage any wider
+    const side = document.querySelector(".side");
+    if (side && side.scrollWidth > side.clientWidth + 1) found.add(`SIDE column holds something wider than itself: ${side.scrollWidth} > ${side.clientWidth}`);
     const title = document.querySelector<HTMLElement>(".dd-now");
     if (title?.clientHeight && title.querySelector(".nm-short")!.scrollWidth > title.clientWidth + 1) found.add("CUT the draw's title");
     return [...found];

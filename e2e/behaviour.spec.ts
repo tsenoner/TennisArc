@@ -29,9 +29,16 @@ for (const screen of ALL_SCREENS) {
 
       test("the wheel never moves or resizes when a match is selected or the draw is zoomed", async ({ page }) => {
         const before = await boxOf(page, ".chart");
+        // Whatever scrolls down may not scroll sideways too: the page, the stage under the wheel, and the
+        // side column, which is the one that scrolls where it sits beside the wheel (stage.css).
         const sideways = () => page.evaluate(() => {
-          const stage = document.querySelector(".stage")!;
-          return Math.max(document.documentElement.scrollWidth - innerWidth, stage.scrollWidth - stage.clientWidth);
+          const wider = (e: Element): number => e.scrollWidth - e.clientWidth;
+          const by: [string, number][] = [
+            ["the page", document.documentElement.scrollWidth - innerWidth],
+            ["the stage", wider(document.querySelector(".stage")!)],
+            ["the side column", wider(document.querySelector(".side")!)],
+          ];
+          return by.filter(([, px]) => px > 0).map(([what, px]) => `${what}, by ${px}px`);
         });
 
         await pressArc(page, 'path.arc[data-id="r.0.0"]');
@@ -45,7 +52,7 @@ for (const screen of ALL_SCREENS) {
           return card.top >= wheel.bottom - 1 || card.left >= wheel.right - 1;
         });
         expect(clear, "the match card is clear of the wheel").toBe(true);
-        expect(await sideways(), "pixels the page can be scrolled sideways").toBeLessThanOrEqual(0);
+        expect(await sideways(), "what can be scrolled sideways, with a match selected").toEqual([]);
 
         if (draw === "mid") {
           // a match in play: its card is written to in place as the points arrive
@@ -67,7 +74,7 @@ for (const screen of ALL_SCREENS) {
         await expect(page.locator(".chart nav")).toHaveCount(1);
         await settled(page);
         expect(await boxOf(page, ".chart"), "the wheel, zoomed in").toBe(before);
-        expect(await sideways(), "pixels the page can be scrolled sideways, zoomed in").toBeLessThanOrEqual(0);
+        expect(await sideways(), "what can be scrolled sideways, zoomed in").toEqual([]);
       });
 
       test("every control is big enough to press", async ({ page }) => {
