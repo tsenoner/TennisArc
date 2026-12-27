@@ -1,5 +1,6 @@
 // The match card: a scoreboard. Two player rows, one column per set, then what else is known about it.
 import type { MatchInsight } from "../derive/insight";
+import { shortSurname } from "../derive/player";
 import { slotWords } from "../derive/schedule";
 import { isInProgress, isUpcoming, otherSide, setTiebreak, setWinner, type SetScore, type Side } from "../model";
 import { cardHead, escapeHtml, fitName, flagImg, icon, NEW_TAB, seedTag } from "./html";
@@ -80,10 +81,12 @@ function playerRow(ins: MatchInsight, side: Side): string {
     // a slot nobody holds yet is text, said in full: where its player comes from, never a person to open
     (p.id
       // The name is there twice, whole and as the family name alone, and the row shows whichever fits
-      // (.fit in base.css): five sets on a phone leave no room for a first name. The label is for a browser
-      // that reads generated text out: there the button would say the family name twice.
+      // (.fit in base.css): five sets on a phone leave no room for a first name. A family name of several
+      // parts may not fit there either, so it has a third form, the one the wheel falls back to as well:
+      // "D-Fokina". The label is for a browser that reads generated text out: there the button would say
+      // the family name twice.
       ? `<span>${flagImg(p.country, 14, p.country)}</span><button class="mc-name" data-action="player" data-player="${escapeHtml(p.id)}" aria-label="${name}">` +
-        `${fitName(p.name, p.short)}</button>`
+        `${fitName(p.name, p.short, shortSurname(p.short))}</button>`
       : `<span class="mc-name mc-open">${name}</span>`) +
     seedTag(p.seed) +
     (ins.live?.serving === side ? mark("mc-serve", "serving") : "") +

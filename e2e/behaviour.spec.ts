@@ -4,13 +4,6 @@ import type { Locator } from "@playwright/test";
 import { boxOf, click, expect, open, painted, pressArc, settled, test } from "./support/app";
 import { ALL_SCREENS, SCREENS, onScreen } from "./support/viewports";
 
-/** Controls under the size a finger needs on `main` when the suite was written, left for a fix of their own
- *  (e2e/README.md). One kind of control each, never a general allowance. */
-const KNOWN_SMALL: RegExp[] = [
-  // a match on a player's road: 40px high on a touch screen, where everything else is 44px
-  /^button\.road(\.won)? .* \d+x40$/,
-];
-
 for (const screen of ALL_SCREENS) {
   for (const draw of ["done", "mid"] as const) {
     test.describe(`${screen}, ${draw}`, () => {
@@ -83,8 +76,7 @@ for (const screen of ALL_SCREENS) {
           // the screen is judged as what it is: 44px under a finger, 24px under a pointer
           expect(found.coarse, "the page takes the screen for a touch screen").toBe(SCREENS[screen].touch);
           expect(found.checked, `controls on screen, ${state}`).toBeGreaterThan(5);
-          const small = found.small.filter((control) => !KNOWN_SMALL.some((known) => known.test(control)));
-          expect.soft(small, `controls under ${found.least}px, ${state}`).toEqual([]);
+          expect.soft(found.small, `controls under ${found.least}px, ${state}`).toEqual([]);
         };
         await click(page, 'path.arc[data-id="r.0.0"]');
         await expect(page.locator(".match-card")).toHaveCount(1);

@@ -55,9 +55,14 @@ export const NEW_TAB = 'target="_blank" rel="noopener noreferrer"';
 export const segBtn = (action: string, key: string, value: string, label: string, on: boolean): string =>
   `<button class="ctrl${on ? " active" : ""}" data-action="${action}" data-${key}="${value}" aria-pressed="${on}">${label}</button>`;
 
-/** A name written whole and in a shorter form; the page shows whichever fits its line (.fit in base.css). */
-export const fitName = (full: string, short: string): string =>
-  `<span class="nm fit" data-short="${escapeHtml(short)}"><span class="nm-full">${escapeHtml(full)}</span></span>`;
+/** A name written whole and in a shorter form; the page shows whichever fits its line (.fit in base.css).
+ *  `shorter` is a third form, for a line that may not hold even the short one: the match card on a phone,
+ *  where the sets and the points stand beside the name. */
+export const fitName = (full: string, short: string, shorter = ""): string =>
+  (shorter
+    ? `<span class="nm fit"><span class="fit-less" data-short="${escapeHtml(short)}" data-shorter="${escapeHtml(shorter)}"></span>`
+    : `<span class="nm fit" data-short="${escapeHtml(short)}">`) +
+  `<span class="nm-full">${escapeHtml(full)}</span></span>`;
 
 /** The seed that follows a name; "" for the unseeded. */
 export const seedTag = (seed: number | null | undefined): string => (seed != null ? ` <span class="seed">${seed}</span>` : "");

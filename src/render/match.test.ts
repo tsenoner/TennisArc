@@ -44,6 +44,14 @@ describe("renderMatchCard — the scoreboard", () => {
     expect(name.getAttribute("aria-label")).toBe("Carlos Alcaraz");
     expect(name.querySelector<HTMLElement>(".fit")!.dataset.short).toBe("Alcaraz");
   });
+  it("gives a family name of several parts a third form, the scoreboard's, for a row that holds neither", () => {
+    const el = card({ p2: { id: "b", name: "Alejandro Davidovich Fokina", short: "Davidovich Fokina", country: "ESP", seed: 22 } });
+    const [one, two] = rows(el).map((r) => r.querySelector<HTMLElement>("button.mc-name")!);
+    expect({ ...two.querySelector<HTMLElement>(".fit > .fit-less")!.dataset }).toEqual({ short: "Davidovich Fokina", shorter: "D-Fokina" });
+    expect(two.querySelector<HTMLElement>(".fit")!.dataset.short).toBeUndefined(); // one place for the short form, not two
+    expect(two.textContent).toBe("Alejandro Davidovich Fokina");                   // the text itself is there once
+    expect(one.querySelector(".fit-less")).toBeNull();                              // "Alcaraz" has nothing shorter
+  });
   it("makes each name a way to that player; an open slot is only text", () => {
     const el = card({ p2: { id: null, name: "To be decided", short: "To be decided", country: "", seed: null }, winner: null, status: "scheduled", score: null });
     expect(rows(el)[0].querySelector("button")!.dataset.player).toBe("a");
