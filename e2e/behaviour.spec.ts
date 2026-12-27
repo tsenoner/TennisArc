@@ -86,21 +86,68 @@ for (const screen of ALL_SCREENS) {
       test("every control is big enough to press", async ({ page }) => {
         // where the known finding is (README): each excuse has to be found, or it has outlived its fault
         const known = screen === "tabland" ? [KNOWN_SMALL] : [];
-        const check = async (state: string) => {
-          const found = await page.evaluate(() => window.e2e.targets());
+        /** Measure every control on screen. `of` are the ones this state of the page is here for: they
+         *  have to be among those measured, or the state was never looked at. */
+        const check = async (state: string, of: string) => {
+          const found = await page.evaluate((of) => window.e2e.targets(of), of);
           // the screen is judged as what it is: 44px each way under a finger, 24px under a pointer
           expect(found.coarse, "the page takes the screen for a touch screen").toBe(SCREENS[screen].touch);
           expect(found.checked, `controls on screen, ${state}`).toBeGreaterThan(5);
+          expect.soft(found.among, `controls measured of the kind this state is about (${of}), ${state}`).toBeGreaterThan(0);
           expect.soft(found.small.filter((control) => !known.some((k) => k.test(control))), `controls under ${found.least}px, ${state}`).toEqual([]);
           expect.soft(known.filter((k) => !found.small.some((control) => k.test(control))).map(String),
             `excuses for nothing, ${state}: take them away`).toEqual([]);
         };
+        // A control is measured where it shows, so the page is taken through every state that shows some:
+        // one page, opened once.
+        await check("as opened", '[data-region="header"] :is(a, button)');
+
+        // the draw picker is a menu where the header has no room for its bar
+        const menu = page.locator(".only-narrow [data-action=toggle-menu]").locator("visible=true");
+        if (await menu.count()) {
+          await menu.dispatchEvent("click");
+          await expect(page.locator(".dd-pop")).toHaveCount(1);
+          await check("with the draw menu open", ".dd-pop button");
+          await page.keyboard.press("Escape");
+          await expect(page.locator(".dd-pop")).toHaveCount(0);
+        }
+        // every wider screen has to have the bar instead, or neither was measured
+        else await expect(page.locator(".slam-switch.only-wide")).toBeVisible();
+
+        await click(page, '[data-action="find-player"]');
+        await page.locator(".find-input").fill("a");
+        await expect(page.locator(".find-opt").first()).toBeVisible();
+        await check("with the search open and its suggestions", ".find-opt");
+        await page.keyboard.press("Escape");
+        await expect(page.locator(".find")).toHaveCount(0);
+
         await click(page, 'path.arc[data-id="r.0.0"]');
         await expect(page.locator(".match-card")).toHaveCount(1);
-        await check("with a match card open");
+        await check("with a match card open", ".match-card :is(a, button)");
         await click(page, ".match-card button.mc-name");
         await expect(page.locator(".player-card")).toHaveCount(1);
-        await check("with a player card open");
+        await check("with a player card open", ".player-card button");
+
+        await click(page, '[data-dim="seed"]');
+        await expect(page.locator(".seed-panel")).toHaveCount(1);
+        await check("with the seed list", ".seed-panel button");
+        await click(page, '[data-sort="elo"]');
+        await expect(page.locator('[data-sort="elo"][aria-pressed="true"]')).toHaveCount(1);
+        await check("with the Elo list", ".seed-panel button");
+        await click(page, '[data-dim="country"]');
+        await click(page, '[data-action="country"]', 1);
+        await expect(page.locator(".ct-expand")).toHaveCount(1);
+        await check("with a nation's players", ".ct-expand button");
+
+        // zoomed in, the ways out are the wheel's corners, which are not measured (probes.ts): what is
+        // looked at here is everything else, beside a wheel that shows a part of the draw
+        await click(page, ".corner.tr");
+        await expect(page.locator(".chart nav")).toHaveCount(1);
+        await check("zoomed in", ".country-panel button");
+
+        await click(page, '[data-action="toggle-help"]');
+        await expect(page.locator(".help-sheet")).toBeVisible();
+        await check("with Help open", ".help-sheet summary");
         // no double-tap zoom: two quick presses of a year step are two presses
         expect(await page.evaluate(() => getComputedStyle(document.body).touchAction)).toBe("manipulation");
       });

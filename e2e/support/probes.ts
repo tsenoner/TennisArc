@@ -16,6 +16,8 @@ export interface TargetReport {
   coarse: boolean; least: number; checked: number;
   /** Controls narrower or lower than that: 'button.card-close "Close match" 30x44'. */
   small: string[];
+  /** How many of the controls measured are the ones that were asked about. */
+  among: number;
 }
 export interface NameReport {
   boxes: number; problems: string[];
@@ -53,7 +55,9 @@ export interface Probes {
   /** The middle of an arc on screen: half way round it and half way through its ring. */
   arcMiddle(arc: SVGGeometryElement): { x: number; y: number };
   arcs(): ArcReport;
-  targets(): TargetReport;
+  /** `of`: a selector for the controls this state of the page is about (the rows of the draw menu, the
+   *  search's suggestions), so that a test can see they were among those measured. */
+  targets(of?: string): TargetReport;
   names(): NameReport;
   cutText(): string[];
   wheel(): WheelReport;
@@ -133,21 +137,25 @@ export function installProbes(): void {
     return { arcs: all.length, probed, missed, cornered };
   };
 
-  const targets: Probes["targets"] = () => {
+  const targets: Probes["targets"] = (of) => {
     // The app's own rule (--tap in base.css): 44px under a finger. Under a pointer it is what WCAG 2.5.8
     // asks of any control, 24px. Both are for the width as much as the height: a finger misses a narrow
     // control as easily as a low one.
     const coarse = matchMedia("(pointer: coarse)").matches;
     const least = coarse ? 44 : 24;
-    // A corner of the wheel is left out: what is pressed there is its ::before, cut along the wheel's rim,
-    // not the box this would measure.
-    const controls = [...document.querySelectorAll<HTMLElement>("button, a.btn")].filter((e) => shown(e) && !e.closest(".corner"));
+    // What is pressed: every button, a section of Help (its <summary>), a search suggestion, a text field,
+    // and a link that is a box of its own (the mark that leads home, the way to a match's page on a card).
+    // A link in a sentence is left out, as WCAG leaves it out: its size is its line's. So is a corner of
+    // the wheel: what is pressed there is its ::before, cut along the wheel's rim, not the box this would
+    // measure. An arc is no control of a set size: the first test of behaviour.spec.ts is about pressing one.
+    const controls = [...document.querySelectorAll<HTMLElement>('button, summary, [role="option"], input, a[href]')]
+      .filter((e) => shown(e) && !e.closest(".corner") && !(e.matches("a") && getComputedStyle(e).display === "inline"));
     const small = controls.flatMap((e) => {
       const r = e.getBoundingClientRect();
       const name = (e.getAttribute("aria-label") || e.textContent!.trim()).slice(0, 24);
       return r.height < least || r.width < least ? [`${named(e)} "${name}" ${Math.round(r.width)}x${Math.round(r.height)}`] : [];
     });
-    return { coarse, least, checked: controls.length, small };
+    return { coarse, least, checked: controls.length, small, among: of ? controls.filter((e) => e.matches(of)).length : 0 };
   };
 
   const names: Probes["names"] = () => {
