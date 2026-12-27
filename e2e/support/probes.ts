@@ -513,7 +513,9 @@ export function installProbes(): void {
       const style = getComputedStyle(up);
       if (style.overflowX === "visible" && style.overflowY === "visible") continue;
       const r = up.getBoundingClientRect();
-      if (x < r.left || x > r.right || y < r.top || y > r.bottom) return false;
+      // a whole pixel inside: a box that scrolls may end part of the way into a pixel, and the browser
+      // answers for the whole pixel with whatever lies beyond the box
+      if (x < r.left + 1 || x > r.right - 1 || y < r.top + 1 || y > r.bottom - 1) return false;
     }
     return true;
   };
