@@ -13,13 +13,23 @@ export { DRAW_PATH, PLAYERS, type Draw };
 export const SHOTS = "e2e/.output/screenshots";
 
 /** A folder that holds DejaVuSans.ttf and DejaVuSans-Bold.ttf, for a run that rehearses the CI runner's
- *  WebKit on another machine: `E2E_FONT_DIR=<folder> pnpm e2e --project=webkit` (README, "Fonts"). */
+ *  WebKit on another machine: `E2E_FONT_DIR=<folder> pnpm e2e --project=webkit`. Or the runner's Chromium,
+ *  with Arimo saved under those two names: `E2E_FONT_DIR=<folder> pnpm e2e --project=chromium` (README,
+ *  "Fonts"). */
 const FONT_DIR = process.env.E2E_FONT_DIR;
 
 /** Whether this run's text is in a wide font: on the Linux CI runner WebKit falls back to DejaVu Sans, much
  *  wider than Apple's font or Chromium's fallback (README, "Fonts"), and a rehearsal of that run has the
  *  same font. A finding that is there in such a font alone is excused there alone. */
 export const wideFont = (browserName: string): boolean => (process.platform === "linux" || !!FONT_DIR) && browserName === "webkit";
+
+/** The font a run's text is in, where the known findings differ by it. On a Mac both engines draw Apple's.
+ *  On the CI runner WebKit draws DejaVu Sans, which is much wider (wideFont()), and Chromium draws
+ *  Liberation Sans, whose letters and figures are a little narrower than Apple's. A rehearsal, which is a
+ *  run that is given its font as files, is taken for the CI run of its engine. */
+export type Font = "apple" | "liberation" | "dejavu";
+export const fontOf = (browserName: string): Font =>
+  wideFont(browserName) ? "dejavu" : process.platform === "linux" || FONT_DIR ? "liberation" : "apple";
 
 /** Write the whole page in DejaVu Sans, the wheel's own text too, and hold the page's data back until the
  *  font is in: the app measures text when it draws, so nothing may be drawn in the machine's font first. */
@@ -152,6 +162,10 @@ export const boxOf = (page: Page, selector: string): Promise<string> =>
 export const arcPoint = (page: Page, selector: string, nth = 0): Promise<{ x: number; y: number }> =>
   page.locator(selector).nth(nth).evaluate((arc) => window.e2e.arcMiddle(arc as SVGGeometryElement));
 
+/** The first of these that is on screen. The header holds its draw picker twice, as a bar and as a menu,
+ *  and shows one of them (header.css): a selector alone finds both. */
+export const firstShown = (page: Page, selector: string): Locator => page.locator(selector).locator("visible=true").first();
+
 /** A real press at a point of the screen: the tap of a finger on a touch screen, a click of the mouse on any
  *  other. The app tells the two apart (controllers/hover.ts, controllers/search.ts), and a touch screen
  *  pressed with a mouse would only ever show what a mouse gets. */
@@ -159,13 +173,68 @@ export async function pressAt(page: Page, x: number, y: number): Promise<void> {
   if (touched.has(page)) await page.touchscreen.tap(x, y); else await page.mouse.click(x, y);
 }
 
-/** A real press on a control, wherever it is on the page: a tap or a click, as pressAt. */
-export const press = (page: Page, control: Locator): Promise<void> => (touched.has(page) ? control.tap() : control.click());
+/** Why a control was not pressed, in words: what answers at its middle in its place. The control is brought
+ *  to the middle of the screen first, clear of the header that stays at the top: Playwright leaves it
+ *  wherever its last try had scrolled it to. */
+const inTheWay = async (control: Locator): Promise<string> => {
+  if (!(await control.count())) return `nothing on the page is ${control}`;
+  return control.first().evaluate((el) => {
+    el.scrollIntoView({ block: "center", inline: "center", behavior: "instant" });
+    const named = (e: Element): string => e.tagName.toLowerCase() + [...e.classList].map((c) => `.${c}`).join("")
+      + (e instanceof HTMLElement && e.dataset.region ? `[data-region="${e.dataset.region}"]` : "");
+    const label = (el.getAttribute("aria-label") ?? el.textContent ?? "").trim().replace(/\s+/g, " ").slice(0, 24);
+    const who = `${named(el)} "${label}"`;
+    const box = el.getBoundingClientRect(), x = Math.round(box.left + box.width / 2), y = Math.round(box.top + box.height / 2);
+    if (!box.width || !box.height) return `${who} is not shown: it has no box`;
+    const hit = document.elementFromPoint(x, y);
+    if (!hit) return `${who} is off the screen: its middle is at ${x}, ${y}`;
+    if (el.contains(hit)) return `${who} answers at its middle (${x}, ${y}), and was not pressed all the same`;
+    return `${who} does not take a press at its middle (${x}, ${y}): ${named(hit)} answers there`;
+  });
+};
 
-/** A real press on the middle of an arc, where a finger or the pointer would land. */
+/** A real press on a control, wherever it is on the page: a tap or a click, as pressAt. Playwright brings
+ *  the control into view first, as a visitor would, and presses only what answers at its middle: while
+ *  something else answers there it keeps trying. It is given 15 seconds for that, not the rest of the test,
+ *  and a press that never came says what was in the way. */
+export async function press(page: Page, control: Locator): Promise<void> {
+  try {
+    await (touched.has(page) ? control.tap({ timeout: 15_000 }) : control.click({ timeout: 15_000 }));
+  } catch (failed) {
+    const why = await inTheWay(control).catch(() => `${control} could not be pressed`);
+    throw new Error(`${why}\n${failed instanceof Error ? failed.message : failed}`);
+  }
+}
+
+/** A real press on the middle of an arc, where a finger or the pointer would land. When the page was
+ *  scrolled down to its list the wheel is brought back first, as a visitor would have to. */
 export async function pressArc(page: Page, selector: string, nth = 0): Promise<void> {
+  await page.evaluate(() => window.e2e.wheelBack());
   const { x, y } = await arcPoint(page, selector, nth);
   await pressAt(page, x, y);
+}
+
+/** A real press on a corner of the wheel, where its name is written: near the end of the name that is
+ *  nearest the corner, since the other end may run over the wheel's rim, where a press is an arc's
+ *  (wheel.css). A corner's box reaches over the wheel, so its middle is no place to press it. The place is
+ *  the first along the name, from 6px in, that answers for the corner: once a narrow screen has been
+ *  scrolled, a desktop WebKit lays the scrollbar of the stage over the screen's edge, and that takes the
+ *  presses on its 15px (a phone's scrollbar takes none). */
+export async function pressCorner(page: Page, place: "tl" | "tr" | "bl" | "br"): Promise<void> {
+  await page.evaluate(() => window.e2e.wheelBack());
+  const at = await page.evaluate((place) => {
+    const box = document.querySelector(`.corner.${place} .corner-name`)!.getBoundingClientRect();
+    const y = place[0] === "t" ? box.top + 5 : box.bottom - 5;
+    const said = (hit: Element | null): string => (hit ? `${hit.tagName.toLowerCase()}.${hit.getAttribute("class")}` : "nothing");
+    for (let inward = 6; inward <= Math.min(24, box.width - 6); inward += 6) {
+      const x = place[1] === "l" ? box.left + inward : box.right - inward;
+      if (document.elementFromPoint(x, y)?.closest(`.corner.${place}`)) return { x, y, answers: null };
+    }
+    const x = place[1] === "l" ? box.left + 6 : box.right - 6;
+    return { x, y, answers: said(document.elementFromPoint(x, y)) };
+  }, place);
+  if (at.answers) throw new Error(`the ${place} corner does not take a press where its name is written (${Math.round(at.x)}, ${Math.round(at.y)}): ${at.answers} answers there`);
+  await pressAt(page, at.x, at.y);
 }
 
 /** A click sent straight to an element, wherever it is: for an arc or a row that may be scrolled out of

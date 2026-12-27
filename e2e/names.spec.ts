@@ -4,20 +4,12 @@
 // line: a bar, figures, a round, a seed, a set's score. On the match card a family name of several parts
 // has a third form, "D-Fokina", for a line that holds neither.
 import type { Page } from "@playwright/test";
-import { click, expect, open, shoot, test, wideFont } from "./support/app";
+import { click, expect, fontOf, open, shoot, test, type Font } from "./support/app";
 import { only } from "./support/known";
 import { ALL_SCREENS, NARROW_SIDE, SCREENS, onScreen, type ScreenName } from "./support/viewports";
 
-/** The font a run's text is in, where the known findings differ by it. On a Mac both engines draw Apple's.
- *  On the CI runner WebKit draws DejaVu Sans, which is much wider (wideFont()), and Chromium draws
- *  Liberation Sans, whose letters and figures are a little narrower than Apple's. A rehearsal, which is a
- *  run that is given its font as files (README, "Fonts"), is taken for the CI run of its engine. */
-type Font = "apple" | "liberation" | "dejavu";
-const fontOf = (browserName: string): Font =>
-  wideFont(browserName) ? "dejavu" : process.platform === "linux" || process.env.E2E_FONT_DIR ? "liberation" : "apple";
-
 /** Where a finding is: on a screen, or in the 300px side column beside the wheel. The tablet held upright
- *  is two places. While its side column is left 640px wide with a card in it (README, Known finding 5) the
+ *  is two places. While its side column is left 640px wide with a card in it (README, Known findings, 7) the
  *  card is 300px wide, not the 382px its styles give it, and a name on it has 82px less. That is WebKit's
  *  doing today, on a Mac; whether it is so is measured at each look, not taken from the engine's name. */
 type Place = ScreenName | "tab, narrow card" | "beside the wheel";
