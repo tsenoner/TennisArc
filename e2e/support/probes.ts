@@ -26,6 +26,9 @@ export interface NameReport {
 export interface WheelReport {
   /** The side of the wheel's square on screen, and screen pixels per unit of its drawing (1 when px-true). */
   px: number; scale: number;
+  /** How far what is drawn stops short of that square on each side, in pixels on screen: the arcs' own shapes,
+   *  without their outlines. Negative where an arc is drawn past the square. */
+  short: { left: number; top: number; right: number; bottom: number };
   arcs: number; ticks: number; labels: number;
   /** The labels among them that are written straight: outwards along a spoke, or across the centre disc. */
   spokes: number;
@@ -257,8 +260,24 @@ export function installProbes(): void {
       if (!arc) spilled.push(`${text.textContent} is not over its arc, but over ${under ? named(under) : "nothing"}`);
       else if (!inside(box.x + 0.5) || !inside(box.x + box.width - 0.5)) spilled.push(`${text.textContent} runs out of its arc (${arc.dataset.id})`);
     }
+    // What is drawn: the arcs' own shapes (no outline), on screen. The box and the scale above are CSS's
+    // doing and would be the same round a wheel drawn at half its radius.
+    const box = chart.getBoundingClientRect(), drawn = { left: Infinity, top: Infinity, right: -Infinity, bottom: -Infinity };
+    for (const arc of svg.querySelectorAll<SVGGeometryElement>("path.arc")) {
+      const b = arc.getBBox(), toScreen = arc.getScreenCTM()!;
+      for (const [x, y] of [[b.x, b.y], [b.x + b.width, b.y + b.height]]) {
+        const at = new DOMPoint(x, y).matrixTransform(toScreen);
+        drawn.left = Math.min(drawn.left, at.x); drawn.right = Math.max(drawn.right, at.x);
+        drawn.top = Math.min(drawn.top, at.y); drawn.bottom = Math.max(drawn.bottom, at.y);
+      }
+    }
+    const tenth = (n: number): number => Math.round(n * 10) / 10;
     return {
-      px: Math.round(chart.getBoundingClientRect().width), scale: Math.round(scale * 1000) / 1000,
+      px: Math.round(box.width), scale: Math.round(scale * 1000) / 1000,
+      short: {
+        left: tenth(drawn.left - box.left), top: tenth(drawn.top - box.top),
+        right: tenth(box.right - drawn.right), bottom: tenth(box.bottom - drawn.bottom),
+      },
       arcs: svg.querySelectorAll("path.arc").length, ticks: svg.querySelectorAll("path.arc.tick").length,
       labels: texts.length, spokes,
       named: new Set([...svg.querySelectorAll<SVGElement>("text.arc-label[data-occupant]")].map((t) => t.dataset.occupant)).size,

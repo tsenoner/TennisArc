@@ -1,6 +1,6 @@
-// The wheel itself: drawn in real pixels, as big as its box allows, with no label under 11px and none longer
-// than the arc it is written on, whether it runs along the ring or outwards along a spoke. The figures of
-// every run are in the report, as an annotation on the test.
+// The wheel itself: drawn in real pixels, out to the edge of a box as big as the screen allows, with no label
+// under 11px and none longer than the arc it is written on, whether it runs along the ring or outwards
+// along a spoke. The figures of every run are in the report, as an annotation on the test.
 import type { Page, TestInfo } from "@playwright/test";
 import { DRAW_PATH, click, expect, open, settled, shoot, test } from "./support/app";
 import { ALL_SCREENS, SCREENS, onScreen, type ScreenName } from "./support/viewports";
@@ -19,6 +19,14 @@ async function measure(page: Page, info: TestInfo, screen: ScreenName, arcs: num
   expect(wheel.labels, "labels on the wheel").toBeGreaterThan(0);
   // never under the 280px it needs to be read, and close to the shorter side of the screen
   expect(wheel.px, "the wheel's size").toBeGreaterThanOrEqual(Math.max(280, Math.floor(0.85 * Math.min(width, height))));
+  // That was the box. The drawing itself has to reach it: 2px short on every side, the room kept for the
+  // outline of the selected match (view.ts), give or take half a pixel. At the top it may be 2px more: the
+  // wheel opens at 12 o'clock, so the highest point of its rim is not drawn. A zoomed section is laid out
+  // round the whole circle as well (layout.ts), so it is held to the same.
+  for (const [side, most] of [["left", 2.5], ["right", 2.5], ["bottom", 2.5], ["top", 4.5]] as const) {
+    expect(wheel.short[side], `pixels the drawing stops short of its box, ${side}`).toBeGreaterThanOrEqual(1.5);
+    expect(wheel.short[side], `pixels the drawing stops short of its box, ${side}`).toBeLessThanOrEqual(most);
+  }
   if (arcs !== null) expect(wheel.arcs, "arcs").toBe(arcs);
   return wheel;
 }
