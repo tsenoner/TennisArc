@@ -2,11 +2,29 @@
 // every state a visitor can put the page in: the lenses, the cards, the search, a zoomed section, Help.
 // The draws carry the longest names of the tour (Auger-Aliassime, Davidovich Fokina), on purpose.
 import type { Page } from "@playwright/test";
-import { click, expect, open, test } from "./support/app";
+import { click, expect, open, test, wideFont } from "./support/app";
 import { SCREENS, onScreen, type ScreenName } from "./support/viewports";
 
-async function sweep(page: Page, state: string): Promise<void> {
-  expect.soft(await page.evaluate(() => window.e2e.cutText()), `cut text, ${state}`).toEqual([]);
+/** Findings on the app as it is, each left for a fix of its own (e2e/README.md, "Known findings"). An excuse
+ *  is one kind of element with its text, handed to the one sweep that finds it, on the screens, the draw and
+ *  the engine where it happens: never a general allowance. Take each away with its fix. */
+const KNOWN = {
+  // A player's road gives the score what it needs and the opponent's name the rest. Beside the longest
+  // scores of the finished draw that is less than the name: "Kecmanović" beside five sets with a tiebreak
+  // shows as "Kec…", and in a wide font "Zverev 2" beside four sets with one loses its seed.
+  roadFiveSets: /^CUT span\.road-who: "Kecmanović" \(\d+px in \d+px\)$/,
+  roadFourSets: /^CUT span\.road-who: "Zverev 2" \(\d+px in \d+px\)$/,
+  // A search suggestion on one line (a screen wider than 560px) holds the longest name of the draw in
+  // Apple's font, and in a wide one ends it in an ellipsis.
+  suggestion: /^CUT span\.nm: "Alejandro Davidovich Fokina" \(\d+px in \d+px\)$/,
+};
+
+/** One sweep. `known` are the findings excused in this state of the page, here: each has to be found, or the
+ *  excuse has outlived its fault and would hide the next one. */
+async function sweep(page: Page, state: string, known: RegExp[] = []): Promise<void> {
+  const found = await page.evaluate(() => window.e2e.cutText());
+  expect.soft(found.filter((f) => !known.some((k) => k.test(f))), `cut text, ${state}`).toEqual([]);
+  expect.soft(known.filter((k) => !found.some((f) => k.test(f))).map(String), `excuses for nothing, ${state}: take them away`).toEqual([]);
 }
 
 const SWEPT: ScreenName[] = ["se", "small", "phone", "land", "tab", "lap", "desk"];
@@ -17,20 +35,36 @@ for (const screen of SWEPT) {
     test.describe(`${screen}, ${draw}`, () => {
       test.use({ ...onScreen(SCREENS[screen]), draw, colorScheme: LIGHT.includes(screen) ? "light" : "dark" });
 
-      test("no text is cut, in any state of the page", async ({ page }) => {
+      test("no text is cut, in any state of the page", async ({ page, browserName }) => {
+        // where the known findings are (README)
+        const webkit = browserName === "webkit", wide = wideFont(browserName);
+        const knownSuggestions = wide && (draw === "mid" ? ["land", "tab", "lap", "desk"] : draw === "done" ? ["lap", "desk"] : []).includes(screen)
+          ? [KNOWN.suggestion] : [];
+        // (an upright tablet in WebKit: the card is 300px wide there, not the 382px it is in Chromium)
+        const knownOnTheRoad = draw !== "done" ? [] : [
+          ...(screen === "se" || (screen === "tab" && webkit) || (screen === "small" && wide) ? [KNOWN.roadFiveSets] : []),
+          ...(screen === "se" && wide ? [KNOWN.roadFourSets] : []),
+        ];
+
         await open(page);
         await sweep(page, "as opened");
 
         await page.locator('[data-action="find-player"]').locator("visible=true").first().click();
         await page.locator(".find-input").fill("a");
         await expect(page.locator(".find-opt").first()).toBeVisible();
-        await sweep(page, "the search, with suggestions");
+        // a suggestion's name holds the typed letters in bold: a box with elements in it, judged all the same
+        await expect(page.locator(".find-opt .nm b").first()).toBeVisible();
+        await sweep(page, "the search, with suggestions", knownSuggestions);
         await page.keyboard.press("Enter"); // the first suggestion: their latest match goes on the card
         await expect(page.locator(".match-card")).toHaveCount(1);
         await sweep(page, "the match of a player found by name");
         await click(page, ".mc-name[data-player]");
         await expect(page.locator(".player-card")).toHaveCount(1);
-        await sweep(page, "a player's card");
+        // The opponent's name has least room beside a long score. The finished draw's card is the champion's,
+        // with a five-set match on the road: if the seed's draw ever has none, open a card that has.
+        if (draw === "done") expect(await page.locator(".road-score").allInnerTexts(), "scores on the road, one of five sets")
+          .toContainEqual(expect.stringMatching(/^(\S+ ){4}\S+$/));
+        await sweep(page, "a player's card", knownOnTheRoad);
         await page.keyboard.press("Escape");
         await expect(page.locator(".player-card")).toHaveCount(0);
         await sweep(page, "the card closed again");

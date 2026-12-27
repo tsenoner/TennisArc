@@ -32,7 +32,7 @@ address "is already used", a run that was killed has left its preview behind: st
 | | a picked row stays readable, and a redraw never changes the scroll position | A picked row inverts its colours and no part of it may vanish into its ground. Pressing something at the end of a scrolled list must not throw the list back to the top (WebKit did, when the list was a size container). |
 | `names.spec.ts` | every name shows in one form, whole | A name is written in a long and a short form and CSS shows whichever fits. In every list and card: exactly one form shows, it is not cut, and it does not run into its neighbour. Also at the five sizes where the side column is at its narrowest beside the wheel. |
 | | a name steps down through its forms, one whole form at every width | On the match card a family name of several parts has a third form ("D-Fokina"), for a line that holds neither of the others. Whether a screen gets that far depends on its font, so here the line is narrowed a pixel at a time: the whole name, the family name, then the third form, in that order, never two at once and never a shorter one than fits. |
-| `cut-text.spec.ts` | no text is cut, in any state of the page | A sweep of every piece of text for clipping, an ellipsis, or running out of its box, and for sideways scrolling, through search, cards, a zoomed section, all three lenses and Help. Three draws, two themes. |
+| `cut-text.spec.ts` | no text is cut, in any state of the page | A sweep of every piece of text for clipping, an ellipsis, or running out of its box, and for sideways scrolling, through search, cards, a zoomed section, all three lenses and Help. A box that ends its text in an ellipsis is judged whatever else it holds (a flag, a seed, a letter in bold): the opponent on a player's road, a search suggestion. The finished draw's player card has a five-set match on its road, where a name has least room. Three draws, two themes. |
 | `wheel.spec.ts` | the wheel is drawn in real pixels, fills its box, and can be read | One unit of the drawing is one screen pixel, no label is under 11px or longer than its arc, the wheel is at least 280px and at least 85% of the screen's shorter side, and all 255 arcs are there. |
 | `screenshots.spec.ts` | screenshot | Nothing, by itself: 41 pictures of the states worth looking at. See below. |
 | `smoke.spec.ts` | the default draw loads, and selecting a match leaves the wheel where it is | The page as served, with real data and the real clock. The only file `pnpm e2e:prod` runs. |
@@ -79,6 +79,35 @@ The app uses the system font, so what is measured depends on the machine. On a M
 Apple's font. On the CI runner Chromium falls back to Liberation Sans, which is about as wide, and WebKit
 to DejaVu Sans, which is much wider. That makes CI's WebKit the strictest judge of whether text fits: a
 check that is green on a Mac can be red there, and the failure is real for anyone whose system font is wide.
+`wideFont()` in `support/app.ts` says whether a run is that one: a finding that is there in a wide font
+alone is excused there alone.
+
+## Known findings
+
+Things that are wrong in the app as it is, found by a check and left for a fix of their own. Each is
+excused by one narrow pattern next to the check that finds it: one kind of element with its text, in the
+one state of the page, on the screens, the draw and the engine where it happens. The check still catches
+anything else, and an excuse that no longer finds its fault fails the test, so it cannot outlive the fix.
+Take the pattern away with the fix.
+
+1. **A player's road: the opponent's name beside a long score** (`KNOWN.roadFiveSets` and
+   `KNOWN.roadFourSets` in `cut-text.spec.ts`). A row of the road gives the score the room it needs and
+   the name what is left, cut with an ellipsis. On the champion's card of the finished draw, the
+   first-round row has five sets and a tiebreak beside "Kecmanović", which needs 93px:
+   - 320px screen, both engines: 52px, so it reads "Kec…".
+   - 820px tablet held upright, WebKit only: 64px. The card is 300px wide there and 382px in Chromium,
+     because WebKit leaves the side column at 640px when a card opens: it does not apply
+     `.side:has(> [data-region="card"]:not(:empty))` (stage.css) to the column when the card region is
+     filled, only to the regions inside it. Hiding and showing the column makes it 804px wide.
+   - WebKit on the CI runner (DejaVu Sans), where the name needs 105px: 44px on the 320px screen, 84px on
+     the 360px one, 56px on the tablet. On the 320px screen the final's row loses its seed too:
+     "Zverev 2" beside four sets and a tiebreak, 80px in 72px.
+2. **A search suggestion on one line, in a wide font** (`KNOWN.suggestion` in `cut-text.spec.ts`). On a
+   screen wider than 560px a suggestion is one line: flag, name, where the player stands. "Alejandro
+   Davidovich Fokina" needs 214px in DejaVu Sans and has 208px beside "In the fourth round" (the draw in
+   play: 844x390, 820x1180, 1280x800, 1440x900) and 180px beside "Out in the fourth round" (the finished
+   draw: 1280x800, 1440x900), so it ends in an ellipsis. Seen only in WebKit on the CI runner; in Apple's
+   font it needs 194px and fits.
 
 ## Adding or changing a check
 
@@ -87,8 +116,10 @@ check that is green on a Mac can be red there, and the failure is real for anyon
   list, text measured 15% short, a 9px label floor, padding that appears with the match card, Help without
   focus, a 36px close button, a clipped name, corners without their clip, a control wider than a phone,
   a redraw that drops focus, an Escape that leaves the card open, a picked row with ink in its ground's
-  colour, a centre pill that takes presses, a third name form with room to show beside the second.
-- If a check finds something on `main`, report it. Do not loosen the check.
+  colour, a centre pill that takes presses, a third name form with room to show beside the second, a search
+  suggestion with 60px for its name, a road with 30px for the opponent.
+- If a check finds something on `main`, report it. Do not loosen the check: excuse exactly what it found,
+  as under "Known findings", and list it there.
 - `@playwright/test` is pinned to the version of `playwright` the data scraper uses, so both share one
   set of browsers. Upgrade them together. Until then the CI job runs on `ubuntu-24.04`: Playwright 1.60
   has no browsers for the Ubuntu 26.04 that `ubuntu-latest` now is.

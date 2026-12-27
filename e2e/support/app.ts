@@ -10,6 +10,11 @@ export { DRAW_PATH, type Draw };
 /** Where the screenshots go, one folder per engine: uploaded by CI, never compared. */
 export const SHOTS = "e2e/.output/screenshots";
 
+/** Whether this run's text is in a wide font: on the Linux CI runner WebKit falls back to DejaVu Sans, much
+ *  wider than Apple's font or Chromium's fallback (README, "Fonts"). A finding that is there in such a font
+ *  alone is excused there alone. */
+export const wideFont = (browserName: string): boolean => process.platform === "linux" && browserName === "webkit";
+
 /** Start the page's clock at `nowMs` and let it run. Only `Date` is replaced: timers and animation frames
  *  stay the browser's own, because the redraw and scroll checks are about what the browser really does. */
 function startClockAt(nowMs: number): void {

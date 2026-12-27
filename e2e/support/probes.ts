@@ -67,6 +67,13 @@ export function installProbes(): void {
   const onScreen = (x: number, y: number): boolean => x >= 0 && y >= 0 && x < innerWidth && y < innerHeight;
   const named = (e: Element): string =>
     `${e.tagName.toLowerCase()}${(e.getAttribute("class") ?? "").trim().split(/\s+/).filter(Boolean).map((c) => `.${c}`).join("")}`;
+  /** An element's text as it is seen: without what is written for a screen reader alone, on one line. */
+  const seen = (e: Element): string => {
+    let text = "";
+    const walk = document.createTreeWalker(e, NodeFilter.SHOW_TEXT);
+    for (let node = walk.nextNode(); node; node = walk.nextNode()) if (!node.parentElement!.closest(".sr-only")) text += node.nodeValue;
+    return text.replace(/\s+/g, " ").trim();
+  };
   /** How wide a text would be on one line, in the type of the element it is in. */
   const lineWidth = (inside: Element, text: string): number => {
     const probe = document.createElement("span");
@@ -188,10 +195,16 @@ export function installProbes(): void {
           continue;
         }
         if (el.closest(".fit, .dd-now")) continue;
-        const text = el.textContent!.trim();
-        if (el.childElementCount || !text) continue;
+        const text = seen(el);
+        if (!text) continue;
         const what = `${named(el)}: "${text.slice(0, 30)}"`;
-        if ((style.overflowX === "hidden" || style.textOverflow === "ellipsis") && el.scrollWidth > el.clientWidth + 1) found.add(`CUT ${what}`);
+        const cut = (): boolean => el.scrollWidth > el.clientWidth + 1 && !!found.add(`CUT ${what} (${el.scrollWidth}px in ${el.clientWidth}px)`);
+        // A box that ends its text in an ellipsis is judged whatever else it holds: a flag, a seed, a
+        // letter in bold. The opponent on a player's road and a search suggestion are boxes like that.
+        if (style.textOverflow === "ellipsis" && style.overflowX !== "visible") cut();
+        // any other box is judged by its own text alone: one with elements in it is judged through them
+        if (el.childElementCount) continue;
+        if (style.overflowX === "hidden") cut();
         if (style.overflowX === "visible" && style.display !== "inline" && el.scrollWidth > el.clientWidth + 2) found.add(`SPILLS ${what}`);
       }
     }
