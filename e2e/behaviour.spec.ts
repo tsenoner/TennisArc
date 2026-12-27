@@ -249,7 +249,7 @@ for (const screen of ALL_SCREENS) {
         await expect(page.locator(".chart nav"), "the corners of a zoomed wheel (.chart nav), after a press on the upper right corner").toHaveCount(1);
         const zoomed = await page.evaluate(() => window.e2e.arcs());
         expect(zoomed.probed, "arcs of the zoomed section with their middle on screen").toBe(zoomed.arcs);
-        expect(zoomed.arcs).toBeGreaterThan(0);
+        expect(zoomed.arcs, "arcs of the zoomed section").toBeGreaterThan(0);
         expect(zoomed.missed, "zoomed: arcs with something else over their middle").toEqual([]);
         expect(zoomed.cornered, "zoomed: points on an arc that a corner would take the press for").toBe(0);
       });
@@ -349,7 +349,7 @@ for (const screen of ALL_SCREENS) {
           // corners of the smallest wheel, where they are measured
           only(found.small, [...(screen === "tabland" ? [KNOWN.yearSteps] : []), ...(screen === "se" && corners ? [KNOWN.corner] : [])],
             `controls under ${found.least}px`, state);
-          expect.soft(found.covered, `controls that another control takes a part of, ${state}`).toEqual([]);
+          expect.soft(found.covered, `controls that something else takes a part of, ${state}`).toEqual([]);
           // a link in a sentence is not measured: these three, and no other link, are left out for that
           expect.soft(found.inSentence, `links left out as part of a sentence, ${state}`).toEqual(IN_A_SENTENCE);
         };
@@ -389,7 +389,7 @@ for (const screen of ALL_SCREENS) {
           }
         });
         // no double-tap zoom: two quick presses of a year step are two presses
-        expect(await page.evaluate(() => getComputedStyle(document.body).touchAction)).toBe("manipulation");
+        expect(await page.evaluate(() => getComputedStyle(document.body).touchAction), "the page's touch-action").toBe("manipulation");
       });
 
       // Asked with the draw in play alone. It goes through every state the finished draw has, the card of

@@ -170,7 +170,8 @@ const inTheWay = async (control: Locator): Promise<string> => {
   if (!(await control.count())) return `nothing on the page is ${control}`;
   return control.first().evaluate((el) => {
     el.scrollIntoView({ block: "center", inline: "center", behavior: "instant" });
-    const named = (e: Element): string => e.tagName.toLowerCase() + [...e.classList].map((c) => `.${c}`).join("");
+    const named = (e: Element): string => e.tagName.toLowerCase() + [...e.classList].map((c) => `.${c}`).join("")
+      + (e instanceof HTMLElement && e.dataset.region ? `[data-region="${e.dataset.region}"]` : "");
     const label = (el.getAttribute("aria-label") ?? el.textContent ?? "").trim().replace(/\s+/g, " ").slice(0, 24);
     const who = `${named(el)} "${label}"`;
     const box = el.getBoundingClientRect(), x = Math.round(box.left + box.width / 2), y = Math.round(box.top + box.height / 2);

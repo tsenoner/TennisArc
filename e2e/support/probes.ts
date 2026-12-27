@@ -231,7 +231,8 @@ export function installProbes(): void {
     // can be pressed at all (its middle answers for it), the square of the least size round its middle
     // has to be its own as well: asked at the middle of each of that square's four sides, two pixels in,
     // since a browser answers for whole pixels and a box may begin part of the way into one. What answers
-    // there may be something laid over the page on purpose (overPage, below); another control may not.
+    // there may be something laid over the page on purpose (overPage, below); nothing else may, be it
+    // another control or a part of the page that only lies there.
     const covered = controls.flatMap((e) => {
       const r = e.getBoundingClientRect(), x = Math.round(r.left + r.width / 2), y = Math.round(r.top + r.height / 2);
       const own = (x: number, y: number): boolean => e.contains(document.elementFromPoint(x, y));
@@ -242,8 +243,10 @@ export function installProbes(): void {
         // scrolled out of sight
         if (x + dx < r.left || x + dx >= r.right || y + dy < r.top || y + dy >= r.bottom) continue;
         if (!onScreen(x + dx, y + dy) || !within(e, x + dx, y + dy)) continue;
-        const other = document.elementFromPoint(x + dx, y + dy)?.closest('button, summary, [role="option"], input, a[href]');
-        if (!other || other === e || overPage(other, e)) continue;
+        const hit = document.elementFromPoint(x + dx, y + dy);
+        if (!hit || e.contains(hit)) continue;
+        const other = hit.closest('button, summary, [role="option"], input, a[href]') ?? hit;
+        if (overPage(other, e)) continue;
         // how much of it does answer, pixel by pixel along that line through its middle
         const from = Math.round(dx ? r.left : r.top), to = Math.round(dx ? r.right : r.bottom);
         let can = 0;
