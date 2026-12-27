@@ -202,7 +202,7 @@ for (const screen of ALL_SCREENS) {
           const misplaced: string[] = [];
           for (const stop of [...across.over, ...down.over]) {
             const here = `with a finger on ${stop.arc} (${PLAYERS[stop.whose]})`;
-            expect(stop.tip, `the tip, ${here}`).toContain(PLAYERS[stop.whose]);
+            expect(stop.tip ?? "no tip", `the tip, ${here}`).toContain(PLAYERS[stop.whose]);
             expect(stop.across, `the tip is over the finger, not beside it, ${here}`).toBe(true);
             expect(stop.inside, `the tip is on the screen, ${here}`).toBe(true);
             expect(stop.lit, `whose path is lit, ${here}`).toEqual([stop.whose]);
@@ -235,7 +235,7 @@ for (const screen of ALL_SCREENS) {
             };
           }, [on.x, on.y]);
           const here = `with the mouse on r.0.1.1.0 (${PLAYERS[over.whose]})`;
-          expect(over.tip, `the tip, ${here}`).toContain(PLAYERS[over.whose]);
+          expect(over.tip ?? "no tip", `the tip, ${here}`).toContain(PLAYERS[over.whose]);
           expect(over.beside, `pixels from the pointer to the tip, across and up or down, ${here}`).toEqual([14, 14]);
           expect(over.inside, `the tip is on the screen, ${here}`).toBe(true);
           expect(over.lit, `whose path is lit, ${here}`).toEqual([over.whose]);
@@ -303,6 +303,8 @@ for (const screen of ALL_SCREENS) {
             const decided = (e: Element | null): boolean => !!e && !e.classList.contains("projected") && !!whose(e);
             return {
               ...window.e2e.lit(), pinned: pinned.sort(),
+              // the tip's first line: who it names
+              head: document.querySelector(".tip b")?.textContent?.trim() ?? "",
               decided: decided(on), named: decided(on) ? [whose(on)] : sides.filter(decided).map(whose),
               inside: tip.left >= 0 && tip.top >= 0 && tip.right <= innerWidth && tip.bottom <= innerHeight,
             };
@@ -315,7 +317,12 @@ for (const screen of ALL_SCREENS) {
             // a decided arc is named in full; an undecided one by the family names of its match, as far
             // as they are known (readout.ts)
             const names = left.named.map((id) => (left.decided ? PLAYERS[id] : PLAYERS[id].split(" ").pop()!));
-            for (const name of names.length ? names : ["To be decided"]) expect(left.tip, `the tip after a click on ${arc}`).toContain(name);
+            const head = left.tip === null ? "no tip" : left.head;
+            for (const name of names.length ? names : ["To be decided"]) expect(head, `who the tip names after a click on ${arc}`).toContain(name);
+            // "Sinner – Struff", "Sinner – to be decided": with a dash, which no single player's name has
+            if (!left.decided && names.length) {
+              expect(head, `who the tip names after a click on ${arc}, which nobody has won yet: both sides of its match, not a player`).toContain(" – ");
+            }
             expect(left.inside, `the tip is on the screen after a click on ${arc}`).toBe(true);
           }
         };
