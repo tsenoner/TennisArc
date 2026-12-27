@@ -79,6 +79,11 @@ export interface Probes {
    *  promised to something else, a selector for that landing place. */
   focusAfter(same: string, landing: string | null): FocusReport;
   frames(n: number): Promise<void>;
+  /** Have the browser work the page out again from nothing, and say which of its parts are then somewhere
+   *  else or another size: "the side column is 640px wide (at 90, 784, 1083.4px high), and 804px wide once
+   *  laid out afresh (at 8, 784, 684.8px high)". Nothing, on a page that was laid out as its styles say. A
+   *  part inside one that changed is not listed: it moved with it. */
+  afresh(): Promise<string[]>;
   /** Scroll whatever scrolls to its end, press the first control on screen that matches, wait for the page
    *  to be redrawn and say where the scroll position was and is. Null when nothing scrolls. */
   pressAtEnd(selector: string): Promise<ScrollReport | null>;
@@ -352,6 +357,42 @@ export function installProbes(): void {
     };
   };
 
+  const afresh: Probes["afresh"] = async () => {
+    // the parts of the page, each with the part it is in
+    const PARTS: [what: string, selector: string, inside: string | null][] = [
+      ["the header", '[data-region="header"]', null], ["the stage", ".stage", null],
+      ["the wheel", ".chart", "the stage"], ["the side column", ".side", "the stage"],
+      ["the card", '[data-region="card"]', "the side column"], ["the list", '[data-region="list"]', "the side column"],
+    ];
+    const boxes = (): Map<string, number[]> => new Map(PARTS.map(([what, selector]) => {
+      const r = document.querySelector(selector)!.getBoundingClientRect();
+      return [what, [r.x, r.y, r.width, r.height].map((n) => Math.round(n * 10) / 10)];
+    }));
+    const before = boxes();
+    // A rule that gives every element something new, which nothing reads: each one's style has to be worked
+    // out again, from every rule there is, and the page laid out by the result. Then the rule is taken away
+    // and the same happens once more. A style that was right is the same style again, so on a page that was
+    // laid out as its styles say, nothing moves: no size changes, nothing is redrawn, the focus and what is
+    // scrolled stay where they are. What does move had been left as it was before the page last changed.
+    const again = document.createElement("style");
+    again.textContent = "*{--e2e-afresh:1}";
+    for (const act of [() => document.head.append(again), () => again.remove()]) {
+      act();
+      void document.body.offsetHeight; // worked out now, not at the next frame
+      await frame();
+    }
+    await frame();
+    const after = boxes(), moved = new Set<string>();
+    const said = ([x, y, width, height]: number[]): [string, string] => [`${width}px wide`, `(at ${x}, ${y}, ${height}px high)`];
+    return PARTS.flatMap(([what, , inside]) => {
+      const was = before.get(what)!, is = after.get(what)!;
+      if (was.join() === is.join()) return [];
+      moved.add(what);
+      if (inside && moved.has(inside)) return [];
+      return [`${what} is ${said(was).join(" ")}, and ${said(is)[0]} once laid out afresh ${said(is)[1]}`];
+    });
+  };
+
   const pressAtEnd: Probes["pressAtEnd"] = async (selector) => {
     // What a visitor can scroll: the side column beside the wheel, the stage under it on a tall screen, or
     // the page itself in a window too small to lock (stage.css). A locked page has overflow: hidden, and
@@ -385,5 +426,5 @@ export function installProbes(): void {
     };
   };
 
-  window.e2e = { arcMiddle, arcs, targets, names, cutText, wheel, focus, sameAs, focusAfter, frames, pressAtEnd };
+  window.e2e = { arcMiddle, arcs, targets, names, cutText, wheel, focus, sameAs, focusAfter, frames, afresh, pressAtEnd };
 }

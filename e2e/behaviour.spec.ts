@@ -10,6 +10,15 @@ import { ALL_SCREENS, SCREENS, onScreen } from "./support/viewports";
  *  that wide is the tablet held sideways: there the steps are found in every state of the page. */
 const KNOWN_SMALL = /^button\.ctrl\.icon-btn "(Previous|Next) year" 30x44$/;
 
+/** Another (README, "Known findings"). On a tablet held upright the side column is 640px wide, and wider
+ *  while it holds a card, so that the card and the list stand side by side (stage.css:
+ *  .side:has(> [data-region="card"]:not(:empty))). WebKit does not apply that rule to the column when the
+ *  card's region fills, nor take it back when the region empties: the column keeps the width it had, until
+ *  something makes the browser work its style out again. So it is 640px wide with a card in it, where a
+ *  fresh layout gives it the screen's 804px, and after that 804px wide without one, where a fresh layout
+ *  gives 640px. */
+const KNOWN_STALE = /^the side column is (640px wide \(.*\), and [78]\d\d(\.\d)?px wide|[78]\d\d(\.\d)?px wide \(.*\), and 640px wide) once laid out afresh \(.*\)$/;
+
 for (const screen of ALL_SCREENS) {
   for (const draw of ["done", "mid"] as const) {
     test.describe(`${screen}, ${draw}`, () => {
@@ -33,8 +42,21 @@ for (const screen of ALL_SCREENS) {
         expect(zoomed.cornered, "zoomed: points on an arc that a corner would take the press for").toBe(0);
       });
 
-      test("the wheel never moves or resizes when a match is selected or the draw is zoomed", async ({ page }) => {
+      test("the wheel never moves or resizes when a match is selected or the draw is zoomed", async ({ page, browserName }) => {
         const before = await boxOf(page, ".chart");
+        // where the known finding is (README): when the card's region fills, and when it empties
+        const stale = screen === "tab" && browserName === "webkit" ? [KNOWN_STALE] : [];
+        /** Was the page laid out as its styles say? After a change of state the browser is made to work
+         *  every style out again and lay the page out by the result: no part of the page may then be
+         *  anywhere else. One that is had been left as it was before the change, which is what a visitor
+         *  sees and what the checks before this one measured. (A picture would not show it: taking a
+         *  screenshot makes WebKit lay the page out again.) */
+        const laidOut = async (state: string, known: RegExp[] = []) => {
+          const moved = await page.evaluate(() => window.e2e.afresh());
+          expect.soft(moved.filter((part) => !known.some((k) => k.test(part))), `parts of the page a fresh layout moves, ${state}`).toEqual([]);
+          expect.soft(known.filter((k) => !moved.some((part) => k.test(part))).map(String), `excuses for nothing, ${state}: take them away`).toEqual([]);
+        };
+        await laidOut("as opened");
         // Whatever scrolls down may not scroll sideways too: the page, the stage under the wheel, and the
         // side column, which is the one that scrolls where it sits beside the wheel (stage.css).
         const sideways = () => page.evaluate(() => {
@@ -59,6 +81,7 @@ for (const screen of ALL_SCREENS) {
         });
         expect(clear, "the match card is clear of the wheel").toBe(true);
         expect(await sideways(), "what can be scrolled sideways, with a match selected").toEqual([]);
+        await laidOut("with a match selected", stale);
 
         if (draw === "mid") {
           // a match in play: its card is written to in place as the points arrive
@@ -67,12 +90,14 @@ for (const screen of ALL_SCREENS) {
           await expect(page.locator('.mc-pts[data-side="p1"]')).toHaveText(/\d/);
           await painted(page);
           expect(await boxOf(page, ".chart"), "the wheel, with a live match selected").toBe(before);
+          await laidOut("with a live match selected");
         }
 
         await page.keyboard.press("Escape");
         await expect(page.locator(".match-card")).toHaveCount(0);
         await painted(page);
         expect(await boxOf(page, ".chart"), "the wheel, with the card closed again").toBe(before);
+        await laidOut("with the card closed again", stale);
 
         // a real press where a corner's name is written
         const name = (await page.locator(".corner.tr .corner-name").boundingBox())!;
@@ -81,6 +106,7 @@ for (const screen of ALL_SCREENS) {
         await settled(page);
         expect(await boxOf(page, ".chart"), "the wheel, zoomed in").toBe(before);
         expect(await sideways(), "what can be scrolled sideways, zoomed in").toEqual([]);
+        await laidOut("zoomed in");
       });
 
       test("every control is big enough to press", async ({ page }) => {
