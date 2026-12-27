@@ -143,7 +143,10 @@ async function walk(page: Page, screen: ScreenName, draw: Draw, at: (state: Stat
   else await expect(page.locator(".slam-switch.only-wide"), "the header's bar of slams, on a screen that has no draw menu").toBeVisible();
 
   await press(page, firstShown(page, '[data-action="find-player"]'));
-  await page.locator(".find-input").fill("a");
+  // (15 seconds and words of its own, as a press has: left to itself, fill() waits for its field for the
+  // rest of the test and says only that it did)
+  await expect(page.locator(".find-input"), "the search's field, after a press on the Find button").toBeVisible({ timeout: 15_000 });
+  await page.locator(".find-input").fill("a", { timeout: 15_000 });
   // under a finger, or in a low window, it offers six players and not eight: the keyboard of a phone takes
   // half the screen (controllers/search.ts)
   await expect(page.locator(".find-opt"), 'players the search offers for "a"').toHaveCount(SCREENS[screen].touch || SCREENS[screen].height <= 600 ? 6 : 8);
@@ -635,8 +638,8 @@ for (const screen of ALL_SCREENS) {
             await settled(page);
           }), "another slam of the year");
           // and the other tour: the same button, now the one taken
-          await must(real(first('[data-tour="WTA"]'), "changing the tour", "itself", async () => {
-            await page.waitForURL("**/wta/**");
+          await must(real(first('[data-tour="WTA"]'), "changing the tour", "itself", async (after) => {
+            await expect(page, `the page's address after ${after}`).toHaveURL(/\/wta\//, { timeout: 15_000 });
             await expect(page.locator(".chart > svg"), "wheels drawn after changing the tour").toHaveCount(1);
             await settled(page);
           }), "the tour switch");
