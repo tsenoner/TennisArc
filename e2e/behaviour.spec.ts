@@ -375,10 +375,7 @@ for (const screen of ALL_SCREENS) {
         expect(await page.evaluate(() => getComputedStyle(document.body).touchAction), "the page's touch-action").toBe("manipulation");
       });
 
-      // Asked with the draw in play alone. It goes through every state the finished draw has, the card of
-      // a played match among them, and two more: the cards of a match to come and of one in play. What the
-      // finished draw alone has, the champion's row at the top of the list, is not looked at here.
-      if (draw === "mid") test("the page is laid out as its styles say, after every change", async ({ page, browserName }) => {
+      test("the page is laid out as its styles say, after every change", async ({ page, browserName }) => {
         // Was the page laid out as its styles say? After a change of state the browser is made to work every
         // style out again and lay the page out by the result: no element may then be anywhere else, or
         // another size. One that is had been left as it was before the change, which is what a visitor
@@ -388,12 +385,20 @@ for (const screen of ALL_SCREENS) {
         // starts from a page that is right and makes one change. A fault that needs two changes in a row
         // with nothing between them to put the page right is not seen here, and no other test of this
         // file asks, so that theirs is the page a visitor has.
-        // where the known finding is (README): whenever the card's region fills, and whenever it empties
-        const stale: Partial<Record<State, Known[]>> = screen === "tab" && browserName === "webkit"
-          ? { [STATE.match]: [KNOWN.cardFills], [STATE.closed]: [KNOWN.cardEmpties], [STATE.player]: [KNOWN.cardFills], [STATE.nation]: [KNOWN.cardEmpties] }
+        // Where the known finding is (README): on the tablet held upright, in WebKit, whenever the card's
+        // region fills and whenever it empties. It is excused where the column is measured as the finding
+        // says, before the page is laid out afresh: 640px wide with a card in it, 804px without one. A
+        // WebKit that does not leave the column so has nothing to excuse, and anything it reports is new.
+        const stale: Partial<Record<State, Known>> = screen === "tab" && browserName === "webkit"
+          ? { [STATE.match]: KNOWN.cardFills, [STATE.closed]: KNOWN.cardEmpties, [STATE.player]: KNOWN.cardFills, [STATE.nation]: KNOWN.cardEmpties }
           : {};
         await walk(page, screen, draw, async (state) => {
-          only(await page.evaluate(() => window.e2e.afresh()), stale[state] ?? [], "what a fresh layout moves or resizes", state);
+          const { side, found } = await page.evaluate(() => {
+            const side = window.e2e.sideColumn();
+            return { side, found: window.e2e.afresh() };
+          });
+          const known = stale[state], left = known === KNOWN.cardFills ? side.card && side.width === 640 : !side.card && side.width === 804;
+          only(found, known && left ? [known] : [], "what a fresh layout moves or resizes", state);
         });
       });
 

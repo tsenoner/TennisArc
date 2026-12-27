@@ -139,6 +139,10 @@ export interface Probes {
    *  that changed are listed: what is inside one of them moved with it and is not judged. Nothing, on a
    *  page that was laid out as its styles say. Afterwards the page IS laid out as its styles say. */
   afresh(): string[];
+  /** The side column as the browser has it now: how wide, to the pixel, and whether it holds a card. Asked
+   *  before anything lays the page out again, it tells a column left in a stale layout (README, Known
+   *  findings, 7) from one that is as its styles say. */
+  sideColumn(): { width: number; card: boolean };
   /** Bring the wheel back to where the page opens with it, when the page was scrolled down to its list: what
    *  a visitor does before pressing something on the wheel. Waits for a scroll that is on its way first. */
   wheelBack(): Promise<void>;
@@ -798,6 +802,11 @@ export function installProbes(): void {
     return `${named(e)}${says ? ` "${says}"` : ""} in ${inside ? part(inside) : "the page"}`;
   };
 
+  const sideColumn: Probes["sideColumn"] = () => {
+    const side = document.querySelector(".side")!;
+    return { width: Math.round(side.getBoundingClientRect().width), card: !!side.querySelector(':scope > [data-region="card"] > *') };
+  };
+
   const afresh: Probes["afresh"] = () => {
     // Every element of the page, with its place and size where it shows.
     const all = [...document.body.querySelectorAll("*")];
@@ -886,6 +895,6 @@ export function installProbes(): void {
 
   window.e2e = {
     arcMiddle, arcs, targets, names, cutText, wider, lineWidth, wheel,
-    focus, sameAs, focusAfter, frames, lit, slide, afresh, wheelBack, toEnd, redrawn,
+    focus, sameAs, focusAfter, frames, lit, slide, afresh, sideColumn, wheelBack, toEnd, redrawn,
   };
 }

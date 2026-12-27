@@ -79,14 +79,8 @@ for (const screen of SWEPT) {
          *  page: one of them is excused where its table says it is, and there it has to be found, or the
          *  excuse has outlived its fault and would hide the next one. */
         const sweep = async (state: string, ...may: Finding[]): Promise<void> => {
-          const { found, narrowCard } = await page.evaluate(() => {
-            const side = document.querySelector(".side")!;
-            return {
-              found: window.e2e.cutText(),
-              narrowCard: Math.round(side.getBoundingClientRect().width) === 640 && !!side.querySelector(':scope > [data-region="card"] > *'),
-            };
-          });
-          const place: Place = screen === "tab" && narrowCard ? "tab, narrow card" : screen;
+          const { found, side } = await page.evaluate(() => ({ found: window.e2e.cutText(), side: window.e2e.sideColumn() }));
+          const place: Place = screen === "tab" && side.card && side.width === 640 ? "tab, narrow card" : screen;
           const known = may.flatMap(({ finding, room }) => {
             const atLeast = room[font]?.[draw]?.[place];
             return atLeast === undefined ? [] : [{ finding, atLeast }];

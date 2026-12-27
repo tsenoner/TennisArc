@@ -46,15 +46,10 @@ interface Here { at: ScreenName | "beside the wheel"; font: Font }
  *  findings that are known in this place of the page: one of them is excused where its table says it is,
  *  and there it has to be found, or the excuse has outlived its fault and would hide the next one. */
 async function look(page: Page, here: Here, where: string, rows: keyof typeof ROWS, may: Finding[] = []): Promise<void> {
-  const { boxes, problems, beside, sets, narrowCard } = await page.evaluate(() => {
-    const side = document.querySelector(".side")!;
-    return {
-      ...window.e2e.names(),
-      sets: document.querySelectorAll(".match-card td.mc-set").length,
-      narrowCard: Math.round(side.getBoundingClientRect().width) === 640 && !!side.querySelector(':scope > [data-region="card"] > *'),
-    };
-  });
-  const place: Place = here.at === "tab" && narrowCard ? "tab, narrow card" : here.at;
+  const { boxes, problems, beside, sets, side } = await page.evaluate(() => ({
+    ...window.e2e.names(), sets: document.querySelectorAll(".match-card td.mc-set").length, side: window.e2e.sideColumn(),
+  }));
+  const place: Place = here.at === "tab" && side.card && side.width === 640 ? "tab, narrow card" : here.at;
   const known = may.flatMap(({ finding, room }) => {
     const atLeast = room[here.font]?.[place];
     return atLeast === undefined ? [] : [{ finding, atLeast }];
