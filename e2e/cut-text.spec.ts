@@ -152,10 +152,15 @@ for (const screen of SWEPT) {
         await click(page, ".corner.tr");
         await expect(page.locator(".chart nav")).toHaveCount(1);
         await sweep("zoomed in");
+        // (a click sent straight to an element says nothing of what it did: each state that is reached by
+        // one is waited for by what makes it that state, or the state before it would be swept twice)
+        await expect(page.locator(".match-card"), "match cards, before an arc of the zoomed section is pressed").toHaveCount(0);
         await click(page, "path.arc", 3);
+        await expect(page.locator(".match-card"), "the card of the match whose arc was pressed in the zoomed section").toHaveCount(1, { timeout: 15_000 });
         await sweep("an arc pressed in the zoomed section");
 
         await click(page, '[data-dim="seed"]');
+        await expect(page.locator(".sp-row"), "rows of the seed list, once its lens is chosen").not.toHaveCount(0, { timeout: 15_000 });
         await sweep("the seed list");
         // The top line of a player's card holds the name alone, and the champion's is a short one. The
         // longest name of the draw is a seed's, so its row in this list opens the card that has to hold it.
@@ -165,10 +170,11 @@ for (const screen of SWEPT) {
         await page.keyboard.press("Escape");
         await expect(page.locator(".player-card")).toHaveCount(0);
         await click(page, '[data-sort="elo"]');
+        await expect(page.locator('[data-sort="elo"]'), "the switch to the Elo order of the seed list, once it is pressed").toHaveAttribute("aria-pressed", "true", { timeout: 15_000 });
         await sweep("the Elo list");
         await click(page, '[data-dim="country"]');
         await click(page, '[data-action="country"]', 1);
-        await expect(page.locator(".ct-expand")).toHaveCount(1);
+        await expect(page.locator(".ct-expand"), "lists of a nation's players, once the second nation is pressed").toHaveCount(1, { timeout: 15_000 });
         await sweep("a nation's players");
 
         await press(page, firstShown(page, '[data-action="toggle-help"]'));

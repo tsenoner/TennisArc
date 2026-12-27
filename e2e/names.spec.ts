@@ -44,6 +44,9 @@ const KNOWN = {
 /** The rows a place is looked at for: every name in one of them has something after it on its line. */
 const ROWS = { time: "button.row.lb-row", seeds: "button.row.sp-row", nation: "button.row.ct-pl", card: "button.mc-name" };
 
+/** A nation's row in the list of nations: pressed, it holds that nation's players. */
+const NATION = '[data-action="country"]';
+
 /** Where a test is, for its looks: the screen (or the side column beside the wheel) and the font. */
 interface Here { at: ScreenName | "beside the wheel"; font: Font }
 
@@ -52,17 +55,20 @@ interface Here { at: ScreenName | "beside the wheel"; font: Font }
  *  and there it has to be found, or the excuse has outlived its fault and would hide the next one. `mark`
  *  is something this card has after a name that no other card has: a name has to have been held against it. */
 async function look(page: Page, here: Here, where: string, rows: keyof typeof ROWS, may: Finding[] = [], mark?: string): Promise<void> {
-  const { boxes, problems, beside, sets, side } = await page.evaluate(() => ({
+  const { boxes, problems, beside, sets, side, there } = await page.evaluate((kind) => ({
     ...window.e2e.names(), sets: document.querySelectorAll(".match-card td.mc-set").length, side: window.e2e.sideColumn(),
-  }));
+    there: document.querySelectorAll(kind).length,
+  }), ROWS[rows]);
   const place: Place = here.at === "tab" && narrowCard(side) ? "tab, narrow card" : here.at;
   expect.soft(boxes, `name boxes on screen, ${where}`).toBeGreaterThan(0);
   only(problems, pinned(may, here.font, (room) => room[here.font]?.[place]), "name boxes", where);
-  // A name can only be seen to run into something that the check found after it. So every name in a row
-  // of the kind this place is looked at for has to have been held against something, and on the match
-  // card against a set's score: the seed and the tick move with the name, the score is what it runs into.
+  // A name can only be seen to run into something that the check found after it. So every row of the
+  // kind this place is looked at for has to have had its name looked at, the name has to have been held
+  // against something, and on the match card against a set's score: the seed and the tick move with the
+  // name, the score is what it runs into.
   const held = beside.filter(({ row }) => row.startsWith(ROWS[rows]));
-  expect.soft(held.length, `names of ${ROWS[rows]}, ${where}`).toBeGreaterThan(0);
+  expect.soft(there, `rows of ${ROWS[rows]} on the page, ${where}`).toBeGreaterThan(0);
+  expect.soft(held.length, `names that were looked at in the ${there} rows of ${ROWS[rows]}, one in each, ${where}`).toBe(there);
   expect.soft(held.filter(({ after }) => !after.length).map(({ name }) => name),
     `names of ${ROWS[rows]} with nothing after them on their line to be held against, ${where}`).toEqual([]);
   if (rows !== "card") return;
@@ -71,6 +77,15 @@ async function look(page: Page, here: Here, where: string, rows: keyof typeof RO
   expect.soft(held.filter(({ after }) => !after.some((e) => e.startsWith("td.mc-set"))).map(({ name }) => name),
     `names on the card that were not held against a set's score, ${where}`).toEqual([]);
   if (mark) expect.soft(held.filter(({ after }) => after.includes(mark)).length, `names on the card that were held against ${mark}, ${where}`).toBe(1);
+}
+
+/** Choose a lens, an order or a nation by a click sent straight to its control, and wait until the control
+ *  says it is chosen (a switch is pressed, a nation's row is expanded): a look that follows a click that
+ *  did nothing would be a second look at the list before. */
+async function choose(page: Page, control: string, what: string, nth = 0): Promise<void> {
+  await click(page, control, nth);
+  const says = control === NATION ? "aria-expanded" : "aria-pressed";
+  await expect(page.locator(control).nth(nth), `${what}, once it is pressed`).toHaveAttribute(says, "true", { timeout: 15_000 });
 }
 
 /** Open the card of an arc and wait until it is that match's, not the one before. */
@@ -135,13 +150,13 @@ for (const screen of ALL_SCREENS) {
         if (draw === "mid") await cardsInPlay(page, here);
         else await cardsOfTheFinishedDraw(page, here);
         // the card stays open under the lists that follow
-        await click(page, '[data-dim="seed"]');
+        await choose(page, '[data-dim="seed"]', "the seed lens");
         await look(page, here, "seed list", "seeds");
-        await click(page, '[data-sort="elo"]');
+        await choose(page, '[data-sort="elo"]', "the switch to the Elo order of the seed list");
         await look(page, here, "Elo list", "seeds");
-        await click(page, '[data-dim="country"]');
+        await choose(page, '[data-dim="country"]', "the country lens");
         for (const nation of [0, 1, 2]) {
-          await click(page, '[data-action="country"]', nation);
+          await choose(page, NATION, `nation ${nation + 1} of the list`, nation);
           await look(page, here, `players of nation ${nation + 1}`, "nation");
         }
       });
@@ -164,9 +179,9 @@ for (const [size, screen] of Object.entries(NARROW_SIDE)) {
       expect(side, "the side column").toEqual({ width: 300, beside: true });
 
       await look(page, here, "court-time list", "time");
-      await click(page, '[data-dim="seed"]');
+      await choose(page, '[data-dim="seed"]', "the seed lens");
       await look(page, here, "seed list", "seeds");
-      await click(page, '[data-sort="elo"]');
+      await choose(page, '[data-sort="elo"]', "the switch to the Elo order of the seed list");
       await look(page, here, "Elo list", "seeds");
       // the rows with the most in them: a name, "unseeded" under it, and the figures
       await page.locator(".sp-tag:not(.upset)").first().evaluate((tag) => tag.closest("li")!.scrollIntoView({ block: "center" }));
