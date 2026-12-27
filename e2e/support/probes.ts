@@ -36,15 +36,23 @@ export interface WheelReport {
    *  without their outlines. Negative where an arc is drawn past the square. */
   short: { left: number; top: number; right: number; bottom: number };
   arcs: number; ticks: number; labels: number;
-  /** The labels among them that are written straight: outwards along a spoke, or across the centre disc. */
-  spokes: number;
+  /** The labels among them that are written straight (outwards along a spoke, or across the centre disc),
+   *  and those written along their ring. The rest are the rounds' names at 12 o'clock. */
+  spokes: number; rings: number;
+  /** Players shown on the wheel by their flag: the country lens writes no names. */
+  flags: number;
   /** Players written on the wheel by name. */
   named: number;
   /** The smallest label, in pixels on screen. */
   minFont: number;
-  /** Labels longer than the room they were given: "Auger-Aliassime 71>64" for one written along its ring,
-   *  "Kecmanović runs out of its arc (r.0.0.0.0.0.0.1)" for one written along a spoke. */
+  /** Labels that do not fit where they are written, each with its text and its arc. Along a spoke or across
+   *  the centre: '"Kecmanović" runs out of its arc (r.0.0.0.0.0.0.1): of its letters' box (52.3 by 9.0px),
+   *  the top at its last letter lies outside'. Along its ring: '"Auger-Aliassime" along its ring is 71.0px
+   *  long, on a path of 64.0px', '"Mochizuki" along its ring: 5 of its 9 letters are not drawn (they are past
+   *  an end of its path)', and letters that are not over the label's arc. */
   spilled: string[];
+  /** Labels that cannot be read where they are: written upside down, or from right to left. */
+  turned: string[];
 }
 export interface FocusReport {
   /** What has the keyboard focus, as focus() says it. */
@@ -424,35 +432,97 @@ export function installProbes(): void {
     const chart = document.querySelector<HTMLElement>(".chart")!, svg = chart.querySelector<SVGSVGElement>(":scope > svg")!;
     const scale = svg.getBoundingClientRect().width / svg.viewBox.baseVal.width;
     const texts = [...svg.querySelectorAll<SVGTextElement>("text")];
-    const spilled: string[] = [];
-    let spokes = 0;
+    const spilled: string[] = [], turned: string[] = [];
+    let spokes = 0, rings = 0;
+    // How much of a line of type counts as its letters, above and below the line through the middle of its
+    // box, as a share of the type's size: 0.36 is a capital letter or a digit (they are 0.70 to 0.73 of the
+    // size high in the faces the suite draws in, and the labels are set with their middle on the line). The
+    // box a browser gives for the line is higher, 1.04 to 1.23 of the size, with room for the tails of g and y
+    // and for accents over capitals, and that box does not fit in the app as it is: a label's size is the
+    // width of its arc at the label's middle (arc-label.ts), and towards the centre of the wheel an arc gets
+    // narrower. The tightest label of all has 0.42 of its size either side of its line where it begins (a
+    // time on the outermost ring of the draw not yet played, on a phone), so tails and accents are not counted.
+    const LETTERS = 0.36;
+    // Whether a point lies in an arc's own shape. Its shape, because the thick outline of a match in play next
+    // to it takes a press two pixels into its neighbours. Chromium says no for some points that are in it:
+    // those in a band two millionths of a pixel thin just above the level of a place where two pieces of the
+    // curve of an outline meet. The level line through the middle of the centre disc is such a place, the
+    // final's time is written along exactly that line, and whether the sums put its end in the band depends
+    // on where on the screen the wheel is. So a point found outside is asked about again a thousandth of a
+    // pixel lower.
+    const within = (arc: SVGGeometryElement, at: DOMPoint): boolean =>
+      arc.isPointInFill(at) || arc.isPointInFill(new DOMPoint(at.x, at.y + 0.001));
     for (const text of texts) {
-      // a label along its ring is set on a path of exactly the room it has: letters past the end are not drawn
+      // a round's name stands in the opening at 12 o'clock, over no arc
+      if (!text.classList.contains("arc-label")) continue;
+      const said = `"${text.textContent}"`, toScreen = text.getScreenCTM()!, whose = text.dataset.occupant;
+      // The arc a label is on is the one under its middle. A label that says whose arc it is on has to be on
+      // an arc of theirs (the final's time in the centre says nobody's).
+      const arcUnder = (x: number, y: number): { arc: SVGGeometryElement | null; under: Element | null } => {
+        const at = new DOMPoint(x, y).matrixTransform(toScreen), under = document.elementFromPoint(at.x, at.y);
+        return { arc: under instanceof SVGGeometryElement && under.matches("path.arc") && (!whose || under.dataset.occupant === whose) ? under : null, under };
+      };
       const along = text.querySelector("textPath")?.getAttribute("href");
       const path = along ? svg.querySelector<SVGPathElement>(along) : null;
       if (path) {
+        // A label along its ring is set on a path of exactly the room it has, from its middle. A letter whose
+        // middle is past an end of the path is not drawn at all: Chromium still counts it, with a box of no
+        // size, and WebKit counts only the letters it drew.
+        rings++;
         const room = path.getTotalLength(), needs = text.getComputedTextLength();
-        if (needs > room + 0.5) spilled.push(`${text.textContent} ${needs.toFixed(1)}>${room.toFixed(1)}`);
+        if (needs > room + 0.5) spilled.push(`${said} along its ring is ${needs.toFixed(1)}px long, on a path of ${room.toFixed(1)}px`);
+        const letters = text.textContent!, drawn: number[] = [];
+        for (let i = 0; i < text.getNumberOfChars(); i++) {
+          const box = text.getExtentOfChar(i);
+          if (box.width > 0 || box.height > 0) drawn.push(i);
+        }
+        if (drawn.length < letters.length)
+          spilled.push(`${said} along its ring: ${letters.length - drawn.length} of its ${letters.length} letters are not drawn (they are past an end of its path)`);
+        if (!drawn.length) continue;
+        const middle = path.getPointAtLength(room / 2), { arc, under } = arcUnder(middle.x, middle.y);
+        if (!arc) { spilled.push(`${said} along its ring is not over its arc, but over ${under ? named(under) : "nothing"}`); continue; }
+        // Every letter that is drawn has to be over that arc: the point of its line half way between where
+        // the letter begins and where it ends. (Whether the letters stand on their line or beside it is seen
+        // on the straight labels alone: for a letter on a curve WebKit gives the same box either way.)
+        const toArc = arc.getScreenCTM()!.inverse().multiply(toScreen);
+        const off = drawn.filter((i) => {
+          const from = text.getStartPositionOfChar(i), to = text.getEndPositionOfChar(i);
+          return !within(arc, new DOMPoint((from.x + to.x) / 2, (from.y + to.y) / 2).matrixTransform(toArc));
+        });
+        if (off.length)
+          spilled.push(`${said} along its ring: ${off.length} of its ${letters.length} letters are not over its arc (${arc.dataset.id}), "${letters[off[0]]}" (letter ${off[0] + 1}) the first of them`);
+        // And it has to read from left to right: on the lower half of the wheel a label runs the other way
+        // round its ring for that. Letters stand upright on the line they follow, so one that runs
+        // leftwards is upside down as well.
+        const first = text.getStartPositionOfChar(drawn[0]), last = text.getEndPositionOfChar(drawn[drawn.length - 1]);
+        const from = new DOMPoint(first.x, first.y).matrixTransform(toScreen), to = new DOMPoint(last.x, last.y).matrixTransform(toScreen);
+        if (to.x <= from.x)
+          turned.push(`${said} along its ring runs from right to left, upside down: its last letter ends ${(from.x - to.x).toFixed(1)}px to the left of where its first begins (${arc.dataset.id})`);
         continue;
       }
-      // a round's name stands in the opening at 12 o'clock, over no arc
-      if (!text.classList.contains("arc-label") || along) continue;
       // Any other label is written straight, from its middle: outwards along a spoke through the middle of
       // its arc, or across the centre disc (arc-label.ts). Nothing cuts it, so one that is too long lies over
-      // the next ring. Its arc is the one under its middle, and its two ends have to be over that arc too: the
-      // points half a pixel in from each end, the same half pixel a label along its ring is allowed. Whether
-      // an end is over the arc is asked of the arc's own shape, because the thick outline of a match in play
-      // next to it takes a press two pixels into its neighbours.
+      // the next ring, and one that is off its line over the arc beside it. So the box of its letters has to
+      // be over its arc: its four corners, and the two ends of the line through its middle (an arc bends, and
+      // where it bends towards the label the middle of an end is the first of it to leave). The ends are taken
+      // half a pixel in, the same half pixel a label along its ring is allowed.
       spokes++;
-      const box = text.getBBox(), toScreen = text.getScreenCTM()!, across = box.y + box.height / 2;
-      const middle = new DOMPoint(box.x + box.width / 2, across).matrixTransform(toScreen);
-      const under = document.elementFromPoint(middle.x, middle.y), whose = text.dataset.occupant;
-      // (a label that says whose arc it is on has to be on an arc of theirs: the final's time in the centre says nobody's)
-      const arc = under instanceof SVGGeometryElement && under.matches("path.arc") && (!whose || under.dataset.occupant === whose) ? under : null;
-      const toArc = arc?.getScreenCTM()!.inverse().multiply(toScreen);
-      const inside = (x: number): boolean => arc!.isPointInFill(new DOMPoint(x, across).matrixTransform(toArc));
-      if (!arc) spilled.push(`${text.textContent} is not over its arc, but over ${under ? named(under) : "nothing"}`);
-      else if (!inside(box.x + 0.5) || !inside(box.x + box.width - 0.5)) spilled.push(`${text.textContent} runs out of its arc (${arc.dataset.id})`);
+      const box = text.getBBox(), line = box.y + box.height / 2, reach = LETTERS * parseFloat(getComputedStyle(text).fontSize);
+      const { arc, under } = arcUnder(box.x + box.width / 2, line);
+      if (!arc) spilled.push(`${said} is not over its arc, but over ${under ? named(under) : "nothing"}`);
+      else {
+        const toArc = arc.getScreenCTM()!.inverse().multiply(toScreen);
+        const outside = [["first", box.x + 0.5], ["last", box.x + box.width - 0.5]].flatMap(([letter, x]) =>
+          [["top", line - reach], ["middle", line], ["foot", line + reach]]
+            .filter(([, y]) => !within(arc, new DOMPoint(x as number, y as number).matrixTransform(toArc)))
+            .map(([part]) => `the ${part} at its ${letter} letter`));
+        if (outside.length)
+          spilled.push(`${said} runs out of its arc (${arc.dataset.id}): of its letters' box (${box.width.toFixed(1)} by ${(2 * reach).toFixed(1)}px), ${outside.join(", ")} ${outside.length > 1 ? "lie" : "lies"} outside`);
+      }
+      // The app turns a label on the left half of the wheel round, to be read towards the centre: without
+      // that it would stand on its head. On the screen a label has to run rightwards, with its letters' tops up.
+      if (toScreen.a <= 0 || toScreen.d <= 0)
+        turned.push(`${said} is written upside down: it runs at ${Math.round(Math.atan2(toScreen.b, toScreen.a) * 180 / Math.PI)}° on the screen, where 0° is from left to right${arc ? ` (${arc.dataset.id})` : ""}`);
     }
     // What is drawn: the arcs' own shapes (no outline), on screen. The box and the scale above are CSS's
     // doing and would be the same round a wheel drawn at half its radius.
@@ -473,10 +543,10 @@ export function installProbes(): void {
         right: tenth(box.right - drawn.right), bottom: tenth(box.bottom - drawn.bottom),
       },
       arcs: svg.querySelectorAll("path.arc").length, ticks: svg.querySelectorAll("path.arc.tick").length,
-      labels: texts.length, spokes,
+      labels: texts.length, spokes, rings, flags: svg.querySelectorAll("image.arc-flag").length,
       named: new Set([...svg.querySelectorAll<SVGElement>("text.arc-label[data-occupant]")].map((t) => t.dataset.occupant)).size,
       minFont: Math.min(...texts.map((t) => parseFloat(getComputedStyle(t).fontSize) * scale)),
-      spilled,
+      spilled, turned,
     };
   };
 
