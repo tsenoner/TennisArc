@@ -118,15 +118,16 @@ Take the pattern away with the fix.
    state of the page. In the menu that narrower screens get, the same steps are 44px wide.
 
 5. **The side column of a tablet held upright, in WebKit** (`KNOWN_STALE` in `behaviour.spec.ts`). The
-   column is 640px wide, and up to 880px while it holds a card, so that the card and the list stand side
-   by side: `.side:has(> [data-region="card"]:not(:empty))` in `stage.css`. WebKit does not apply that
-   rule to the column when the card's region fills (it does to the regions inside it), nor take it back
-   when the region empties. On the 820x1180 screen the column stays 640px wide when a card opens, so
-   the card is 300px wide where Chromium's is 382px; once the browser has worked the styles out again (a
-   change of theme does it) the column is 804px wide, and stays 804px when the card closes, where it
-   should be 640px again. Found by having the page laid out afresh after each change; seen in
-   Playwright's WebKit, on a Mac too, with a finished draw and with one in play. This is what is behind
-   the tablet cases of 1 and 3.
+   column is 640px wide, and up to 880px while it holds a card, with the card and the list side by side:
+   the three rules in `stage.css` that begin `.side:has(> [data-region="card"]:not(:empty))`. When the
+   card's region fills, WebKit applies the one for that region (the card floats left, half the column
+   wide) and neither of the others. On the 820x1180 screen the column stays 640px wide and the list keeps
+   its full width: the card is 300px wide with nothing beside it, and the list starts under it, 404px
+   further down. Chromium's card is 382px wide with the list next to it. Once WebKit has worked the styles
+   out again (a change of theme does it) the column is 804px wide with the two side by side; and it stays
+   804px wide when the card closes, where it should be 640px again. Found by having the page laid out
+   afresh after each change; seen in Playwright's WebKit, on a Mac too, with a finished draw and with one
+   in play. This is what is behind the tablet cases of 1 and 3.
 
 ## Adding or changing a check
 

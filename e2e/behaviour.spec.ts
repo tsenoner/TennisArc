@@ -11,12 +11,12 @@ import { ALL_SCREENS, SCREENS, onScreen } from "./support/viewports";
 const KNOWN_SMALL = /^button\.ctrl\.icon-btn "(Previous|Next) year" 30x44$/;
 
 /** Another (README, "Known findings"). On a tablet held upright the side column is 640px wide, and wider
- *  while it holds a card, so that the card and the list stand side by side (stage.css:
- *  .side:has(> [data-region="card"]:not(:empty))). WebKit does not apply that rule to the column when the
- *  card's region fills, nor take it back when the region empties: the column keeps the width it had, until
- *  something makes the browser work its style out again. So it is 640px wide with a card in it, where a
- *  fresh layout gives it the screen's 804px, and after that 804px wide without one, where a fresh layout
- *  gives 640px. */
+ *  while it holds a card, with the card and the list side by side (stage.css: the rules that begin
+ *  .side:has(> [data-region="card"]:not(:empty))). When the card's region fills, WebKit gives the card its
+ *  half and leaves the column and the list as they were: the column 640px wide, the list under the card.
+ *  When the region empties, the column keeps the width it has by then. Each lasts until something makes the
+ *  browser work the styles out again. So the column is 640px wide with a card in it, where a fresh layout
+ *  gives it the screen's 804px, and after that 804px wide without one, where a fresh layout gives 640px. */
 const KNOWN_STALE = /^the side column is (640px wide \(.*\), and [78]\d\d(\.\d)?px wide|[78]\d\d(\.\d)?px wide \(.*\), and 640px wide) once laid out afresh \(.*\)$/;
 
 for (const screen of ALL_SCREENS) {
