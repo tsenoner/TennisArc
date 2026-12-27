@@ -297,6 +297,8 @@ export function installProbes(): void {
       const r = range.getBoundingClientRect();
       if (!range.getClientRects().length) continue; // not laid out: in something hidden
       while (box.parentElement && /^(inline|contents)$/.test(getComputedStyle(box).display)) box = box.parentElement;
+      // (nor is what a closed section of Help holds drawn, but Chromium gives it a place all the same)
+      if (box.checkVisibility?.() === false) continue;
       const had = lines.get(box);
       lines.set(box, had
         ? { left: Math.min(had.left, r.left), top: Math.min(had.top, r.top), right: Math.max(had.right, r.right), bottom: Math.max(had.bottom, r.bottom) }
