@@ -6,13 +6,16 @@
 .row-who { display: flex; align-items: center; gap: 8px; min-width: 0; }
 @media (hover: hover) { .row:not(.row-pinned):hover { background: var(--hover); } }
 
-/* The bar has what the row holds beyond 247px, up to its 49px: only a row with less than 296px inside it
-   (the smallest phones) shortens the bar, so a long family name is still whole there. */
-.lb-row { grid-template-columns: 18px minmax(0, 1fr) clamp(21px, 100% - 247px, 49px) 51px; }
+/* The last column is the time's digits and, after them, a place for the star of a time still running
+   ("11h52*"). That place comes out of the bar: the bar has what the row holds beyond 240px and the star,
+   up to 56px less the star. Only a row with less than 296px inside it (the smallest phones) shortens the
+   bar, so a long family name is still whole there. */
+.lb-row { --lb-num: 44px; --lb-star: 7px;
+  grid-template-columns: 18px minmax(0, 1fr) clamp(28px - var(--lb-star), 100% - 240px - var(--lb-star), 56px - var(--lb-star)) calc(var(--lb-num) + var(--lb-star)); }
 .lb-row .bar i { background: var(--accent); }
-/* The time, then a place for the star of a time still running ("11h52*"). Every row keeps that place, so
-   the digits line up whether or not a row has a star, and the star never hangs into the row's padding. */
-.lb-time { display: grid; grid-template-columns: 44px 7px; text-align: right; font-variant-numeric: tabular-nums; }
+/* The time (.lb-dur), then the star (.lb-est). Every row keeps the star's place, so the digits line up
+   whether or not a row has a star, and the star never hangs into the row's padding. */
+.lb-time { display: grid; grid-template-columns: var(--lb-num) var(--lb-star); text-align: right; font-variant-numeric: tabular-nums; }
 .lb-est { text-align: left; }
 
 .seed-panel .seg { margin-bottom: 12px; }

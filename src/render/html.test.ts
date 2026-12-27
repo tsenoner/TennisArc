@@ -26,5 +26,9 @@ describe("fitName", () => {
     expect(fitName("Felix Auger-Aliassime", "Auger-Aliassime", "A-Aliassime")).toBe(
       `<span class="nm fit"><span class="fit-less" data-short="Auger-Aliassime" data-shorter="A-Aliassime"></span>` +
       `<span class="nm-full">Felix Auger-Aliassime</span></span>`);
+    // each of the three is escaped where it is written
+    expect(fitName("Dara O'Shea-Lee", "O'Shea-Lee", "O'S-Lee")).toBe(
+      `<span class="nm fit"><span class="fit-less" data-short="O&#39;Shea-Lee" data-shorter="O&#39;S-Lee"></span>` +
+      `<span class="nm-full">Dara O&#39;Shea-Lee</span></span>`);
   });
 });
