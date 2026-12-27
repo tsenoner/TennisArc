@@ -90,6 +90,13 @@ function manifest(): SlamIndex {
 export const PLAYERS: Readonly<Record<string, string>> =
   Object.fromEntries(Object.entries(read<Snapshot>(SNAPSHOT).players).map(([id, player]) => [id, player.name]));
 
+/** The finished draw's match that ended with a player retiring, where the draw has one: the one furthest
+ *  into the draw, whose arc can be pressed on every screen, and of those the one with the most sets. Found
+ *  in the seed, not kept as a number: the seed's results are drawn again whenever it is rebuilt. */
+export const RETIRED: string | undefined = Object.values(read<Snapshot>(SNAPSHOT).matches)
+  .filter((m) => m.status === "retired")
+  .sort((a, b) => b.roundIndex - a.roundIndex || (b.score?.length ?? 0) - (a.score?.length ?? 0))[0]?.id;
+
 /** What the page is served for one draw. `done` is the seed's own finished draw, so only its manifest is
  *  stood in for; a wound-back draw also has its snapshot and its live scores. */
 export interface Served { index: SlamIndex; snapshot?: Snapshot; live?: { matches: LiveRecord[] }; }

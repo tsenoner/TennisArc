@@ -5,6 +5,7 @@
 // has a third form, "D-Fokina", for a line that holds neither.
 import type { Page } from "@playwright/test";
 import { click, expect, fontOf, open, shoot, test, type Font } from "./support/app";
+import { RETIRED } from "./support/draws";
 import { narrowCard, only, pinned, type Pinned } from "./support/known";
 import { ALL_SCREENS, NARROW_SIDE, SCREENS, onScreen, type ScreenName } from "./support/viewports";
 
@@ -48,8 +49,9 @@ interface Here { at: ScreenName | "beside the wheel"; font: Font }
 
 /** One look at every name on the page. `rows` is the kind of row this place is looked at for. `may` are the
  *  findings that are known in this place of the page: one of them is excused where its table says it is,
- *  and there it has to be found, or the excuse has outlived its fault and would hide the next one. */
-async function look(page: Page, here: Here, where: string, rows: keyof typeof ROWS, may: Finding[] = []): Promise<void> {
+ *  and there it has to be found, or the excuse has outlived its fault and would hide the next one. `mark`
+ *  is something this card has after a name that no other card has: a name has to have been held against it. */
+async function look(page: Page, here: Here, where: string, rows: keyof typeof ROWS, may: Finding[] = [], mark?: string): Promise<void> {
   const { boxes, problems, beside, sets, side } = await page.evaluate(() => ({
     ...window.e2e.names(), sets: document.querySelectorAll(".match-card td.mc-set").length, side: window.e2e.sideColumn(),
   }));
@@ -68,6 +70,7 @@ async function look(page: Page, here: Here, where: string, rows: keyof typeof RO
   expect.soft(sets, `set scores on the card, ${where}`).toBeGreaterThan(0);
   expect.soft(held.filter(({ after }) => !after.some((e) => e.startsWith("td.mc-set"))).map(({ name }) => name),
     `names on the card that were not held against a set's score, ${where}`).toEqual([]);
+  if (mark) expect.soft(held.filter(({ after }) => after.includes(mark)).length, `names on the card that were held against ${mark}, ${where}`).toBe(1);
 }
 
 /** Open the card of an arc and wait until it is that match's, not the one before. */
@@ -103,14 +106,19 @@ async function cardsInPlay(page: Page, here: Here): Promise<void> {
   expect(seen[0].label, "the label over the points on the card of the third set").toBe("break point");
 }
 
-/** The two cards of the finished draw: its longest match, where a name has least room (the fourth round's
- *  five sets, three of them with a tiebreak), and then the final, which is the card left open. */
+/** The three cards of the finished draw: its longest match, where a name has least room (the fourth round's
+ *  five sets, three of them with a tiebreak), a match that ended with a player retiring, where "ret." stands
+ *  after that player's name, and then the final, which is the card left open. */
 async function cardsOfTheFinishedDraw(page: Page, here: Here): Promise<void> {
   const card = page.locator(".match-card");
   await openCard(page, 'path.arc[data-match="3-2"]');
   // what this is here for: if the seed's draw changes, open the match with the longest score it has
   await expect(card.locator("tr").first().locator(".mc-set"), "sets of the fourth round's longest match").toHaveCount(5);
   await look(page, here, "card of a match of five sets", "card", [KNOWN.fiveSets]);
+  expect(RETIRED, "a match of the finished draw that ended with a player retiring (the seed has none: take this card away)").toBeTruthy();
+  await openCard(page, `path.arc[data-match="${RETIRED}"]`);
+  await expect(card.locator(".mc-end"), "the mark of how the match ended, after the name of the player who retired").toHaveText("ret.");
+  await look(page, here, "card of a match that ended with a player retiring", "card", [], "span.mc-end");
   await openCard(page, 'path.arc[data-id="r.0"]');
   await look(page, here, "match card", "card");
 }
