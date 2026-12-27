@@ -10,8 +10,9 @@
    (the smallest phones) shortens the bar, so a long family name is still whole there. */
 .lb-row { grid-template-columns: 18px minmax(0, 1fr) clamp(21px, 100% - 247px, 49px) 51px; }
 .lb-row .bar i { background: var(--accent); }
-/* The time, then a place for the star of a time still running ("11h52*"). Every row keeps that place, so
-   the digits line up whether or not a row has a star, and the star never hangs into the row's padding. */
+/* The time (.lb-dur), then a place for the star of a time still running ("11h52*", .lb-est). Every row keeps
+   that place, so the digits line up whether or not a row has a star, and the star never hangs into the
+   row's padding. */
 .lb-time { display: grid; grid-template-columns: 44px 7px; text-align: right; font-variant-numeric: tabular-nums; }
 .lb-est { text-align: left; }
 
