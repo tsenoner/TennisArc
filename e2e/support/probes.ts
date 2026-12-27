@@ -112,7 +112,10 @@ declare global {
 }
 
 export function installProbes(): void {
-  const shown = (e: Element): boolean => e.getClientRects().length > 0;
+  /** Whether an element can be seen: it has a box, and neither it nor anything it is in is hidden
+   *  (visibility) or fully transparent (opacity: 0). A box alone is not enough: a control that is
+   *  visibility: hidden keeps its box and cannot be pressed, and a tip faded to nothing is no tip. */
+  const shown = (e: Element): boolean => e.getClientRects().length > 0 && e.checkVisibility({ visibilityProperty: true, opacityProperty: true });
   const frame = (): Promise<void> => new Promise((done) => requestAnimationFrame(() => done()));
   const frames = async (n: number): Promise<void> => { for (let i = 0; i < n; i++) await frame(); };
   const onScreen = (x: number, y: number): boolean => x >= 0 && y >= 0 && x < innerWidth && y < innerHeight;
