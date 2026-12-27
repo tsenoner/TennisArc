@@ -65,7 +65,7 @@ export interface WheelReport {
   turned: string[];
 }
 export interface FocusReport {
-  /** What has the keyboard focus, as focus() says it. */
+  /** What has the keyboard focus: "BODY" when nothing has, and ending in " HIDDEN" when it can't be seen. */
   on: string;
   /** Whether the control that was pressed is still on screen and can be pressed, and whether it has the focus. */
   there: boolean; back: boolean;
@@ -100,17 +100,27 @@ export interface ScrollReport {
   after: number; max: number;
 }
 
+/** Where the tip is on screen, and whether all of it is on the screen. */
+export interface TipBox { left: number; top: number; right: number; bottom: number; height: number; inside: boolean }
+
 export interface Probes {
+  /** What a finding calls an element: its tag and classes, "button.row.lb-row". */
+  named(e: Element): string;
+  /** A control by its name and what it says or is labelled: 'button.icon-btn.card-close "Close match"'. */
+  label(e: Element): string;
   /** The middle of an arc on screen: half way round it and half way through its ring. */
   arcMiddle(arc: SVGGeometryElement): { x: number; y: number };
   arcs(): ArcReport;
   /** `of`: a selector for the controls this state of the page is about (the rows of the draw menu, the
    *  search's suggestions), so that a test can see they were among those measured. `corners`: measure the
    *  wheel's corners too, by what takes a press for each. */
-  targets(of?: string, corners?: boolean): TargetReport;
+  targets(of: string, corners: boolean): TargetReport;
   /** `within`: one part of the page (a card, a single name) to be asked about alone. The names in it are
    *  judged, and held against what else is in it. */
   names(within?: ParentNode): NameReport;
+  /** The forms a name box can show, longest first: the whole name, the short one and, where there is a
+   *  third, the shorter one. */
+  forms(box: HTMLElement): string[];
   cutText(): string[];
   /** What clips or scrolls sideways and holds something wider than itself, and by how much: "WIDER
    *  div.find-list holds something 60px wider than itself (468px in 408px), and scrolls sideways". The
@@ -120,8 +130,10 @@ export interface Probes {
   /** How wide a text would be on one line, in the type of the element it is in. */
   lineWidth(inside: Element, text: string): number;
   wheel(): WheelReport;
-  /** What has the keyboard focus: "BODY" when nothing has, and ending in " HIDDEN" when it can't be seen. */
-  focus(): string;
+  /** The part of wheel() that is about the drawing alone: its square, its scale, how far the arcs stop short
+   *  of the square, and how many there are. For a test that asks this in every state of the page, and has no
+   *  use for a look at every label each time. */
+  drawn(): Pick<WheelReport, "px" | "scale" | "short" | "arcs">;
   /** What makes a control the same one after the page is redrawn, as a selector: the region it is in, and
    *  its data-key or, without one, everything it is wired to. This is the app's own rule (identity() and
    *  paint() in src/app.ts), written out again here so that the app can be held to it. */
@@ -132,6 +144,8 @@ export interface Probes {
   frames(n: number): Promise<void>;
   /** What the wheel shows of the pointer or the pin: the tip, and the lit path. */
   lit(): LitReport;
+  /** Where the tip is; null when none shows. */
+  tipBox(): TipBox | null;
   /** Slide a finger across the wheel: down on the first of these arcs, over each of them in turn, and then
    *  up, or cancelled, as a touch is when the browser makes a scroll of it. */
   slide(arcIds: string[], ends?: "lifts" | "is cancelled"): FingerReport;
@@ -163,13 +177,16 @@ declare global {
 export function installProbes(): void {
   /** Whether an element can be seen: it has a box, and neither it nor anything it is in is hidden
    *  (visibility) or fully transparent (opacity: 0). A box alone is not enough: a control that is
-   *  visibility: hidden keeps its box and cannot be pressed, and a tip faded to nothing is no tip. */
+   *  visibility: hidden keeps its box and cannot be pressed, a tip faded to nothing is no tip, and what a
+   *  closed section of Help holds is not drawn, though Chromium gives it a place all the same. */
   const shown = (e: Element): boolean => e.getClientRects().length > 0 && e.checkVisibility({ visibilityProperty: true, opacityProperty: true });
   const frame = (): Promise<void> => new Promise((done) => requestAnimationFrame(() => done()));
   const frames = async (n: number): Promise<void> => { for (let i = 0; i < n; i++) await frame(); };
   const onScreen = (x: number, y: number): boolean => x >= 0 && y >= 0 && x < innerWidth && y < innerHeight;
-  const named = (e: Element): string =>
+  const tenth = (n: number): number => Math.round(n * 10) / 10;
+  const named: Probes["named"] = (e) =>
     `${e.tagName.toLowerCase()}${(e.getAttribute("class") ?? "").trim().split(/\s+/).filter(Boolean).map((c) => `.${c}`).join("")}`;
+  const label: Probes["label"] = (e) => `${named(e)} "${(e.getAttribute("aria-label") || e.textContent!.trim()).slice(0, 24)}"`;
   /** An element's text as it is seen: without what is written for a screen reader alone, on one line. */
   const seen = (e: Element): string => {
     let text = "";
@@ -227,18 +244,18 @@ export function installProbes(): void {
     return { arcs: all.length, probed, missed, cornered };
   };
 
-  const targets: Probes["targets"] = (of, corners = false) => {
+  const targets: Probes["targets"] = (of, corners) => {
     // The app's own rule (--tap in base.css): 44px under a finger. Under a pointer it is what WCAG 2.5.8
     // asks of any control, 24px. Both are for the width as much as the height: a finger misses a narrow
     // control as easily as a low one.
     const coarse = matchMedia("(pointer: coarse)").matches;
     const least = coarse ? 44 : 24;
-    const label = (e: Element): string => `${named(e)} "${(e.getAttribute("aria-label") || e.textContent!.trim()).slice(0, 24)}"`;
     // What is pressed: every button, a section of Help (its <summary>), a search suggestion, a text field,
     // and a link that is a box of its own (the mark that leads home, the way to a match's page on a card).
     // A link in a sentence is left out, as WCAG leaves it out: its size is its line's. An arc is no control
     // of a set size: the first test of behaviour.spec.ts is about pressing one.
-    const all = [...document.querySelectorAll<HTMLElement>('button, summary, [role="option"], input, a[href]')].filter(shown);
+    const CONTROLS = 'button, summary, [role="option"], input, a[href]';
+    const all = [...document.querySelectorAll<HTMLElement>(CONTROLS)].filter(shown);
     const inSentence = all.filter((e) => e.matches("a") && getComputedStyle(e).display === "inline");
     // A corner of the wheel is judged by what takes a press for it, not by its box: that is its ::before,
     // cut along the wheel's rim (wheel.css). Where the corners are not asked about they are left out.
@@ -262,9 +279,9 @@ export function installProbes(): void {
       const r = e.getBoundingClientRect(), x = Math.round(r.left + r.width / 2), y = Math.round(r.top + r.height / 2);
       const own = (x: number, y: number): boolean => e.contains(document.elementFromPoint(x, y));
       // its middle first: a control that something lies right over takes no press at all
-      if (!onScreen(x, y) || !within(e, x, y)) return [];
+      if (!onScreen(x, y) || !inSight(e, x, y)) return [];
       if (!own(x, y)) {
-        const hit = document.elementFromPoint(x, y)!, control = hit.closest('button, summary, [role="option"], input, a[href]');
+        const hit = document.elementFromPoint(x, y)!, control = hit.closest(CONTROLS);
         return overPage(control ?? hit, e) ? [] : [`${label(e)} takes no press at its middle: ${control ? label(control) : named(hit)} answers there`];
       }
       const reach = least / 2 - 2;
@@ -272,10 +289,10 @@ export function installProbes(): void {
         // not its own to begin with (a control under the least size is told above), off the screen, or
         // scrolled out of sight
         if (x + dx < r.left || x + dx >= r.right || y + dy < r.top || y + dy >= r.bottom) continue;
-        if (!onScreen(x + dx, y + dy) || !within(e, x + dx, y + dy)) continue;
+        if (!onScreen(x + dx, y + dy) || !inSight(e, x + dx, y + dy)) continue;
         const hit = document.elementFromPoint(x + dx, y + dy);
         if (!hit || e.contains(hit)) continue;
-        const control = hit.closest('button, summary, [role="option"], input, a[href]'), other = control ?? hit;
+        const control = hit.closest(CONTROLS), other = control ?? hit;
         if (overPage(other, e)) continue;
         // how much of it does answer, pixel by pixel along that line through its middle
         const from = Math.round(dx ? r.left : r.top), to = Math.round(dx ? r.right : r.bottom);
@@ -288,7 +305,7 @@ export function installProbes(): void {
     const measured = corners ? [...controls, ...cornered] : controls;
     return {
       coarse, least, checked: measured.length, small, covered,
-      among: of ? measured.filter((e) => e.matches(of)).length : 0,
+      among: measured.filter((e) => e.matches(of)).length,
       inSentence: inSentence.map(seen),
     };
   };
@@ -301,12 +318,15 @@ export function installProbes(): void {
     return { less, short: (less ?? box).dataset.short ?? "", shorter: less?.dataset.shorter ?? "" };
   };
 
+  const forms: Probes["forms"] = (box) => {
+    const { short, shorter } = shorterForms(box);
+    return [box.querySelector(".nm-full")!.textContent!, short, shorter].filter(Boolean);
+  };
+
   const names: Probes["names"] = (within = document) => {
     const problems: string[] = [], showing: string[] = [], beside: NameReport["beside"] = [];
-    let boxes = 0;
     for (const box of within.querySelectorAll<HTMLElement>(".fit")) {
       if (!shown(box)) continue;
-      boxes++;
       const full = box.querySelector<HTMLElement>(".nm-full")!;
       const { less, short, shorter } = shorterForms(box);
       const b = box.getBoundingClientRect(), f = full.getBoundingClientRect();
@@ -355,7 +375,7 @@ export function installProbes(): void {
       }
       if (worst) problems.push(`OVERLAP ${where} "${full.textContent}" runs ${Math.round(into)}px into ${named(worst)}`);
     }
-    return { boxes, problems, shown: showing, beside };
+    return { boxes: beside.length, problems, shown: showing, beside };
   };
 
   /** What both probes below are made of: one walk over everything on the page that shows. `text` is
@@ -375,21 +395,24 @@ export function installProbes(): void {
       const r = range.getBoundingClientRect();
       if (!range.getClientRects().length) continue; // not laid out: in something hidden
       while (box.parentElement && /^(inline|contents)$/.test(getComputedStyle(box).display)) box = box.parentElement;
-      // (nor is what a closed section of Help holds drawn, but Chromium gives it a place all the same)
-      if (box.checkVisibility?.() === false) continue;
+      if (!shown(box)) continue;
       const had = lines.get(box);
       lines.set(box, had
         ? { left: Math.min(had.left, r.left), top: Math.min(had.top, r.top), right: Math.max(had.right, r.right), bottom: Math.max(had.bottom, r.bottom) }
         : { left: r.left, top: r.top, right: r.right, bottom: r.bottom });
     }
-    const clipsX = (style: CSSStyleDeclaration): boolean => style.overflowX === "hidden" || style.overflowX === "clip";
+    /** Whether an overflow cuts off what does not fit (the other values that are not "visible" scroll). */
+    const clips = (overflow: string): boolean => overflow === "hidden" || overflow === "clip";
+    const clipsX = (style: CSSStyleDeclaration): boolean => clips(style.overflowX);
+    /** A box of text, as a finding names it. */
+    const what = (e: Element): string => `${named(e)}: "${seen(e).slice(0, 30)}"`;
     // the three that are asked whatever their overflow, in words of their own: beside the wheel the side
     // column is what scrolls and under it the stage is (stage.css), and something too wide in one of them
     // makes the page no wider
     const stage = document.querySelector(".stage"), side = document.querySelector(".side");
 
     for (const el of document.querySelectorAll<HTMLElement>("*")) {
-      if (!shown(el) || el.closest(".sr-only, svg")) continue;
+      if (el.closest(".sr-only, svg") || !shown(el)) continue;
       const style = getComputedStyle(el);
       if (el.classList.contains("fit")) {
         // a name box is cut by design when the whole name doesn't fit; its shortest form must not be
@@ -406,9 +429,8 @@ export function installProbes(): void {
       // what it holds runs out of it, over whatever is next to it.
       const ofText = lines.has(el) || (style.textOverflow === "ellipsis" && style.overflowX !== "visible" && !!seen(el));
       if (ofText && text) {
-        const what = `${named(el)}: "${seen(el).slice(0, 30)}"`;
-        if (clipsX(style) && over > 1) found.add(`CUT ${what} ${room}`);
-        if (style.overflowX === "visible" && style.display !== "inline" && over > 1) found.add(`SPILLS ${what} ${room}`);
+        if (clipsX(style) && over > 1) found.add(`CUT ${what(el)} ${room}`);
+        if (style.overflowX === "visible" && style.display !== "inline" && over > 1) found.add(`SPILLS ${what(el)} ${room}`);
       }
       // Nothing that clips or scrolls sideways may hold something wider than itself: what is past its edge
       // is cut off, or the box scrolls sideways. (A box of text that clips has just been judged, as text.)
@@ -434,8 +456,9 @@ export function installProbes(): void {
     // box it is placed in and by those round that one, a fixed one by the screen alone. Where a box
     // scrolls, the text has to be within what can be scrolled to, and the boxes round that one are no
     // longer asked: what they cut is the scroller, not the text.
-    const facts = new Map<Element, { x: string; y: string; position: string; places: boolean; placesFixed: boolean }>();
-    const fact = (e: Element): { x: string; y: string; position: string; places: boolean; placesFixed: boolean } => {
+    type Fact = { x: string; y: string; position: string; places: boolean; placesFixed: boolean };
+    const facts = new Map<Element, Fact>();
+    const fact = (e: Element): Fact => {
       let f = facts.get(e);
       if (!f) {
         const s = getComputedStyle(e);
@@ -448,9 +471,8 @@ export function installProbes(): void {
     const page = document.documentElement;
     for (const [holder, place] of lines) {
       if (!shown(holder) || holder.closest(".fit, .dd-now")) continue;
-      const what = `${named(holder)}: "${seen(holder).slice(0, 30)}"`;
       const out = (by: number, edge: string, of: string): void => {
-        if (by > 1) found.add(`CUT ${what} reaches ${Math.round(by)}px over the ${edge} edge of ${of}`);
+        if (by > 1) found.add(`CUT ${what(holder)} reaches ${Math.round(by)}px over the ${edge} edge of ${of}`);
       };
       // what is left of the text to see, on the way up: a box that cuts some of it off leaves the boxes
       // round it only the rest to cut
@@ -462,7 +484,7 @@ export function installProbes(): void {
         via = f.position;
         const r = box.getBoundingClientRect(), left = r.left + box.clientLeft, top = r.top + box.clientTop;
         if (across && f.x !== "visible") {
-          if (f.x === "hidden" || f.x === "clip") {
+          if (clips(f.x)) {
             const right = left + box.clientWidth, of = `${named(box)}, which cuts it off`;
             out(left - at.left, "left", of);
             // (on the right a box of text that clips is asked how much it holds, above: once is enough)
@@ -476,7 +498,7 @@ export function installProbes(): void {
           }
         }
         if (down && f.y !== "visible") {
-          if (f.y === "hidden" || f.y === "clip") {
+          if (clips(f.y)) {
             const bottom = top + box.clientHeight, of = `${named(box)}, which cuts it off`;
             out(top - at.top, "top", of);
             out(at.bottom - bottom, "bottom", of);
@@ -509,6 +531,30 @@ export function installProbes(): void {
   const wider: Probes["wider"] = () => boxes(false);
   const cutText: Probes["cutText"] = () => boxes(true);
 
+  const drawn: Probes["drawn"] = () => {
+    const chart = document.querySelector<HTMLElement>(".chart")!, svg = chart.querySelector<SVGSVGElement>(":scope > svg")!;
+    // What is drawn: the arcs' own shapes (no outline), on screen. The box and the scale are CSS's doing and
+    // would be the same round a wheel drawn at half its radius.
+    const box = chart.getBoundingClientRect(), arcs = [...svg.querySelectorAll<SVGGeometryElement>("path.arc")];
+    const reach = { left: Infinity, top: Infinity, right: -Infinity, bottom: -Infinity };
+    for (const arc of arcs) {
+      const b = arc.getBBox(), toScreen = arc.getScreenCTM()!;
+      for (const [x, y] of [[b.x, b.y], [b.x + b.width, b.y + b.height]]) {
+        const at = new DOMPoint(x, y).matrixTransform(toScreen);
+        reach.left = Math.min(reach.left, at.x); reach.right = Math.max(reach.right, at.x);
+        reach.top = Math.min(reach.top, at.y); reach.bottom = Math.max(reach.bottom, at.y);
+      }
+    }
+    return {
+      px: Math.round(box.width), scale: Math.round((svg.getBoundingClientRect().width / svg.viewBox.baseVal.width) * 1000) / 1000,
+      short: {
+        left: tenth(reach.left - box.left), top: tenth(reach.top - box.top),
+        right: tenth(box.right - reach.right), bottom: tenth(box.bottom - reach.bottom),
+      },
+      arcs: arcs.length,
+    };
+  };
+
   const wheel: Probes["wheel"] = () => {
     const chart = document.querySelector<HTMLElement>(".chart")!, svg = chart.querySelector<SVGSVGElement>(":scope > svg")!;
     const scale = svg.getBoundingClientRect().width / svg.viewBox.baseVal.width;
@@ -532,7 +578,7 @@ export function installProbes(): void {
     // final's time is written along exactly that line, and whether the sums put its end in the band depends
     // on where on the screen the wheel is. So a point found outside is asked about again a thousandth of a
     // pixel lower.
-    const within = (arc: SVGGeometryElement, at: DOMPoint): boolean =>
+    const inArc = (arc: SVGGeometryElement, at: DOMPoint): boolean =>
       arc.isPointInFill(at) || arc.isPointInFill(new DOMPoint(at.x, at.y + 0.001));
     for (const text of texts) {
       // a round's name stands in the opening at 12 o'clock, over no arc
@@ -569,7 +615,7 @@ export function installProbes(): void {
         const toArc = arc.getScreenCTM()!.inverse().multiply(toScreen);
         const off = drawn.filter((i) => {
           const from = text.getStartPositionOfChar(i), to = text.getEndPositionOfChar(i);
-          return !within(arc, new DOMPoint((from.x + to.x) / 2, (from.y + to.y) / 2).matrixTransform(toArc));
+          return !inArc(arc, new DOMPoint((from.x + to.x) / 2, (from.y + to.y) / 2).matrixTransform(toArc));
         });
         if (off.length)
           spilled.push(`${said} along its ring: ${off.length} of its ${letters.length} letters are not over its arc (${arc.dataset.id}), "${letters[off[0]]}" (letter ${off[0] + 1}) the first of them`);
@@ -596,7 +642,7 @@ export function installProbes(): void {
         const toArc = arc.getScreenCTM()!.inverse().multiply(toScreen);
         const outside = [["first", box.x + 0.5], ["last", box.x + box.width - 0.5]].flatMap(([letter, x]) =>
           [["top", line - reach], ["middle", line], ["foot", line + reach]]
-            .filter(([, y]) => !within(arc, new DOMPoint(x as number, y as number).matrixTransform(toArc)))
+            .filter(([, y]) => !inArc(arc, new DOMPoint(x as number, y as number).matrixTransform(toArc)))
             .map(([part]) => `the ${part} at its ${letter} letter`));
         if (outside.length)
           spilled.push(`${said} runs out of its arc (${arc.dataset.id}): of its letters' box (${box.width.toFixed(1)} by ${(2 * reach).toFixed(1)}px), ${outside.join(", ")} ${outside.length > 1 ? "lie" : "lies"} outside`);
@@ -613,25 +659,8 @@ export function installProbes(): void {
       if (toScreen.a <= 0 || toScreen.d <= 0)
         turned.push(`${said} is written upside down: it runs at ${Math.round(Math.atan2(toScreen.b, toScreen.a) * 180 / Math.PI)}° on the screen, where 0° is from left to right${arc ? ` (${arc.dataset.id})` : ""}`);
     }
-    // What is drawn: the arcs' own shapes (no outline), on screen. The box and the scale above are CSS's
-    // doing and would be the same round a wheel drawn at half its radius.
-    const box = chart.getBoundingClientRect(), drawn = { left: Infinity, top: Infinity, right: -Infinity, bottom: -Infinity };
-    for (const arc of svg.querySelectorAll<SVGGeometryElement>("path.arc")) {
-      const b = arc.getBBox(), toScreen = arc.getScreenCTM()!;
-      for (const [x, y] of [[b.x, b.y], [b.x + b.width, b.y + b.height]]) {
-        const at = new DOMPoint(x, y).matrixTransform(toScreen);
-        drawn.left = Math.min(drawn.left, at.x); drawn.right = Math.max(drawn.right, at.x);
-        drawn.top = Math.min(drawn.top, at.y); drawn.bottom = Math.max(drawn.bottom, at.y);
-      }
-    }
-    const tenth = (n: number): number => Math.round(n * 10) / 10;
     return {
-      px: Math.round(box.width), scale: Math.round(scale * 1000) / 1000,
-      short: {
-        left: tenth(drawn.left - box.left), top: tenth(drawn.top - box.top),
-        right: tenth(box.right - drawn.right), bottom: tenth(box.bottom - drawn.bottom),
-      },
-      arcs: svg.querySelectorAll("path.arc").length, ticks: svg.querySelectorAll("path.arc.tick").length,
+      ...drawn(), ticks: svg.querySelectorAll("path.arc.tick").length,
       labels: texts.length, spokes, rings, flags: svg.querySelectorAll("image.arc-flag").length,
       named: new Set([...svg.querySelectorAll<SVGElement>("text.arc-label[data-occupant]")].map((t) => t.dataset.occupant)).size,
       minFont: Math.min(...texts.map((t) => parseFloat(getComputedStyle(t).fontSize) * scale)),
@@ -639,7 +668,7 @@ export function installProbes(): void {
     };
   };
 
-  const focus: Probes["focus"] = () => {
+  const focus = (): string => {
     const el = document.activeElement;
     return !el || el === document.body ? "BODY" : named(el) + (shown(el) ? "" : " HIDDEN");
   };
@@ -671,6 +700,12 @@ export function installProbes(): void {
     };
   };
 
+  const tipBox: Probes["tipBox"] = () => {
+    if (lit().tip === null) return null;
+    const { left, top, right, bottom, height } = document.querySelector(".tip")!.getBoundingClientRect();
+    return { left, top, right, bottom, height, inside: left >= 0 && top >= 0 && right <= innerWidth && bottom <= innerHeight };
+  };
+
   const slide: Probes["slide"] = (arcIds, ends = "lifts") => {
     const path = arcIds.map((id) => document.querySelector<SVGGeometryElement>(`.chart path.arc[data-id="${id}"]`)!);
     // A finger is a pointer of its own kind, and while it is down the browser sends every one of its events
@@ -682,18 +717,16 @@ export function installProbes(): void {
         clientX: at.x, clientY: at.y, width: 24, height: 24, buttons: type === "pointerdown" || type === "pointermove" ? 1 : 0,
       }));
     };
-    const tenth = (n: number): number => Math.round(n * 10) / 10;
     let at = arcMiddle(path[0]);
     send("pointerdown", at);
     const over = path.map((arc) => {
       at = arcMiddle(arc);
       send("pointermove", at);
-      const now = lit(), r = now.tip === null ? null : document.querySelector(".tip")!.getBoundingClientRect();
+      const now = lit(), r = tipBox();
       return {
         arc: arc.dataset.id!, whose: arc.dataset.occupant ?? "", at: { x: tenth(at.x), y: tenth(at.y) }, ...now,
         above: r && tenth(at.y - r.bottom), top: r && tenth(r.top), high: r && tenth(r.height),
-        across: r && r.left <= at.x && at.x <= r.right,
-        inside: r && r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight,
+        across: r && r.left <= at.x && at.x <= r.right, inside: r && r.inside,
       };
     });
     // A finger that lifts, or one whose slide the browser has made a scroll of: it takes the touch away
@@ -728,7 +761,7 @@ export function installProbes(): void {
   /** Whether a point is in sight for an element: inside every box that scrolls or cuts what it holds, from
    *  the element up to the page. A row half scrolled out of its list is not covered there, it is out of
    *  sight there. */
-  const within = (e: Element, x: number, y: number): boolean => {
+  const inSight = (e: Element, x: number, y: number): boolean => {
     for (let up = e.parentElement; up && up !== document.documentElement; up = up.parentElement) {
       const style = getComputedStyle(up);
       if (style.overflowX === "visible" && style.overflowY === "visible") continue;
@@ -820,7 +853,7 @@ export function installProbes(): void {
     const boxes = (): (number[] | null)[] => all.map((e) => {
       if (!shown(e)) return null;
       const r = e.getBoundingClientRect();
-      return [r.x, r.y, r.width, r.height].map((n) => Math.round(n * 10) / 10);
+      return [r.x, r.y, r.width, r.height].map(tenth);
     });
     const before = boxes();
     // A rule that gives every element something new, which nothing reads: each one's style has to be worked
@@ -839,13 +872,13 @@ export function installProbes(): void {
     }
     const after = boxes();
     const changed = new Set(all.filter((_, i) => String(before[i]) !== String(after[i])));
-    const said = (box: number[] | null): [string, string] =>
-      box ? [`${box[2]}px wide`, ` (at ${box[0]}, ${box[1]}, ${box[3]}px high)`] : ["not showing", ""];
+    const wide = (box: number[] | null): string => (box ? `${box[2]}px wide` : "not showing");
+    const at = (box: number[] | null): string => (box ? ` (at ${box[0]}, ${box[1]}, ${box[3]}px high)` : "");
     // the outermost ones: whatever is inside an element that changed has moved with it
     const outermost = all.flatMap((e, i) => {
       if (!changed.has(e)) return [];
       for (let up = e.parentElement; up; up = up.parentElement) if (changed.has(up)) return [];
-      return [`${called(e)} is ${said(before[i]).join("")}, and ${said(after[i])[0]} once laid out afresh${said(after[i])[1]}`];
+      return [`${called(e)} is ${wide(before[i])}${at(before[i])}, and ${wide(after[i])} once laid out afresh${at(after[i])}`];
     });
     // a fault in a rule for every row of a list is one fault: its first rows say what it is
     return outermost.length > 12 ? [...outermost.slice(0, 12), `and ${outermost.length - 12} more`] : outermost;
@@ -901,7 +934,7 @@ export function installProbes(): void {
   };
 
   window.e2e = {
-    arcMiddle, arcs, targets, names, cutText, wider, lineWidth, wheel,
-    focus, sameAs, focusAfter, frames, lit, slide, afresh, sideColumn, wheelBack, toEnd, redrawn,
+    named, label, arcMiddle, arcs, targets, names, forms, cutText, wider, lineWidth, wheel, drawn,
+    sameAs, focusAfter, frames, lit, tipBox, slide, afresh, sideColumn, wheelBack, toEnd, redrawn,
   };
 }

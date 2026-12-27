@@ -4,6 +4,7 @@
 import type { Page, TestInfo } from "@playwright/test";
 import { DRAW_PATH, click, expect, open, settled, shoot, test } from "./support/app";
 import { ALL_SCREENS, SCREENS, onScreen, type ScreenName } from "./support/viewports";
+import { fills } from "./support/wheel";
 
 /** The smallest a label may be on screen (MIN_FONT in src/render/arc-label.ts). */
 const MIN_FONT = 11;
@@ -27,9 +28,7 @@ const FLOOR: Record<ScreenName, Floor> = {
 async function measure(page: Page, info: TestInfo, screen: ScreenName, arcs: number | null, floor: Floor) {
   const wheel = await page.evaluate(() => window.e2e.wheel());
   info.annotations.push({ type: "wheel", description: JSON.stringify(wheel) });
-  const { width, height } = SCREENS[screen];
-  // px-true: a size of 11 in the drawing is 11 pixels on the screen
-  expect(wheel.scale, "screen pixels per unit of the drawing").toBeCloseTo(1, 2);
+  fills(wheel, SCREENS[screen]);
   expect(wheel.minFont, "the smallest label, in pixels").toBeGreaterThanOrEqual(MIN_FONT);
   expect(wheel.spilled, "labels longer than the room on their arc, or out of it").toEqual([]);
   expect(wheel.turned, "labels written upside down, or from right to left").toEqual([]);
@@ -39,16 +38,6 @@ async function measure(page: Page, info: TestInfo, screen: ScreenName, arcs: num
   expect(wheel.spokes, "labels written straight: along a spoke, or across the centre").toBeGreaterThanOrEqual(floor.spokes);
   expect(wheel.rings, "labels written along their ring").toBeGreaterThanOrEqual(floor.rings);
   expect(wheel.flags, "flags on the wheel").toBeGreaterThanOrEqual(floor.flags ?? 0);
-  // never under the 280px it needs to be read, and close to the shorter side of the screen
-  expect(wheel.px, "the wheel's size").toBeGreaterThanOrEqual(Math.max(280, Math.floor(0.85 * Math.min(width, height))));
-  // That was the box. The drawing itself has to reach it: 2px short on every side, the room kept for the
-  // outline of the selected match (view.ts), give or take half a pixel. At the top it may be 2px more: the
-  // wheel opens at 12 o'clock, so the highest point of its rim is not drawn. A zoomed section is laid out
-  // round the whole circle as well (layout.ts), so it is held to the same.
-  for (const [side, most] of [["left", 2.5], ["right", 2.5], ["bottom", 2.5], ["top", 4.5]] as const) {
-    expect(wheel.short[side], `pixels the drawing stops short of its box, ${side}`).toBeGreaterThanOrEqual(1.5);
-    expect(wheel.short[side], `pixels the drawing stops short of its box, ${side}`).toBeLessThanOrEqual(most);
-  }
   if (arcs !== null) expect(wheel.arcs, "arcs").toBe(arcs);
   return wheel;
 }
@@ -106,7 +95,7 @@ for (const view of VIEWS) {
 }
 
 // The final's time is written across the middle of the centre disc, and Chromium does not always say that a
-// point on that line is in the disc (see within() in support/probes.ts): whether it does depends on where
+// point on that line is in the disc (see inArc() in support/probes.ts): whether it does depends on where
 // on the screen the wheel is. On the suite's screens the wheel sits on a whole pixel. Here the header is made
 // a fraction of a pixel higher, as a font with another line height would make it, and the wheel under it
 // 12px smaller: the time is 79px long in a disc 93px across, and has to be found there all the same.
@@ -116,9 +105,9 @@ for (const draw of ["mid", "early"] as const) {
 
     test("the final's time is found in the centre disc wherever the wheel is on the screen", async ({ page }) => {
       await open(page);
-      const before = await page.evaluate(() => window.e2e.wheel().px);
+      const before = await page.evaluate(() => window.e2e.drawn().px);
       await page.evaluate(() => { document.querySelector<HTMLElement>(".controls")!.style.paddingBottom = "20.3px"; });
-      await expect.poll(() => page.evaluate(() => window.e2e.wheel().px), "the wheel's size under the higher header").toBe(before - 12);
+      await expect.poll(() => page.evaluate(() => window.e2e.drawn().px), "the wheel's size under the higher header").toBe(before - 12);
       await settled(page);
       const at = await page.evaluate(() => {
         const top = document.querySelector(".chart")!.getBoundingClientRect().top;

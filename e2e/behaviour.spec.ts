@@ -4,8 +4,9 @@ import type { Locator, Page } from "@playwright/test";
 import {
   PLAYERS, arcPoint, boxOf, expect, firstShown, open, press, pressArc, pressAt, pressCorner, settled, test, type Draw,
 } from "./support/app";
-import { only, type Known } from "./support/known";
+import { narrowCard, only, stillWide, type Known } from "./support/known";
 import { ALL_SCREENS, SCREENS, onScreen, type ScreenName } from "./support/viewports";
+import { SHORT, fills } from "./support/wheel";
 
 /** Findings on the app as it is, each left for a fix of its own (e2e/README.md, "Known findings"). An excuse
  *  is handed to the one check that finds it, on the screens, the engine and the states of the page where it
@@ -52,6 +53,9 @@ const IN_A_SENTENCE = ["Tennis Abstract", "Flashscore", "Report a problem"];
  *  match of its ring). */
 const ARC = 'path.arc[data-id="r.0.0"]', LIVE = "path.arc.live", PLAYED = 'path.arc[data-id="r.0.0.0.0"]';
 
+/** What lit() says of a wheel that nothing points at and nobody is picked on. */
+const AT_REST = { tip: null, lit: [], dimmed: false };
+
 /** The states a visitor can put the page in, in the order walk() goes through them. */
 const STATE = {
   opened: "as opened",
@@ -73,7 +77,7 @@ type State = (typeof STATE)[keyof typeof STATE];
 
 /** Take one page through every state, one change at a time, and call `at` in each with the controls that
  *  state is about. Every change is made with a real press: a tap where the screen is touched, a click of the
- *  mouse where it is not. `at` may leave the search by picking a player in it. */
+ *  mouse where it is not. `at` may leave the search by picking a player in it. The walk ends with Help open. */
 async function walk(page: Page, screen: ScreenName, draw: Draw, at: (state: State, of: string) => Promise<void>): Promise<void> {
   await at(STATE.opened, '[data-region="header"] :is(a, button)');
 
@@ -150,13 +154,6 @@ async function walk(page: Page, screen: ScreenName, draw: Draw, at: (state: Stat
   await press(page, firstShown(page, '[data-action="toggle-help"]'));
   await expect(page.locator(".help-sheet"), "Help's sheet, after a press on the Help button").toBeVisible();
   await at(STATE.help, ".help-sheet summary");
-  // a section of Help is a control like any other: the first one that is closed opens under a press
-  const closed = await page.locator(".help-sec").evaluateAll((all) => all.findIndex((section) => !(section as HTMLDetailsElement).open));
-  const section = page.locator(".help-sec").nth(closed);
-  await press(page, section.locator("summary"));
-  await expect(section, "the section of Help that was pressed, closed until then").toHaveAttribute("open", "");
-  await press(page, page.locator(".help-close"));
-  await expect(page.locator(".help-sheet"), "Help's sheets after a press on its cross").toHaveCount(0);
 }
 
 for (const screen of ALL_SCREENS) {
@@ -209,8 +206,8 @@ for (const screen of ALL_SCREENS) {
           }
           only(misplaced, KNOWN_TIP[screen] ?? [], "where the tip stands", "while a finger slides over the wheel");
           expect(new Set(across.over.map((stop) => stop.whose)).size, "players the finger was slid over").toBe(foot.length);
-          expect(across.lifted, "the wheel, once the finger has lifted").toEqual({ tip: null, lit: [], dimmed: false });
-          expect(down.lifted, "the wheel, once the touch has been cancelled").toEqual({ tip: null, lit: [], dimmed: false });
+          expect(across.lifted, "the wheel, once the finger has lifted").toEqual(AT_REST);
+          expect(down.lifted, "the wheel, once the touch has been cancelled").toEqual(AT_REST);
         } else {
           // A mouse that comes to rest on an arc previews it (hover.ts): the tip names the arc's player and
           // stands beside the pointer, 14px from it each way, on whichever side has the room; the player's
@@ -220,11 +217,11 @@ for (const screen of ALL_SCREENS) {
           await page.mouse.move(on.x, on.y);
           const over = await page.evaluate(([x, y]) => {
             const whose = document.querySelector<SVGElement>('path.arc[data-id="r.0.1.1.0"]')!.dataset.occupant!;
-            const r = document.querySelector(".tip")!.getBoundingClientRect();
+            const r = window.e2e.tipBox();
             return {
               ...window.e2e.lit(), whose,
-              beside: [Math.min(Math.abs(r.left - x), Math.abs(r.right - x)), Math.min(Math.abs(r.top - y), Math.abs(r.bottom - y))].map(Math.round),
-              inside: r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight,
+              beside: r && [Math.min(Math.abs(r.left - x), Math.abs(r.right - x)), Math.min(Math.abs(r.top - y), Math.abs(r.bottom - y))].map(Math.round),
+              inside: !!r?.inside,
             };
           }, [on.x, on.y]);
           const here = `with the mouse on r.0.1.1.0 (${PLAYERS[over.whose]})`;
@@ -234,7 +231,7 @@ for (const screen of ALL_SCREENS) {
           expect(over.lit, `whose path is lit, ${here}`).toEqual([over.whose]);
           expect(over.dimmed, `the other arcs step back, ${here}`).toBe(true);
           await page.mouse.move(on.x, -20);
-          expect(await page.evaluate(() => window.e2e.lit()), "the wheel, once the mouse has left the page").toEqual({ tip: null, lit: [], dimmed: false });
+          expect(await page.evaluate(() => window.e2e.lit()), "the wheel, once the mouse has left the page").toEqual(AT_REST);
         }
 
         // zoomed in, the corners hold the ways out: the same must hold for them
@@ -255,13 +252,17 @@ for (const screen of ALL_SCREENS) {
         const look = (of: string, corners: boolean) => page.evaluate(async ([of, corners]) => {
           await window.e2e.frames(2); // once the last press is laid out and painted
           const chart = document.querySelector(".chart")!, stage = document.querySelector(".stage")!;
-          const r = chart.getBoundingClientRect(), { px, scale, short } = window.e2e.wheel();
+          const r = chart.getBoundingClientRect(), { px, scale, short } = window.e2e.drawn();
           const place = [r.x + stage.scrollLeft + scrollX, r.y + stage.scrollTop + scrollY, r.width, r.height].map((n) => Math.round(n * 10) / 10);
           return {
             box: `at ${place[0]}, ${place[1]} on the page, ${place[2]} by ${place[3]}px`,
             sides: `${px}px at ${scale} screen pixels a unit, stopping ${short.left}px short of its box on the left, ${short.right}px on the right, ${short.bottom}px below`,
             top: short.top, zoomed: !!chart.querySelector("nav"),
             found: window.e2e.targets(of, corners),
+            // Nothing may hold something wider than itself: not the page, the stage under the wheel or the
+            // side column (the one that scrolls where it sits beside the wheel), which would then scroll
+            // sideways, and no other box that clips or scrolls (the rule of cut-text.spec.ts, without the text).
+            wider: window.e2e.wider(),
           };
         }, [of, corners] as const);
         type Look = Awaited<ReturnType<typeof look>>;
@@ -274,8 +275,8 @@ for (const screen of ALL_SCREENS) {
           // were, a zoomed section has rings of its own and is held to what wheel.spec.ts allows any wheel.
           if (!now.zoomed) expect.soft(now.top, `pixels the wheel stops short of its box above, ${state}`).toBe(before.top);
           else {
-            expect.soft(now.top, `pixels the zoomed wheel stops short of its box above, ${state}`).toBeGreaterThanOrEqual(1.5);
-            expect.soft(now.top, `pixels the zoomed wheel stops short of its box above, ${state}`).toBeLessThanOrEqual(4.5);
+            expect.soft(now.top, `pixels the zoomed wheel stops short of its box above, ${state}`).toBeGreaterThanOrEqual(SHORT.least);
+            expect.soft(now.top, `pixels the zoomed wheel stops short of its box above, ${state}`).toBeLessThanOrEqual(SHORT.most.top);
           }
         };
         /** What a real press on an arc leaves on the wheel, once its card is up (controllers/hover.ts). A
@@ -291,7 +292,6 @@ for (const screen of ALL_SCREENS) {
             // the two players of a match stand on the two arcs one ring out from its own
             const sides = [0, 1].map((side) => document.querySelector(`path.arc[data-id="${on.dataset.id}.${side}"]`));
             const pinned = both ? sides.map(whose) : [whose(on)];
-            const tip = document.querySelector(".tip")!.getBoundingClientRect();
             // an arc is somebody's once its match is decided; until then it may show who the ratings expect
             const decided = (e: Element | null): boolean => !!e && !e.classList.contains("projected") && !!whose(e);
             return {
@@ -299,7 +299,7 @@ for (const screen of ALL_SCREENS) {
               // the tip's first line: who it names
               head: document.querySelector(".tip b")?.textContent?.trim() ?? "",
               decided: decided(on), named: decided(on) ? [whose(on)] : sides.filter(decided).map(whose),
-              inside: tip.left >= 0 && tip.top >= 0 && tip.right <= innerWidth && tip.bottom <= innerHeight,
+              inside: !!window.e2e.tipBox()?.inside,
             };
           }, [arc, pin === "both players of its match"] as const);
           expect(left.pinned.filter(Boolean).length, `players to be lit after a press on ${arc}`).toBe(pin === "the player on it" ? 1 : 2);
@@ -345,10 +345,7 @@ for (const screen of ALL_SCREENS) {
           const now = await look(of, corners);
           if (state === STATE.opened) before = now; else held(now, state);
           check(now, state, of, corners);
-          // Nothing may hold something wider than itself: not the page, the stage under the wheel or the
-          // side column (the one that scrolls where it sits beside the wheel), which would then scroll
-          // sideways, and no other box that clips or scrolls (the rule of cut-text.spec.ts, without the text).
-          expect.soft(await page.evaluate(() => window.e2e.wider()), `what holds something wider than itself, ${state}`).toEqual([]);
+          expect.soft(now.wider, `what holds something wider than itself, ${state}`).toEqual([]);
           if (state === STATE.match) {
             await pressed(ARC, "the player on it");
             // the card has a place of its own: beside the wheel or below it
@@ -371,6 +368,13 @@ for (const screen of ALL_SCREENS) {
             await expect(page.locator(`.match-card .mc-name[data-player="${picked}"]`), "the card of the player pressed in the search").toHaveCount(1);
           }
         });
+        // a section of Help is a control like any other: the first one that is closed opens under a press
+        const closed = await page.locator(".help-sec").evaluateAll((all) => all.findIndex((section) => !(section as HTMLDetailsElement).open));
+        const section = page.locator(".help-sec").nth(closed);
+        await press(page, section.locator("summary"));
+        await expect(section, "the section of Help that was pressed, closed until then").toHaveAttribute("open", "");
+        await press(page, page.locator(".help-close"));
+        await expect(page.locator(".help-sheet"), "Help's sheets after a press on its cross").toHaveCount(0);
         // no double-tap zoom: two quick presses of a year step are two presses
         expect(await page.evaluate(() => getComputedStyle(document.body).touchAction), "the page's touch-action").toBe("manipulation");
       });
@@ -397,7 +401,7 @@ for (const screen of ALL_SCREENS) {
             const side = window.e2e.sideColumn();
             return { side, found: window.e2e.afresh() };
           });
-          const known = stale[state], left = known === KNOWN.cardFills ? side.card && side.width === 640 : !side.card && side.width === 804;
+          const known = stale[state], left = known === KNOWN.cardFills ? narrowCard(side) : stillWide(side);
           only(found, known && left ? [known] : [], "what a fresh layout moves or resizes", state);
         });
       });
@@ -445,7 +449,12 @@ for (const screen of ALL_SCREENS) {
         const count = (selector: string, n: number): Arrived => (after) => expect(page.locator(selector), `how many of ${selector} there are after ${after}`).toHaveCount(n);
         const first = (selector: string): Locator => firstShown(page, selector);
 
-        await test.step("Help", async () => {
+        // What every draw is put through is what a keyboard does. The real presses, and the controls that
+        // are the same in any draw, are gone through with the finished draw alone: each of them costs a
+        // redraw or a fetch, and a draw in play has nothing to add to them.
+        const all = draw === "done";
+
+        if (all) await test.step("Help", async () => {
           // Help opens with the keyboard inside it, and gives it back to the button that opened it
           // (controllers/help-overlay.ts), however it is opened and closed.
           const help = first(".ctrl.help");
@@ -469,11 +478,6 @@ for (const screen of ALL_SCREENS) {
           await expect(help, "keyboard focus on the Help button, after a real press on the sheet's cross").toBeFocused();
         });
 
-        // What every draw is put through is what a keyboard does. The real presses, and the controls that
-        // are the same in any draw, are gone through with the finished draw alone: each of them costs a
-        // redraw or a fetch, and a draw in play has nothing to add to them.
-        const all = draw === "done";
-
         await test.step("zooming in, across and out", async () => {
           // A corner is the same control wherever the wheel is zoomed to: its data-key is its place, and
           // zooming changes only what it does (quarters.ts). A quarter's corner becomes "Zoom out", the
@@ -489,20 +493,19 @@ for (const screen of ALL_SCREENS) {
           // the match's part of the draw the button is gone, and the card's landing place has the focus
           if (all) await must(enter(first('.match-card [data-key="zoom"]'), "zooming in from the match card",
             { on: ".match-card .card-close", pressed: "gone" }, count(".chart nav", 1)), "Zoom in here, on the match card");
-          // the player's card takes the match card's place and has no button for the player in it: the
-          // card region's landing place is its close button
-          await must(enter(first(".match-card button.mc-name"), "picking a player on the match card",
-            { on: ".player-card .card-close", pressed: "gone" }, count(".player-card", 1)), "a name on the match card");
-          // and the match card takes the road's place: its close button again
-          await must(enter(first(".road"), "opening a match from a player's road",
-            { on: ".match-card .card-close", pressed: "gone" }, count(".match-card", 1)), "a match on the player's road");
-          if (all) {
-            // the same two with a real press, and then the close button itself: nothing is left in the
-            // card's region to land on, so the wheel has the focus
-            await must(real(first(".match-card button.mc-name"), "picking a player on the match card",
+          // with Enter, and then the same two with a real press
+          for (const by of all ? [enter, real] : [enter]) {
+            // the player's card takes the match card's place and has no button for the player in it: the
+            // card region's landing place is its close button
+            await must(by(first(".match-card button.mc-name"), "picking a player on the match card",
               { on: ".player-card .card-close", pressed: "gone" }, count(".player-card", 1)), "a name on the match card");
-            await must(real(first(".road"), "opening a match from a player's road",
+            // and the match card takes the road's place: its close button again
+            await must(by(first(".road"), "opening a match from a player's road",
               { on: ".match-card .card-close", pressed: "gone" }, count(".match-card", 1)), "a match on the player's road");
+          }
+          if (all) {
+            // and the close button itself: nothing is left in the card's region to land on, so the wheel
+            // has the focus
             await must(real(first(".match-card .card-close"), "closing the card",
               { on: WHEEL, pressed: "gone" }, count(".match-card", 0)), "the card's close button");
             // with no card left to close, Escape leaves the zoomed section: the wheel is drawn again, and
@@ -580,14 +583,17 @@ for (const screen of ALL_SCREENS) {
           // long as there is a year to step to: back to 2025, 2024 and 2023 (the draws go back to 2009),
           // on to 2024 and 2025. The step on to 2026 arrives at the latest year, where "Next year" is
           // disabled and can't take the focus: the header's landing place is the slam on screen. One step
-          // each way is a real press.
+          // each way is a real press. The draw in play is left and come back to, one step each way: the
+          // years between are the finished draw's.
           const latest: Lands = { on: slam, pressed: "gone" };
-          let steps = 0;
-          for (const press of [step("left", "itself"), step("left", "itself", "a press"), step("left", "itself"),
-            step("right", "itself", "a press"), step("right", "itself"), step("right", latest), step("right", latest)])
-            if (await press()) steps++;
-          // three back, three on again, and a fourth that the latest year has no button for
-          expect(steps, "year steps taken").toBe(6);
+          const steps = all
+            ? [step("left", "itself"), step("left", "itself", "a press"), step("left", "itself"),
+              step("right", "itself", "a press"), step("right", "itself"), step("right", latest), step("right", latest)]
+            : [step("left", "itself"), step("right", latest), step("right", latest)];
+          let taken = 0;
+          for (const take of steps) if (await take()) taken++;
+          // every one of them but the last, which the latest year has no button for
+          expect(taken, "year steps taken").toBe(steps.length - 1);
           await page.keyboard.press("Escape");
           if (menu) await expect(page.locator(".dd-pop"), "draw menus (.dd-pop) after Escape").toHaveCount(0);
           // Escape puts the menu away and gives the keyboard back to its trigger (menus.ts). The bar has
@@ -609,7 +615,7 @@ for (const screen of ALL_SCREENS) {
             await expect(page.locator(".dd-pop"), `draw menus (.dd-pop) after a press outside the menu, on ${outside}`).toHaveCount(0);
             await held(`a press outside the draw menu, on ${outside}`, `[data-region="header"] ${slam}`, { on: WHEEL, pressed: "gone" });
             expect(await page.locator(".match-card, .player-card").count(), `cards opened by a press outside the draw menu, on ${outside}`).toBe(0);
-            expect(await page.evaluate(() => window.e2e.lit()), `the wheel after a press outside the draw menu, on ${outside}`).toEqual({ tip: null, lit: [], dimmed: false });
+            expect(await page.evaluate(() => window.e2e.lit()), `the wheel after a press outside the draw menu, on ${outside}`).toEqual(AT_REST);
           }
 
           // Another slam of the year. In the bar its button is redrawn as the one on screen: the same
@@ -700,15 +706,10 @@ for (const { name, from, to } of RESIZED) {
         await page.setViewportSize({ width, height });
         // drawn for its box: this waits for exactly that, and says what it saw instead when it never comes
         await settled(page);
-        const wheel = await page.evaluate(() => window.e2e.wheel());
-        expect(wheel.scale, `screen pixels per unit of the drawing, ${now}`).toBeCloseTo(1, 2);
-        expect(wheel.px, `the wheel's size, ${now}`).toBeGreaterThanOrEqual(Math.max(280, Math.floor(0.85 * Math.min(width, height))));
+        const wheel = await page.evaluate(() => window.e2e.drawn());
+        // in real pixels, and out to its box: what wheel.spec.ts holds every wheel to
+        fills(wheel, { width, height }, `, ${now}`);
         expect(wheel.arcs, `arcs, ${now}`).toBe(255);
-        // out to its box: 2px short on every side, up to 4px at the top, where the wheel opens (wheel.spec.ts)
-        for (const [side, most] of [["left", 2.5], ["right", 2.5], ["bottom", 2.5], ["top", 4.5]] as const) {
-          expect(wheel.short[side], `pixels the drawing stops short of its box, ${side}, ${now}`).toBeGreaterThanOrEqual(1.5);
-          expect(wheel.short[side], `pixels the drawing stops short of its box, ${side}, ${now}`).toBeLessThanOrEqual(most);
-        }
         expect(await page.evaluate(() => window.e2e.wider()), `what holds something wider than itself, ${now}`).toEqual([]);
       }
       // and it is the wheel a page opened at that size has: the same box, to a tenth of a pixel

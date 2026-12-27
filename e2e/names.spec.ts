@@ -5,7 +5,7 @@
 // has a third form, "D-Fokina", for a line that holds neither.
 import type { Page } from "@playwright/test";
 import { click, expect, fontOf, open, shoot, test, type Font } from "./support/app";
-import { only } from "./support/known";
+import { narrowCard, only, pinned, type Pinned } from "./support/known";
 import { ALL_SCREENS, NARROW_SIDE, SCREENS, onScreen, type ScreenName } from "./support/viewports";
 
 /** Where a finding is: on a screen, or in the 300px side column beside the wheel. The tablet held upright
@@ -18,7 +18,7 @@ type Place = ScreenName | "tab, narrow card" | "beside the wheel";
  *  message, and the room in pixels the name has where it is found, by font and place. A name with less room
  *  than that is cut worse than the finding says, and is reported like anything new. Nothing here is a
  *  general allowance: a font or a place that is not listed gets no excuse. */
-interface Finding { finding: RegExp; room: Partial<Record<Font, Partial<Record<Place, number>>>> }
+type Finding = Pinned<Partial<Record<Font, Partial<Record<Place, number>>>>>;
 const KNOWN = {
   // The card of a match in play in its third set, with "break point" over the points. "de Minaur" needs
   // 85px in DejaVu Sans and has no shorter form to give way to, so it ends in an ellipsis. It fits in
@@ -49,13 +49,9 @@ async function look(page: Page, here: Here, where: string, rows: keyof typeof RO
   const { boxes, problems, beside, sets, side } = await page.evaluate(() => ({
     ...window.e2e.names(), sets: document.querySelectorAll(".match-card td.mc-set").length, side: window.e2e.sideColumn(),
   }));
-  const place: Place = here.at === "tab" && side.card && side.width === 640 ? "tab, narrow card" : here.at;
-  const known = may.flatMap(({ finding, room }) => {
-    const atLeast = room[here.font]?.[place];
-    return atLeast === undefined ? [] : [{ finding, atLeast }];
-  });
+  const place: Place = here.at === "tab" && narrowCard(side) ? "tab, narrow card" : here.at;
   expect.soft(boxes, `name boxes on screen, ${where}`).toBeGreaterThan(0);
-  only(problems, known, "name boxes", where);
+  only(problems, pinned(may, (room) => room[here.font]?.[place]), "name boxes", where);
   // A name can only be seen to run into something that the check found after it. So every name in a row
   // of the kind this place is looked at for has to have been held against something, and on the match
   // card against a set's score: the seed and the tick move with the name, the score is what it runs into.
@@ -179,10 +175,9 @@ test.describe("a name's line, narrowed", () => {
     await open(page);
     await click(page, "path.arc.live");
     const stepped = await page.evaluate(() => [...document.querySelectorAll<HTMLElement>(".match-card button.mc-name")].map((name) => {
-      const box = name.querySelector<HTMLElement>(".fit")!, less = box.querySelector<HTMLElement>(".fit-less")!;
+      const box = name.querySelector<HTMLElement>(".fit")!;
       // the three forms, longest first, each with the width it needs on a line
-      const forms = [box.querySelector(".nm-full")!.textContent!, less.dataset.short!, less.dataset.shorter!]
-        .map((text) => ({ text, needs: window.e2e.lineWidth(box, text) }));
+      const forms = window.e2e.forms(box).map((text) => ({ text, needs: window.e2e.lineWidth(box, text) }));
       const seen: string[] = [], early: string[] = [];
       let ends = "nothing";
       name.style.flex = "none";

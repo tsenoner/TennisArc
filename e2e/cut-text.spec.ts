@@ -2,8 +2,8 @@
 // and for anything that holds something wider than itself, through every state a visitor can put the page
 // in: the lenses, the cards, the search, a zoomed section, Help.
 // The draws carry the longest names of the tour (Auger-Aliassime, Davidovich Fokina), on purpose.
-import { PLAYERS, click, expect, fontOf, open, press, test, type Draw, type Font } from "./support/app";
-import { only } from "./support/known";
+import { PLAYERS, click, expect, firstShown, fontOf, open, press, test, type Draw, type Font } from "./support/app";
+import { narrowCard, only, pinned, type Pinned } from "./support/known";
 import { ALL_SCREENS, SCREENS, onScreen, type ScreenName } from "./support/viewports";
 
 /** Where a finding is: on a screen. The tablet held upright is two places. While its side column is left
@@ -20,7 +20,7 @@ type Place = ScreenName | "tab, narrow card";
  *  The rooms under `liberation` are Apple's: that run cannot be had on a Mac, and a rehearsal of it with
  *  Arimo, which has Liberation's widths, found these with more room (the figures are narrower), and the
  *  others not at all. */
-interface Finding { finding: RegExp; room: Partial<Record<Font, Partial<Record<Draw, Partial<Record<Place, number>>>>>> }
+type Finding = Pinned<Partial<Record<Font, Partial<Record<Draw, Partial<Record<Place, number>>>>>>>;
 const KNOWN = {
   // A player's road gives the score what it needs and the opponent's name the rest. Beside the longest
   // scores of the finished draw that is less than the name. On the champion's road, "Kecmanović" beside
@@ -80,18 +80,14 @@ for (const screen of SWEPT) {
          *  excuse has outlived its fault and would hide the next one. */
         const sweep = async (state: string, ...may: Finding[]): Promise<void> => {
           const { found, side } = await page.evaluate(() => ({ found: window.e2e.cutText(), side: window.e2e.sideColumn() }));
-          const place: Place = screen === "tab" && side.card && side.width === 640 ? "tab, narrow card" : screen;
-          const known = may.flatMap(({ finding, room }) => {
-            const atLeast = room[font]?.[draw]?.[place];
-            return atLeast === undefined ? [] : [{ finding, atLeast }];
-          });
-          only(found, known, "cut text", state);
+          const place: Place = screen === "tab" && narrowCard(side) ? "tab, narrow card" : screen;
+          only(found, pinned(may, (room) => room[font]?.[draw]?.[place]), "cut text", state);
         };
 
         await open(page);
         await sweep("as opened");
 
-        await press(page, page.locator('[data-action="find-player"]').locator("visible=true").first());
+        await press(page, firstShown(page, '[data-action="find-player"]'));
         await page.locator(".find-input").fill("a");
         await expect(page.locator(".find-opt").first()).toBeVisible();
         // a suggestion's name holds the typed letters in bold: a box with elements in it, judged all the same
@@ -133,10 +129,12 @@ for (const screen of SWEPT) {
         await expect(page.locator(".ct-expand")).toHaveCount(1);
         await sweep("a nation's players");
 
-        await press(page, page.locator('[data-action="toggle-help"]').locator("visible=true").first());
+        await press(page, firstShown(page, '[data-action="toggle-help"]'));
         await expect(page.locator(".help-sheet")).toBeVisible();
-        const closed = page.locator(".help-sheet details:not([open]) > summary");
-        while (await closed.count()) await press(page, closed.first());
+        // (opened as they are marked up, not pressed one by one: that a section opens under a press is
+        // behaviour.spec.ts's to see, and this state is only looked at)
+        await page.locator(".help-sheet details:not([open])").evaluateAll((all) => all.forEach((section) => { (section as HTMLDetailsElement).open = true; }));
+        await expect(page.locator(".help-sheet details:not([open])"), "sections of Help that are still closed").toHaveCount(0);
         await sweep("Help, with every section open");
       });
     });

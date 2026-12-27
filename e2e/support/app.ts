@@ -18,18 +18,13 @@ export const SHOTS = "e2e/.output/screenshots";
  *  "Fonts"). */
 const FONT_DIR = process.env.E2E_FONT_DIR;
 
-/** Whether this run's text is in a wide font: on the Linux CI runner WebKit falls back to DejaVu Sans, much
- *  wider than Apple's font or Chromium's fallback (README, "Fonts"), and a rehearsal of that run has the
- *  same font. A finding that is there in such a font alone is excused there alone. */
-export const wideFont = (browserName: string): boolean => (process.platform === "linux" || !!FONT_DIR) && browserName === "webkit";
-
-/** The font a run's text is in, where the known findings differ by it. On a Mac both engines draw Apple's.
- *  On the CI runner WebKit draws DejaVu Sans, which is much wider (wideFont()), and Chromium draws
- *  Liberation Sans, whose letters and figures are a little narrower than Apple's. A rehearsal, which is a
- *  run that is given its font as files, is taken for the CI run of its engine. */
+/** The font a run's text is in, where the known findings differ by it (README, "Fonts"). On a Mac both
+ *  engines draw Apple's. On the Linux CI runner WebKit falls back to DejaVu Sans, which is much wider, and
+ *  Chromium to Liberation Sans, whose letters and figures are a little narrower than Apple's. A rehearsal,
+ *  which is a run that is given its font as files, is taken for the CI run of its engine. */
 export type Font = "apple" | "liberation" | "dejavu";
-export const fontOf = (browserName: string): Font =>
-  wideFont(browserName) ? "dejavu" : process.platform === "linux" || FONT_DIR ? "liberation" : "apple";
+const asOnCI = process.platform === "linux" || !!FONT_DIR;
+export const fontOf = (browserName: string): Font => (!asOnCI ? "apple" : browserName === "webkit" ? "dejavu" : "liberation");
 
 /** Write the whole page in DejaVu Sans, the wheel's own text too, and hold the page's data back until the
  *  font is in: the app measures text when it draws, so nothing may be drawn in the machine's font first. */
@@ -52,7 +47,7 @@ async function rehearseFont(context: BrowserContext, dir: string): Promise<void>
     };
     if (!put()) new MutationObserver((_, seen) => { if (put()) seen.disconnect(); }).observe(document, { childList: true, subtree: true });
   });
-  // registered last, so asked first: the stand-ins and the real files answer once the font is there
+  // (registered after every stand-in, so asked first: they and the real files answer once the font is there)
   await context.route("**/data/**", async (route) => {
     await route.request().frame().waitForFunction(() => (window as unknown as { e2eFont?: boolean }).e2eFont === true);
     await route.fallback();
@@ -78,10 +73,7 @@ function startClockAt(nowMs: number): void {
  *  instead, and the test saw another draw than the one it names. */
 export async function stage(context: BrowserContext, draw: Draw | null): Promise<() => string[]> {
   await context.addInitScript(installProbes);
-  if (!draw) {
-    if (FONT_DIR) await rehearseFont(context, FONT_DIR);
-    return () => [];
-  }
+  if (!draw) return () => [];
   await context.addInitScript(startClockAt, NOW_MS);
   const stand = served(draw);
   const due: string[] = [], asked = new Set<string>();
@@ -96,7 +88,6 @@ export async function stage(context: BrowserContext, draw: Draw | null): Promise
     // the current game is asked for only while a match in play is on the card
     await context.route("**/api/pbp*", (route) => route.fulfill({ json: { home: "30", away: "40" } }));
   }
-  if (FONT_DIR) await rehearseFont(context, FONT_DIR);
   return () => due.filter((what) => !asked.has(what));
 }
 
@@ -115,6 +106,8 @@ export const test = base.extend<{ draw: Draw | null }>({
   draw: ["done", { option: true }],
   context: async ({ context, draw }, use) => {
     const unasked = await stage(context, draw);
+    // after the stand-ins: the route that holds the data back for the font is registered last, so asked first
+    if (FONT_DIR) await rehearseFont(context, FONT_DIR);
     await use(context);
     expect(unasked(), "stand-ins the page never asked for").toEqual([]);
   },
@@ -155,7 +148,7 @@ export async function open(page: Page, path: string = DRAW_PATH): Promise<void> 
 export const boxOf = (page: Page, selector: string): Promise<string> =>
   page.locator(selector).first().evaluate((e) => {
     const r = e.getBoundingClientRect();
-    return [r.x, r.y, r.width, r.height].map((n) => Math.round(n * 10) / 10).join(" ");
+    return [r.x, r.y, r.width, r.height].map((n) => Math.round(n * 10) / 10).join(" "); // (not window.e2e: the smoke check runs this against production too)
   });
 
 /** The middle of an arc on screen. */
@@ -180,10 +173,9 @@ const inTheWay = async (control: Locator): Promise<string> => {
   if (!(await control.count())) return `nothing on the page is ${control}`;
   return control.first().evaluate((el) => {
     el.scrollIntoView({ block: "center", inline: "center", behavior: "instant" });
-    const named = (e: Element): string => e.tagName.toLowerCase() + [...e.classList].map((c) => `.${c}`).join("")
-      + (e instanceof HTMLElement && e.dataset.region ? `[data-region="${e.dataset.region}"]` : "");
-    const label = (el.getAttribute("aria-label") ?? el.textContent ?? "").trim().replace(/\s+/g, " ").slice(0, 24);
-    const who = `${named(el)} "${label}"`;
+    // (a part of the page that has no class of its own is told by its region)
+    const named = (e: Element): string => window.e2e.named(e) + (e instanceof HTMLElement && e.dataset.region ? `[data-region="${e.dataset.region}"]` : "");
+    const who = window.e2e.label(el);
     const box = el.getBoundingClientRect(), x = Math.round(box.left + box.width / 2), y = Math.round(box.top + box.height / 2);
     if (!box.width || !box.height) return `${who} is not shown: it has no box`;
     const hit = document.elementFromPoint(x, y);
@@ -225,13 +217,13 @@ export async function pressCorner(page: Page, place: "tl" | "tr" | "bl" | "br"):
   const at = await page.evaluate((place) => {
     const box = document.querySelector(`.corner.${place} .corner-name`)!.getBoundingClientRect();
     const y = place[0] === "t" ? box.top + 5 : box.bottom - 5;
-    const said = (hit: Element | null): string => (hit ? `${hit.tagName.toLowerCase()}.${hit.getAttribute("class")}` : "nothing");
     for (let inward = 6; inward <= Math.min(24, box.width - 6); inward += 6) {
       const x = place[1] === "l" ? box.left + inward : box.right - inward;
       if (document.elementFromPoint(x, y)?.closest(`.corner.${place}`)) return { x, y, answers: null };
     }
     const x = place[1] === "l" ? box.left + 6 : box.right - 6;
-    return { x, y, answers: said(document.elementFromPoint(x, y)) };
+    const hit = document.elementFromPoint(x, y);
+    return { x, y, answers: hit ? window.e2e.named(hit) : "nothing" };
   }, place);
   if (at.answers) throw new Error(`the ${place} corner does not take a press where its name is written (${Math.round(at.x)}, ${Math.round(at.y)}): ${at.answers} answers there`);
   await pressAt(page, at.x, at.y);
