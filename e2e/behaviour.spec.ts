@@ -72,6 +72,9 @@ const STATE = {
   nation: "with a nation's players",
   menu: "with the draw menu open",
   search: "with the search open and its suggestions",
+  // (these two are the wheel test's own to reach, from the search: the others are walk()'s)
+  found: "with the match of a player found in the search",
+  shut: "with that card put away by its close button",
   help: "with Help open",
 } as const;
 type State = (typeof STATE)[keyof typeof STATE];
@@ -97,38 +100,45 @@ const lensIs = (page: Page, dim: "time" | "seed" | "country", after: string): Pr
 
 /** Take one page through every state, one change at a time, and call `at` in each with the controls that
  *  state is about. Every change is made with a real press: a tap where the screen is touched, a click of the
- *  mouse where it is not. `at` may leave the search by picking a player in it. The walk ends with Help open. */
-async function walk(page: Page, screen: ScreenName, draw: Draw, at: (state: State, of: string) => Promise<void>): Promise<void> {
+ *  mouse where it is not; and one with a key, Escape on the match card. `kept` is what was scrolled just
+ *  before the change, in the states that a press on the wheel itself or a key brings: neither scrolls
+ *  anything, so there it has to be the same afterwards. The other states are left out of that, because a
+ *  real press on a control below the fold scrolls to it first, and the app scrolls back up to the wheel
+ *  when a row is picked. `at` may leave the search by picking a player in it. The walk ends with Help open. */
+async function walk(page: Page, screen: ScreenName, draw: Draw, at: (state: State, of: string, kept?: string) => Promise<unknown>): Promise<void> {
   await at(STATE.opened, '[data-region="header"] :is(a, button)');
 
   // Zoomed in comes first, on a page that nothing has scrolled yet. The wheel then shows a part of the draw,
   // and its corners are the ways out: they are measured here, and once a narrow screen has been scrolled
   // down to its list and back, the WebKit this suite runs has the stage's scrollbar over their outer edge
   // (pressCorner in support/app.ts). The way back is the corner that says "Full draw".
-  await zoomIn(page, "tr");
+  let kept = await zoomIn(page, "tr");
   await settled(page);
-  await at(STATE.zoomed, ".chart nav .corner");
+  await at(STATE.zoomed, ".chart nav .corner", kept);
   await pressCorner(page, "tl");
   await expect(page.locator(".chart nav"), 'the corners of a zoomed wheel (.chart nav), after a press on "Full draw"').toHaveCount(0);
   await settled(page);
 
-  await pressArc(page, ARC);
+  kept = await pressArc(page, ARC);
   await expect(page.locator(".match-card"), `match cards after a press on ${ARC}`).toHaveCount(1);
-  await at(STATE.match, ".match-card :is(a, button)");
+  await at(STATE.match, ".match-card :is(a, button)", kept);
   if (draw === "mid") {
     // a match in play: its card is written to in place as the points arrive
-    await pressArc(page, LIVE);
+    kept = await pressArc(page, LIVE);
     await expect(page.locator(".match-card .mc-live"), `cards of a match in play (.mc-live) after a press on ${LIVE}`).toHaveCount(1);
     await expect(page.locator('.mc-pts[data-side="p1"]'), "the first player's points on the card of a match in play").toHaveText(/\d/);
-    await at(STATE.live, ".match-card :is(a, button)");
+    await at(STATE.live, ".match-card :is(a, button)", kept);
     // and one that has been played, as every match of the finished draw has: the card with the most on it
-    await pressArc(page, PLAYED);
+    kept = await pressArc(page, PLAYED);
     await expect(page.locator(".match-card .mc-won"), `winners marked on the card (.mc-won) after a press on ${PLAYED}`).toHaveCount(1);
-    await at(STATE.played, ".match-card :is(a, button)");
+    await at(STATE.played, ".match-card :is(a, button)", kept);
   }
-  await press(page, page.locator(".card-close"));
-  await expect(page.locator(".match-card"), "match cards after a press on the card's close button").toHaveCount(0);
-  await at(STATE.closed, '[data-region="list"] button');
+  // A card is put away in two ways. This one goes with Escape; the test of the wheel puts a later one away
+  // with its close button (STATE.shut).
+  kept = await page.evaluate(() => window.e2e.scrolled());
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".match-card"), "match cards after Escape").toHaveCount(0);
+  await at(STATE.closed, '[data-region="list"] button', kept);
 
   // a row of the list picks its player: their card, and on a tall screen the page scrolls back to the wheel
   await press(page, page.locator(".lb-row").first());
@@ -289,12 +299,15 @@ for (const screen of ALL_SCREENS) {
          *  it. What is drawn is the wheel's own size and how far the arcs stop short of the box on each
          *  side: a wheel can keep its box and be drawn smaller in it. */
         const look = (of: string, corners: boolean) => page.evaluate(async ([of, corners]) => {
-          await window.e2e.frames(2); // once the last press is laid out and painted
+          // once the last press is laid out and painted, and a scroll it started has come to rest: what
+          // is on screen to be measured is then the same on every run
+          await window.e2e.rested();
           const chart = document.querySelector(".chart")!, stage = document.querySelector(".stage")!;
           const r = chart.getBoundingClientRect(), { px, scale, short } = window.e2e.drawn();
           const place = [r.x + stage.scrollLeft + scrollX, r.y + stage.scrollTop + scrollY, r.width, r.height].map((n) => Math.round(n * 10) / 10);
           return {
             box: `at ${place[0]}, ${place[1]} on the page, ${place[2]} by ${place[3]}px`,
+            scrolled: window.e2e.scrolled(),
             sides: `${px}px at ${scale} screen pixels a unit, stopping ${short.left}px short of its box on the left, ${short.right}px on the right, ${short.bottom}px below`,
             top: short.top, zoomed: !!chart.querySelector("nav"),
             found: window.e2e.targets(of, corners),
@@ -306,8 +319,12 @@ for (const screen of ALL_SCREENS) {
         }, [of, corners] as const);
         type Look = Awaited<ReturnType<typeof look>>;
         let before: Look;
-        const held = (now: Look, state: State) => {
+        const held = (now: Look, state: State, kept?: string) => {
           expect.soft(now.box, `the wheel's box, ${state}`).toBe(before.box);
+          // On the page, because a real press on the list scrolls it. After a press on the wheel itself, or
+          // a key, nothing is scrolled that was not before: there the wheel is where it was on the screen.
+          if (kept !== undefined)
+            expect.soft(now.scrolled, `what is scrolled, ${state}: a press on the wheel or a key scrolls nothing, so the wheel stays where it is on the screen`).toBe(kept);
           expect.soft(now.sides, `the wheel as it is drawn, ${state}`).toBe(before.sides);
           // The upper side is where the wheel opens for the names of its rounds, so the highest point of
           // its rim is not drawn. How much is missing depends on the rings: the full draw's stay as they
@@ -377,12 +394,12 @@ for (const screen of ALL_SCREENS) {
         // where it was and drawn as it was, and can everything that shows be pressed. The page is taken as
         // the browser left it after each press, which is what a visitor has: nothing here makes it lay the
         // page out again.
-        await walk(page, screen, draw, async (state, of) => {
+        const seen = async (state: State, of: string, kept?: string): Promise<Look> => {
           // the wheel's corners are measured where they are what the state is about: the four quarters of
           // the full draw, and the ways out of a zoomed section
           const corners = state === STATE.opened || state === STATE.zoomed;
           const now = await look(of, corners);
-          if (state === STATE.opened) before = now; else held(now, state);
+          if (state === STATE.opened) before = now; else held(now, state, kept);
           check(now, state, of, corners);
           expect.soft(now.wider, `what holds something wider than itself, ${state}`).toEqual([]);
           if (state === STATE.match) {
@@ -405,8 +422,21 @@ for (const screen of ALL_SCREENS) {
             await press(page, page.locator(".find-opt").nth(1));
             await expect(page.locator(".find"), "the search, after a press on a suggestion").toHaveCount(0);
             await expect(page.locator(`.match-card .mc-name[data-player="${picked}"]`), "the card of the player pressed in the search").toHaveCount(1);
+            // The app scrolls back up to the wheel and the card now, and in WebKit that scroll is lost
+            // some of the time when the match found is being played (README, "What the presses and the
+            // walk do not see"). So the wheel is brought back here, as before a press on it: what is on
+            // screen to be measured is then the card, on every run.
+            await page.evaluate(() => window.e2e.wheelBack());
+            await seen(STATE.found, ".match-card :is(a, button)");
+            // This card goes with its close button, where the first went with Escape: the wheel has to be
+            // left alone either way.
+            await press(page, page.locator(".card-close"));
+            await expect(page.locator(".match-card"), "match cards after a press on the card's close button").toHaveCount(0);
+            await seen(STATE.shut, '[data-region="list"] button');
           }
-        });
+          return now;
+        };
+        await walk(page, screen, draw, seen);
         // a section of Help is a control like any other: the first one that is closed opens under a press
         const closed = await page.locator(".help-sec").evaluateAll((all) => all.findIndex((section) => !(section as HTMLDetailsElement).open));
         const section = page.locator(".help-sec").nth(closed);
