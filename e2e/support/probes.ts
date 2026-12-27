@@ -282,7 +282,7 @@ export function installProbes(): void {
       if (!onScreen(x, y) || !inSight(e, x, y)) return [];
       if (!own(x, y)) {
         const hit = document.elementFromPoint(x, y)!, control = hit.closest(CONTROLS);
-        return overPage(control ?? hit, e) ? [] : [`${label(e)} takes no press at its middle: ${control ? label(control) : named(hit)} answers there`];
+        return overPage(control ?? hit, e, y) ? [] : [`${label(e)} takes no press at its middle: ${control ? label(control) : named(hit)} answers there`];
       }
       const reach = least / 2 - 2;
       for (const [dx, dy] of [[-reach, 0], [reach, 0], [0, -reach], [0, reach]]) {
@@ -293,7 +293,7 @@ export function installProbes(): void {
         const hit = document.elementFromPoint(x + dx, y + dy);
         if (!hit || e.contains(hit)) continue;
         const control = hit.closest(CONTROLS), other = control ?? hit;
-        if (overPage(other, e)) continue;
+        if (overPage(other, e, y + dy)) continue;
         // how much of it does answer, pixel by pixel along that line through its middle
         const from = Math.round(dx ? r.left : r.top), to = Math.round(dx ? r.right : r.bottom);
         let can = 0;
@@ -773,15 +773,26 @@ export function installProbes(): void {
     return true;
   };
 
-  /** Whether one element lies over another on purpose: it is in one of the things the app lays over the
-   *  page, and the other is not in there with it. They are named, each with what it is placed by: the lens
-   *  bar, which stays put while its list scrolls under it (sticky); the draw menu (a z-index of its own);
-   *  the search and Help, each with the scrim behind it (fixed). Anything else that lies over a control is
-   *  reported, however it is placed: one that is meant to has to be added here. */
+  /** Whether one element lies over another on purpose, at a height `y` of the screen: it is in one of the
+   *  things the app lays over the page, and the other is not in there with it. They are named, each with
+   *  what it is placed by: the lens bar, which stays put while its list scrolls under it (sticky); the draw
+   *  menu (a z-index of its own); the search and Help, each with the scrim behind it (fixed). Anything else
+   *  that lies over a control is reported, however it is placed: one that is meant to has to be added here.
+   *  The lens bar is over the page only as far as its list has been scrolled under it. Its own place among
+   *  what scrolls is at the top of what the side column holds (or under whatever stands before it there),
+   *  and there nothing else may be: so it is let through from the foot of that place down, and with nothing
+   *  scrolled that is nowhere. */
   const OVERLAYS = ".lens, .dd-pop, .find, .find-scrim, .help-sheet, .help-scrim";
-  const overPage = (over: Element, under: Element): boolean => {
+  const overPage = (over: Element, under: Element, y: number): boolean => {
     const layer = over.closest(OVERLAYS);
-    return !!layer && !layer.contains(under);
+    if (!layer || layer.contains(under)) return false;
+    if (!layer.matches(".lens")) return true;
+    const holder = layer.parentElement!, before = layer.previousElementSibling;
+    // (the side column scrolls where it is beside the wheel; where it is under the wheel it moves with the stage)
+    const top = before ? before.getBoundingClientRect().bottom
+      : holder.getBoundingClientRect().top + holder.clientTop + parseFloat(getComputedStyle(holder).paddingTop) - holder.scrollTop;
+    // (half a pixel: where the bar stops and where its list starts are the same place, give or take a rounding)
+    return y >= top + layer.getBoundingClientRect().height - 0.5;
   };
 
   /** The side, in whole pixels, of the largest square in which every point answers for a control: what
