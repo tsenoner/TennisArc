@@ -33,3 +33,42 @@ jobs:
       # shebang (so the executable bit is exercised) and asserts the committed public/data seed's
       # manifest lists exactly the snapshots on disk.
       - run: pnpm test
+  # The browser suite (e2e/README.md): the built app in Chromium and WebKit, on screens from a small phone
+  # to a wide desktop. A job of its own, so the unit tests above answer without waiting for two browsers.
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # The two engines, and the system libraries and fonts they need on a bare runner.
+      - run: pnpm exec playwright install --with-deps chromium webkit
+      # Builds the app itself (playwright.config.ts: webServer) and serves it with `vite preview`.
+      - run: pnpm e2e
+      # What the suite saw, for a person to look at: never compared against a stored picture. Kept on a
+      # failed run too, when it matters most. The folder's name starts with a dot, which the upload
+      # leaves out unless told otherwise.
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: e2e-screenshots
+          path: e2e/.output/screenshots
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: e2e-report
+          path: |
+            e2e/.output/report
+            e2e/.output/results
+          include-hidden-files: true
+          retention-days: 14
