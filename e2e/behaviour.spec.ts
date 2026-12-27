@@ -394,6 +394,8 @@ for (const screen of ALL_SCREENS) {
         // region fills and whenever it empties. It is excused where the column is measured as the finding
         // says, before the page is laid out afresh: 640px wide with a card in it, 804px without one. A
         // WebKit that does not leave the column so has nothing to excuse, and anything it reports is new.
+        // And it is a WebKit in which the fault is gone: that fails here too, in words that say which
+        // excuses to take away, because the ones in the two other files only go quiet.
         const stale: Partial<Record<State, Known>> = screen === "tab" && browserName === "webkit"
           ? { [STATE.match]: KNOWN.cardFills, [STATE.closed]: KNOWN.cardEmpties, [STATE.player]: KNOWN.cardFills, [STATE.nation]: KNOWN.cardEmpties }
           : {};
@@ -404,6 +406,10 @@ for (const screen of ALL_SCREENS) {
           });
           const known = stale[state], left = known === KNOWN.cardFills ? narrowCard(side) : stillWide(side);
           only(found, known && left ? [known] : [], "what a fresh layout moves or resizes", state);
+          if (known) expect.soft(left ? "left stale" : `as its styles say, ${side.width}px wide ${side.card ? "with a card in it" : "without a card"}`,
+            `the side column of the tablet held upright, ${state}, where WebKit has left it stale until now (README, Known findings, 7). ` +
+            "Found as its styles say, the fault is fixed: take KNOWN.cardFills and KNOWN.cardEmpties away from this file, " +
+            'the "tab, narrow card" rooms from cut-text.spec.ts and names.spec.ts, and the entry from e2e/README.md').toBe("left stale");
         });
       });
 
