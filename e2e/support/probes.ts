@@ -19,7 +19,9 @@ export interface TargetReport {
    *  of 42px at most (its box is 122x122, cut along the wheel's rim)'. */
   small: string[];
   /** Controls of which another control takes a part: 'button.theme "Switch to light theme" is covered by
-   *  button.help "Help": 28px of its 44px can be pressed across, where 44px are needed'. */
+   *  button.help "Help": 28px of its 44px can be pressed across, where 44px are needed'. And controls that
+   *  take no press at all where they show: 'a.brand "TennisArc home" takes no press at its middle:
+   *  header.controls answers there'. */
   covered: string[];
   /** How many of the controls measured are the ones that were asked about. */
   among: number;
@@ -250,16 +252,21 @@ export function installProbes(): void {
       const r = corner.getBoundingClientRect(), side = pressSquare(corner, least);
       if (side < least) small.push(`${label(corner)} takes a press in a square of ${side}px at most (its box is ${Math.round(r.width)}x${Math.round(r.height)}, cut along the wheel's rim)`);
     }
-    // A box of the right size is not enough when something lies over a part of it. For every control that
-    // can be pressed at all (its middle answers for it), the square of the least size round its middle
-    // has to be its own as well: asked at the middle of each of that square's four sides, two pixels in,
+    // A box of the right size is not enough when something lies over it, or over a part of it. A control's
+    // middle has to answer for it, and the square of the least size round its middle has to be its own as
+    // well: asked at the middle of each of that square's four sides, two pixels in,
     // since a browser answers for whole pixels and a box may begin part of the way into one. What answers
     // there may be something laid over the page on purpose (overPage, below); nothing else may, be it
     // another control or a part of the page that only lies there.
     const covered = controls.flatMap((e) => {
       const r = e.getBoundingClientRect(), x = Math.round(r.left + r.width / 2), y = Math.round(r.top + r.height / 2);
       const own = (x: number, y: number): boolean => e.contains(document.elementFromPoint(x, y));
-      if (!onScreen(x, y) || !own(x, y)) return [];
+      // its middle first: a control that something lies right over takes no press at all
+      if (!onScreen(x, y) || !within(e, x, y)) return [];
+      if (!own(x, y)) {
+        const hit = document.elementFromPoint(x, y)!, control = hit.closest('button, summary, [role="option"], input, a[href]');
+        return overPage(control ?? hit, e) ? [] : [`${label(e)} takes no press at its middle: ${control ? label(control) : named(hit)} answers there`];
+      }
       const reach = least / 2 - 2;
       for (const [dx, dy] of [[-reach, 0], [reach, 0], [0, -reach], [0, reach]]) {
         // not its own to begin with (a control under the least size is told above), off the screen, or
