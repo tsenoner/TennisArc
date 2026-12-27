@@ -8,8 +8,8 @@ import { ALL_SCREENS, SCREENS, onScreen, type ScreenName } from "./support/viewp
 
 /** Where a finding is: on a screen. The tablet held upright is two places. While its side column is left
  *  640px wide with a card in it (README, Known findings, 7) the card is 300px wide, not the 382px its styles
- *  give it, and a name on it has 82px less. That is WebKit's doing today, on a Mac; whether it is so is
- *  measured at each sweep, not taken from the engine's name. */
+ *  give it, and a name on it has 82px less. That is WebKit's doing today, on a Mac and on the CI runner;
+ *  whether it is so is measured at each sweep, not taken from the engine's name. */
 type Place = ScreenName | "tab, narrow card";
 
 /** Findings on the app as it is, each left for a fix of its own (e2e/README.md, "Known findings"): the
@@ -17,9 +17,9 @@ type Place = ScreenName | "tab, narrow card";
  *  less room than that is cut worse than the finding says, and is reported like anything new. Nothing here
  *  is a general allowance: a font, a draw or a place that is not listed gets no excuse, and each finding is
  *  handed to the one sweep that finds it. Take each away with its fix.
- *  The rooms under `liberation` are Apple's: that run cannot be had on a Mac, and a rehearsal of it with
- *  Arimo, which has Liberation's widths, found these with more room (the figures are narrower), and the
- *  others not at all. */
+ *  The rooms under `liberation` are the CI runner's own, read from the log of its Chromium job (README,
+ *  "Known findings"). A rehearsal with Arimo, which has Liberation's widths, finds the same rooms, and the
+ *  other findings not at all: the figures are narrower than Apple's, so a name has more room. */
 type Finding = Pinned<Partial<Record<Font, Partial<Record<Draw, Partial<Record<Place, number>>>>>>>;
 const KNOWN = {
   // A player's road gives the score what it needs and the opponent's name the rest. Beside the longest
@@ -29,7 +29,7 @@ const KNOWN = {
     finding: /^CUT span\.road-who: "Kecmanović" \(\d+px in (\d+)px\)$/,
     room: {
       apple: { done: { se: 52, "tab, narrow card": 64 } },
-      liberation: { done: { se: 52 } },
+      liberation: { done: { se: 76 } },
       dejavu: { done: { se: 44, small: 84, "tab, narrow card": 56 } },
     },
   },
@@ -45,7 +45,7 @@ const KNOWN = {
     finding: /^CUT span\.road-who: "Auger-Aliassime 3" \(\d+px in (\d+)px\)$/,
     room: {
       apple: { done: { se: 21, small: 61, phone: 91, tab: 115, "tab, narrow card": 33, tabland: 121 } },
-      liberation: { done: { se: 21, small: 61, phone: 91 } },
+      liberation: { done: { se: 44, small: 84, phone: 114 } },
       dejavu: { done: { se: 22, small: 62, phone: 92, land: 144, tab: 116, "tab, narrow card": 34, tabland: 122 } },
     },
   },

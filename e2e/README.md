@@ -164,8 +164,8 @@ longer finds its fault fails the test, so it cannot outlive the fix. Take the pa
 
 What a run excused is in its report, as "known finding" annotations on the test. A finding that is pinned
 at a number (the room a cut name has, a corner's square) is in a CI job's log as well, with the number
-that runner measured: the pins for Liberation Sans were rehearsed with Arimo, and that log is where the
-runner's own figures can be read.
+that runner measured (`gh run view --log --job <id> | grep 'known finding'`). That log is where the pins
+for the runner's two fonts come from: it is the one place its own figures can be read.
 
 1. **A player's road: the opponent's name beside a long score** (`KNOWN.roadFiveSets` and
    `KNOWN.roadFourSets` in `cut-text.spec.ts`). A row of the road gives the score the room it needs and
@@ -178,12 +178,11 @@ runner's own figures can be read.
    - WebKit on the CI runner (DejaVu Sans), where the name needs 105px: 44px on the 320px screen, 84px on
      the 360px one, 56px on the tablet's narrow card. On the 320px screen the final's row loses its seed
      too: "Zverev 2" beside four sets and a tiebreak, 80px in 72px.
-   - Chromium on the CI runner (Liberation Sans), rehearsed with Arimo: 94px in 76px on the 320px screen,
-     and nowhere else.
+   - Chromium on the CI runner (Liberation Sans): 94px in 76px on the 320px screen, and nowhere else. A
+     rehearsal with Arimo finds the same.
 
    Each excuse holds the room the name has there. A name with less is cut worse than this says and is
-   reported; with more, it is still the finding. For CI's Chromium the room is pinned at Apple's 52px,
-   under the 76px of the rehearsal, because the runner's own figures have not been seen.
+   reported; with more, it is still the finding.
 2. **A search suggestion on one line, in a wide font** (`KNOWN.suggestion` in `cut-text.spec.ts`). On a
    screen wider than 560px a suggestion is one line: flag, name, where the player stands. "Alejandro
    Davidovich Fokina" needs 214px in DejaVu Sans and has 208px beside "In the fourth round" (the draw in
@@ -205,9 +204,9 @@ runner's own figures can be read.
    one, 115px on the tablet held upright (33px on its narrow card) and 121px on the tablet held
    sideways, in both engines. In DejaVu Sans it needs 149px and has 22px, 62px, 92px, 144px on the
    phone held sideways, 116px on the tablet (34px on its narrow card) and 122px on the tablet held
-   sideways. In Arimo it needs 129px and has 44px, 84px and 114px on the three phones, and fits on the
-   tablet; for CI's Chromium the three are pinned at Apple's rooms, as in 1. On the desktops the card
-   is 440px wide and the name fits in every font.
+   sideways. In Liberation Sans, on the CI runner as in a rehearsal with Arimo, it needs 129px and has 44px,
+   84px and 114px on the three phones, and fits on the tablet. On the desktops the card is 440px wide
+   and the name fits in every font.
 
 5. **The card of the longest match: the last form of a name, cut** (`KNOWN.fiveSets` in
    `names.spec.ts`). Found when the look began to open the finished draw's longest match: the fourth
@@ -238,13 +237,12 @@ runner's own figures can be read.
    and the same the other way round, 804px at 8 to 640px at 90, in the two where the region has just
    emptied (the card closed, a nation picked, which lets the player go). A card that takes another card's
    place, the live match's or the played one's, leaves nothing stale. Seen in Playwright's WebKit on a
-   Mac, with a finished draw and with one in play. This is what is behind the tablet cases of 1, 3, 4
-   and 5.
+   Mac and on the CI runner, with a finished draw and with one in play. This is what is behind the tablet
+   cases of 1, 3, 4 and 5.
    The excuse follows the fault and not the engine's name alone: in each of those four states the column
    is measured before the page is laid out afresh (`window.e2e.sideColumn()`), and the finding is expected
    where it is 640px wide with a card in it, or 804px wide without one. A WebKit that does not leave the
-   column so, as the CI runner's may not, has nothing excused, and whatever the check reports there is
-   new. The same measurement decides the tablet's place in 1, 3, 4 and 5. What that costs: where the
+   column so has nothing excused, and whatever the check reports there is new. The same measurement decides the tablet's place in 1, 3, 4 and 5. What that costs: where the
    column is found as its styles say, nothing says that the excuse is no longer needed. Take it away
    when the fix is in.
    What the excuse hides: a finding names the outermost element that changed, and everything in the side

@@ -11,7 +11,8 @@ import { ALL_SCREENS, NARROW_SIDE, SCREENS, onScreen, type ScreenName } from "./
 /** Where a finding is: on a screen, or in the 300px side column beside the wheel. The tablet held upright
  *  is two places. While its side column is left 640px wide with a card in it (README, Known findings, 7) the
  *  card is 300px wide, not the 382px its styles give it, and a name on it has 82px less. That is WebKit's
- *  doing today, on a Mac; whether it is so is measured at each look, not taken from the engine's name. */
+ *  doing today, on a Mac and on the CI runner; whether it is so is measured at each look, not taken from the
+ *  engine's name. */
 type Place = ScreenName | "tab, narrow card" | "beside the wheel";
 
 /** Findings on the app as it is, each left for a fix of its own (e2e/README.md, "Known findings"): the
