@@ -22,6 +22,9 @@ export interface NameReport {
   /** What each box shows, in the order of the page: "Davidovich Fokina", or "D-Fokina" where that is all
    *  the line holds. */
   shown: string[];
+  /** The boxes with something after the name on its line, each as its row and what follows it there:
+   *  "button.row.ct-pl span.sp-rd". Only these were looked at for a name running into its neighbour. */
+  beside: string[];
 }
 export interface WheelReport {
   /** The side of the wheel's square on screen, and screen pixels per unit of its drawing (1 when px-true). */
@@ -145,7 +148,7 @@ export function installProbes(): void {
   };
 
   const names: Probes["names"] = () => {
-    const problems: string[] = [], showing: string[] = [];
+    const problems: string[] = [], showing: string[] = [], beside: string[] = [];
     let boxes = 0;
     for (const box of document.querySelectorAll<HTMLElement>(".fit")) {
       if (!shown(box)) continue;
@@ -178,11 +181,23 @@ export function installProbes(): void {
       // the form that shows has to be whole: after the last one there is only an ellipsis
       const needs = whole ? 0 : lineWidth(box, form);
       if (needs > has + 1) problems.push(`SHORT NAME CUT ${where} "${form}" ${room(needs, has)}`);
-      // in a list row, what follows the name: its figures, or its bar
-      const next = box.parentElement!.classList.contains("row-who") ? box.closest("button")?.querySelector(".sp-meta, .bar") : null;
-      if (next && b.right > next.getBoundingClientRect().left + 0.5) problems.push(`OVERLAP ${where} "${full.textContent}"`);
+      // What follows the name on its line, wherever the name is: the next thing in its row that can be seen
+      // and stands on the same line. Its bar in the court-time list, its figures in the seed list, the round
+      // in a nation's list, the seed, the tick or the first set on the match card. ("unseeded" is in the
+      // row too, but under the name, not on its line.)
+      const row = box.closest("li, tr") ?? box.closest("button") ?? box;
+      const next = [...row.querySelectorAll("*")].find((e) => {
+        if (!(box.compareDocumentPosition(e) & Node.DOCUMENT_POSITION_FOLLOWING) || box.contains(e) || !shown(e) || e.closest(".sr-only")) return false;
+        const r = e.getBoundingClientRect();
+        // on the same line: more than half of the lower of the two is level with the other
+        return r.width > 0 && r.height > 0 && Math.min(b.bottom, r.bottom) - Math.max(b.top, r.top) > Math.min(b.height, r.height) / 2;
+      });
+      if (!next) continue;
+      beside.push(`${where} ${named(next)}`);
+      const into = b.right - next.getBoundingClientRect().left;
+      if (into > 0.5) problems.push(`OVERLAP ${where} "${full.textContent}" runs ${Math.round(into)}px into ${named(next)}`);
     }
-    return { boxes, problems, shown: showing };
+    return { boxes, problems, shown: showing, beside };
   };
 
   const cutText: Probes["cutText"] = () => {
