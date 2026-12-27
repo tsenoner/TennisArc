@@ -12,9 +12,9 @@ export interface ArcReport {
   cornered: number;
 }
 export interface TargetReport {
-  /** Whether the page thinks it is touched, and the smallest side a control may then have. */
+  /** Whether the page thinks it is touched, and the smallest a control may then be, each way. */
   coarse: boolean; least: number; checked: number;
-  /** Controls smaller than that: 'button.card-close "Close match" 30x30'. */
+  /** Controls narrower or lower than that: 'button.card-close "Close match" 30x44'. */
   small: string[];
 }
 export interface NameReport {
@@ -134,6 +134,9 @@ export function installProbes(): void {
   };
 
   const targets: Probes["targets"] = () => {
+    // The app's own rule (--tap in base.css): 44px under a finger. Under a pointer it is what WCAG 2.5.8
+    // asks of any control, 24px. Both are for the width as much as the height: a finger misses a narrow
+    // control as easily as a low one.
     const coarse = matchMedia("(pointer: coarse)").matches;
     const least = coarse ? 44 : 24;
     // A corner of the wheel is left out: what is pressed there is its ::before, cut along the wheel's rim,
@@ -142,7 +145,7 @@ export function installProbes(): void {
     const small = controls.flatMap((e) => {
       const r = e.getBoundingClientRect();
       const name = (e.getAttribute("aria-label") || e.textContent!.trim()).slice(0, 24);
-      return r.height < least || r.width < 24 ? [`${named(e)} "${name}" ${Math.round(r.width)}x${Math.round(r.height)}`] : [];
+      return r.height < least || r.width < least ? [`${named(e)} "${name}" ${Math.round(r.width)}x${Math.round(r.height)}`] : [];
     });
     return { coarse, least, checked: controls.length, small };
   };

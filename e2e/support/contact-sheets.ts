@@ -10,7 +10,7 @@ import { SHOTS } from "./app";
  *  it was taken, so a phone and a desktop keep their proportions side by side). */
 const SHEETS: { name: string; starts: string[]; height: number }[] = [
   { name: "phones", starts: ["done-se", "done-small", "done-phone", "mid-phone", "early-phone", "seed-phone", "country-phone", "listend-phone"], height: 760 },
-  { name: "wide-screens", starts: ["done-land", "done-tab", "done-lap", "done-desk", "done-wide", "mid-desk", "early-desk", "seed-desk", "country-desk", "nation-desk"], height: 620 },
+  { name: "wide-screens", starts: ["done-land", "done-tab", "done-tabland", "done-lap", "done-desk", "done-wide", "mid-desk", "early-desk", "seed-desk", "country-desk", "nation-desk"], height: 620 },
   { name: "match-cards", starts: ["match-", "live-", "susp-", "sched-"], height: 700 },
   { name: "zoom-and-overlays", starts: ["zoom", "player-", "menu-", "help-", "hover-"], height: 700 },
   { name: "side-column", starts: ["side-"], height: 620 },
@@ -33,7 +33,8 @@ async function contactSheets(): Promise<void> {
     for (const engine of engines) {
       const shots = readdirSync(`${SHOTS}/${engine}`).filter((f) => f.endsWith(".png")).map((f) => f.slice(0, -4)).sort();
       for (const sheet of SHEETS) {
-        const names = sheet.starts.flatMap((start) => shots.filter((shot) => shot.startsWith(start)));
+        // once each: "done-tab" is also how "done-tabland" starts
+        const names = [...new Set(sheet.starts.flatMap((start) => shots.filter((shot) => shot.startsWith(start))))];
         if (!names.length) continue;
         const page = await browser.newPage({ viewport: { width: 2400, height: 400 } });
         await page.setContent(

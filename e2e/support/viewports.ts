@@ -9,6 +9,8 @@ export const SCREENS = {
   phone: { width: 390, height: 844, dpr: 3, touch: true },
   land: { width: 844, height: 390, dpr: 3, touch: true },
   tab: { width: 820, height: 1180, dpr: 2, touch: true },
+  // the same tablet held sideways: the one touch screen wide enough for the header's bar of years and slams
+  tabland: { width: 1180, height: 820, dpr: 2, touch: true },
   lap: { width: 1280, height: 800, dpr: 1, touch: false },
   desk: { width: 1440, height: 900, dpr: 1, touch: false },
   wide: { width: 1920, height: 1080, dpr: 1, touch: false },

@@ -4,6 +4,12 @@ import type { Locator } from "@playwright/test";
 import { boxOf, click, expect, open, painted, pressArc, settled, test } from "./support/app";
 import { ALL_SCREENS, SCREENS, onScreen } from "./support/viewports";
 
+/** A finding on the app as it is, left for a fix of its own (e2e/README.md, "Known findings"). In the
+ *  header's bar the two year steps are 30px wide (header.css): enough under a pointer, which needs 24px,
+ *  and too narrow under a finger, which needs 44px. The bar shows from 900px up, and the one touch screen
+ *  that wide is the tablet held sideways: there the steps are found in every state of the page. */
+const KNOWN_SMALL = /^button\.ctrl\.icon-btn "(Previous|Next) year" 30x44$/;
+
 for (const screen of ALL_SCREENS) {
   for (const draw of ["done", "mid"] as const) {
     test.describe(`${screen}, ${draw}`, () => {
@@ -78,12 +84,16 @@ for (const screen of ALL_SCREENS) {
       });
 
       test("every control is big enough to press", async ({ page }) => {
+        // where the known finding is (README): each excuse has to be found, or it has outlived its fault
+        const known = screen === "tabland" ? [KNOWN_SMALL] : [];
         const check = async (state: string) => {
           const found = await page.evaluate(() => window.e2e.targets());
-          // the screen is judged as what it is: 44px under a finger, 24px under a pointer
+          // the screen is judged as what it is: 44px each way under a finger, 24px under a pointer
           expect(found.coarse, "the page takes the screen for a touch screen").toBe(SCREENS[screen].touch);
           expect(found.checked, `controls on screen, ${state}`).toBeGreaterThan(5);
-          expect.soft(found.small, `controls under ${found.least}px, ${state}`).toEqual([]);
+          expect.soft(found.small.filter((control) => !known.some((k) => k.test(control))), `controls under ${found.least}px, ${state}`).toEqual([]);
+          expect.soft(known.filter((k) => !found.small.some((control) => k.test(control))).map(String),
+            `excuses for nothing, ${state}: take them away`).toEqual([]);
         };
         await click(page, 'path.arc[data-id="r.0.0"]');
         await expect(page.locator(".match-card")).toHaveCount(1);

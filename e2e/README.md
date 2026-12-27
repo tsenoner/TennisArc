@@ -2,7 +2,8 @@
 
 The unit tests run under jsdom, which lays nothing out. Everything here needs a real browser: where things
 are on screen, how big they are, what a press lands on, where the keyboard focus goes, what scrolls. The
-suite runs the built app in **Chromium and WebKit** on eight screens, from a 320px phone to a full-HD monitor.
+suite runs the built app in **Chromium and WebKit** on nine screens, from a 320px phone to a full-HD monitor;
+six of them are touch screens, one of those (a tablet held sideways) wide enough for the header's bar.
 
 ```bash
 pnpm exec playwright install chromium webkit   # once, and again after a Playwright upgrade
@@ -26,7 +27,7 @@ address "is already used", a run that was killed has left its preview behind: st
 | --- | --- | --- |
 | `behaviour.spec.ts` | an arc is pressed at its middle, and no corner covers one | A press on a match lands on something else: a label, the centre pill, or the corner buttons, whose square boxes reach over the wheel. Checked on the full draw and zoomed in. |
 | | the wheel never moves or resizes when a match is selected or the draw is zoomed | **The owner's first rule.** The wheel's box is compared to a tenth of a pixel before and after a card opens, a live card updates, the card closes and the draw zooms. Also: the card never lies over the wheel, and nothing scrolls sideways: not the page, not the stage, not the side column (the one that scrolls where it sits beside the wheel). |
-| | every control is big enough to press | 44px under a finger, 24px under a pointer (WCAG 2.5.8), with a match card and a player card open. Also that double-tap zoom is off, so two quick presses are two presses. |
+| | every control is big enough to press | 44px each way under a finger, 24px each way under a pointer (WCAG 2.5.8): a control that is high enough and too narrow is missed as easily. With a match card and a player card open. Also that double-tap zoom is off, so two quick presses are two presses. |
 | | the keyboard never loses its place | After zooming, opening and closing cards, stepping through the years and changing the lens, focus is on something visible, never dropped to `<body>`. A redraw replaces the element that had focus, so the app has to hand it on. |
 | | Help opens with the keyboard inside it, and gives it back | Focus moves into the Help sheet and returns to the Help button on Escape. Help is a lazy chunk: the test waits for `.help-sheet`, not for a length of time. |
 | | a picked row stays readable, and a redraw never changes the scroll position | A picked row inverts its colours and no part of it may vanish into its ground. Pressing something at the end of a scrolled list must not throw the list back to the top (WebKit did, when the list was a size container). |
@@ -34,7 +35,7 @@ address "is already used", a run that was killed has left its preview behind: st
 | | a name steps down through its forms, one whole form at every width | On the match card a family name of several parts has a third form ("D-Fokina"), for a line that holds neither of the others. Whether a screen gets that far depends on its font, so here the line is narrowed a pixel at a time: the whole name, the family name, then the third form, in that order, never two at once and never a shorter one than fits. |
 | `cut-text.spec.ts` | no text is cut, in any state of the page | A sweep of every piece of text for clipping, an ellipsis, or running out of its box, and for sideways scrolling (page, stage and side column), through search, cards, a zoomed section, all three lenses and Help. A box that ends its text in an ellipsis is judged whatever else it holds (a flag, a seed, a letter in bold): the opponent on a player's road, a search suggestion. The finished draw's player card has a five-set match on its road, where a name has least room. Three draws, two themes. |
 | `wheel.spec.ts` | the wheel is drawn in real pixels, fills its box, and can be read | One unit of the drawing is one screen pixel, no label is under 11px, none is longer than its arc along the ring, none written outwards along a spoke (most names are) ends outside its own arc, the wheel's box is at least 280px and at least 85% of the screen's shorter side, the arcs themselves are drawn out to 2px from that box on every side (the room for the selected match's outline; up to 4px at the top, where the wheel opens), zoomed in as well, and all 255 arcs are there. |
-| `screenshots.spec.ts` | screenshot | Nothing, by itself: 41 pictures of the states worth looking at. See below. |
+| `screenshots.spec.ts` | screenshot | Nothing, by itself: 42 pictures of the states worth looking at. See below. |
 | `smoke.spec.ts` | the default draw loads, and selecting a match leaves the wheel where it is | The page as served, with real data and the real clock. The only file `pnpm e2e:prod` runs. |
 
 Every test also fails if the page logs an error or throws.
@@ -102,14 +103,19 @@ Take the pattern away with the fix.
 2. **A search suggestion on one line, in a wide font** (`KNOWN.suggestion` in `cut-text.spec.ts`). On a
    screen wider than 560px a suggestion is one line: flag, name, where the player stands. "Alejandro
    Davidovich Fokina" needs 214px in DejaVu Sans and has 208px beside "In the fourth round" (the draw in
-   play: 844x390, 820x1180, 1280x800, 1440x900) and 180px beside "Out in the fourth round" (the finished
-   draw: 1280x800, 1440x900), so it ends in an ellipsis. Seen only in WebKit on the CI runner; in Apple's
+   play: 844x390, 820x1180, 1180x820, 1280x800, 1440x900) and 180px beside "Out in the fourth round" (the
+   finished draw: 1280x800, 1440x900), so it ends in an ellipsis. Seen only in WebKit on the CI runner; in Apple's
    font it needs 194px and fits.
 3. **The card of a match in play in its third set, in a wide font** (`KNOWN_IN_A_WIDE_FONT` in
    `names.spec.ts`). With three sets and "break point" over the points, a name has 67px on the 320px
    screen, and 79px on the 820px tablet held upright (the narrow card described below). "de Minaur"
    needs 85px in DejaVu Sans and has no shorter form, so it is cut with an ellipsis. Seen only in WebKit
    on the CI runner; it fits in Apple's font.
+4. **The header's year steps under a finger** (`KNOWN_SMALL` in `behaviour.spec.ts`). In the bar the
+   "Previous year" and "Next year" buttons are 30px wide and 44px high (`.slam-switch .icon-btn` in
+   `header.css`). Under a pointer that is enough; under a finger the app's own rule is 44px each way. The
+   bar shows from 900px up, so this is on a tablet held sideways (1180x820), in both engines, in every
+   state of the page. In the menu that narrower screens get, the same steps are 44px wide.
 
 Behind the tablet cases of 1 and 3 is a fault of its own, which no check asserts yet: **on a tablet held
 upright, WebKit leaves the side column 640px wide when a card opens**, so the card is 300px wide where
@@ -128,7 +134,8 @@ it); hiding the column and showing it again makes it 804px. Seen in Playwright's
   search suggestion with 60px for its name, a road with 30px for the opponent, a list 60px wider than the
   side column, spoke labels fitted to 30% more room than their arc has, a wheel drawn at 70% of its
   radius and one drawn with no room for the outline, a round pulled 40px over the name in a nation's
-  list, a seed pulled 30px over the name on the match card, a "break point" label 120px wide.
+  list, a seed pulled 30px over the name on the match card, a "break point" label 120px wide, a close
+  button 30px wide.
 - If a check finds something on `main`, report it. Do not loosen the check: excuse exactly what it found,
   as under "Known findings", and list it there.
 - `@playwright/test` is pinned to the version of `playwright` the data scraper uses, so both share one

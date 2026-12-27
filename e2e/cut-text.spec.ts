@@ -3,7 +3,7 @@
 // The draws carry the longest names of the tour (Auger-Aliassime, Davidovich Fokina), on purpose.
 import type { Page } from "@playwright/test";
 import { click, expect, open, test, wideFont } from "./support/app";
-import { SCREENS, onScreen, type ScreenName } from "./support/viewports";
+import { ALL_SCREENS, SCREENS, onScreen, type ScreenName } from "./support/viewports";
 
 /** Findings on the app as it is, each left for a fix of its own (e2e/README.md, "Known findings"). An excuse
  *  is one kind of element with its text, handed to the one sweep that finds it, on the screens, the draw and
@@ -27,7 +27,10 @@ async function sweep(page: Page, state: string, known: RegExp[] = []): Promise<v
   expect.soft(known.filter((k) => !found.some((f) => k.test(f))).map(String), `excuses for nothing, ${state}: take them away`).toEqual([]);
 }
 
-const SWEPT: ScreenName[] = ["se", "small", "phone", "land", "tab", "lap", "desk"];
+// Every screen but the largest. A full-HD monitor has the same header and the same 440px side column as
+// the two desktops before it (stage.css gives the column 440px at most); only its wheel is larger, and
+// the wheel's own text is wheel.spec.ts's to judge. Its three sweeps would find what theirs do.
+const SWEPT: ScreenName[] = ALL_SCREENS.filter((screen) => screen !== "wide");
 const LIGHT: ScreenName[] = ["small", "lap"]; // one phone and one desktop in the light theme
 
 for (const screen of SWEPT) {
@@ -38,7 +41,7 @@ for (const screen of SWEPT) {
       test("no text is cut, in any state of the page", async ({ page, browserName }) => {
         // where the known findings are (README)
         const webkit = browserName === "webkit", wide = wideFont(browserName);
-        const knownSuggestions = wide && (draw === "mid" ? ["land", "tab", "lap", "desk"] : draw === "done" ? ["lap", "desk"] : []).includes(screen)
+        const knownSuggestions = wide && (draw === "mid" ? ["land", "tab", "tabland", "lap", "desk"] : draw === "done" ? ["lap", "desk"] : []).includes(screen)
           ? [KNOWN.suggestion] : [];
         // (an upright tablet in WebKit: the card is 300px wide there, not the 382px it is in Chromium)
         const knownOnTheRoad = draw !== "done" ? [] : [
