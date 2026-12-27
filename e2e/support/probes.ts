@@ -49,7 +49,8 @@ export interface WheelReport {
    *  the centre: '"Kecmanović" runs out of its arc (r.0.0.0.0.0.0.1): of its letters' box (52.3 by 9.0px),
    *  the top at its last letter lies outside'. Along its ring: '"Auger-Aliassime" along its ring is 71.0px
    *  long, on a path of 64.0px', '"Mochizuki" along its ring: 5 of its 9 letters are not drawn (they are past
-   *  an end of its path)', and letters that are not over the label's arc. */
+   *  an end of its path)', and letters that are not over the label's arc. And a straight label whose letters
+   *  are not on its line: '"Ruud" is 4.6px off the line it is set on'. */
   spilled: string[];
   /** Labels that cannot be read where they are: written upside down, or from right to left. */
   turned: string[];
@@ -519,6 +520,13 @@ export function installProbes(): void {
         if (outside.length)
           spilled.push(`${said} runs out of its arc (${arc.dataset.id}): of its letters' box (${box.width.toFixed(1)} by ${(2 * reach).toFixed(1)}px), ${outside.join(", ")} ${outside.length > 1 ? "lie" : "lies"} outside`);
       }
+      // Its letters stand half above and half below the line the label is set on, which runs through the
+      // middle of its arc (wheel.css: without dominant-baseline they stand on top of that line, a third of
+      // their size off the middle, and on a wide arc they are still over it). Chromium rounds a face's
+      // heights to whole pixels, which puts the middle of the box up to 0.2px off.
+      const set = Number(text.getAttribute("y") ?? 0);
+      if (Math.abs(line - set) > 1)
+        spilled.push(`${said} is ${Math.abs(line - set).toFixed(1)}px off the line it is set on: the middle of its letters is at ${line.toFixed(1)}, the line at ${set.toFixed(1)}${arc ? ` (${arc.dataset.id})` : ""}`);
       // The app turns a label on the left half of the wheel round, to be read towards the centre: without
       // that it would stand on its head. On the screen a label has to run rightwards, with its letters' tops up.
       if (toScreen.a <= 0 || toScreen.d <= 0)
