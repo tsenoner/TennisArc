@@ -76,6 +76,25 @@ const STATE = {
 } as const;
 type State = (typeof STATE)[keyof typeof STATE];
 
+/** Press a corner of the full draw and wait for the wheel to show the section that corner names. The page
+ *  says both: the corner where it leads ("Zoom to Sinner's quarter, seed 1"), and the corners of a zoomed
+ *  wheel which section they are round ("Zoomed to Sinner's quarter"). A corner that led to another quarter
+ *  would zoom all the same. Gives what was scrolled when the corner was pressed. */
+async function zoomIn(page: Page, place: "tl" | "tr" | "bl" | "br"): Promise<string> {
+  const says = (await page.locator(`.corner.${place}`).getAttribute("aria-label")) ?? "nothing";
+  const scrolled = await pressCorner(page, place);
+  await zoomedTo(page, says, `a press on the corner that says "${says}"`);
+  return scrolled;
+}
+/** The wheel says it shows the section a corner named: "Zoom to Sinner's quarter, seed 1", "Next: Zverev's quarter". */
+const zoomedTo = (page: Page, says: string, after: string): Promise<void> =>
+  expect(page.locator(".chart nav"), `the section a zoomed wheel says it shows (.chart nav), after ${after}`)
+    .toHaveAttribute("aria-label", `Zoomed to ${says.replace(/^(?:Zoom to|Next:) (.*?)(?:, seed \d+)?(?:, out)?$/, "$1")}`);
+
+/** The lens switch shows the lens that was asked for as the one taken, and no other beside it. */
+const lensIs = (page: Page, dim: "time" | "seed" | "country", after: string): Promise<void> =>
+  expect(page.locator('[data-region="lens"] [aria-pressed="true"]'), `the lens its switch shows as taken, after ${after}`).toHaveAttribute("data-dim", dim);
+
 /** Take one page through every state, one change at a time, and call `at` in each with the controls that
  *  state is about. Every change is made with a real press: a tap where the screen is touched, a click of the
  *  mouse where it is not. `at` may leave the search by picking a player in it. The walk ends with Help open. */
@@ -86,8 +105,7 @@ async function walk(page: Page, screen: ScreenName, draw: Draw, at: (state: Stat
   // and its corners are the ways out: they are measured here, and once a narrow screen has been scrolled
   // down to its list and back, the WebKit this suite runs has the stage's scrollbar over their outer edge
   // (pressCorner in support/app.ts). The way back is the corner that says "Full draw".
-  await pressCorner(page, "tr");
-  await expect(page.locator(".chart nav"), "the corners of a zoomed wheel (.chart nav), after a press on the upper right corner").toHaveCount(1);
+  await zoomIn(page, "tr");
   await settled(page);
   await at(STATE.zoomed, ".chart nav .corner");
   await pressCorner(page, "tl");
@@ -118,12 +136,14 @@ async function walk(page: Page, screen: ScreenName, draw: Draw, at: (state: Stat
   await at(STATE.player, ".player-card button");
   await press(page, page.locator('[data-dim="seed"]'));
   await expect(page.locator(".seed-panel"), 'seed lists after a press on "Seeds" in the lens bar').toHaveCount(1);
+  await lensIs(page, "seed", 'a press on "Seeds" in the lens bar');
   await at(STATE.seeds, ".seed-panel button");
   await press(page, page.locator('[data-sort="elo"]'));
   await expect(page.locator('[data-sort="elo"][aria-pressed="true"]'), "the Elo order taken, after a press on its switch").toHaveCount(1);
   await at(STATE.elo, ".seed-panel button");
   await press(page, page.locator('[data-dim="country"]'));
   await expect(page.locator(".country-panel"), 'nations lists after a press on "Nations" in the lens bar').toHaveCount(1);
+  await lensIs(page, "country", 'a press on "Nations" in the lens bar');
   await at(STATE.nations, ".country-panel button");
   // picking a nation lets the player go: the card closes
   await press(page, page.locator('[data-action="country"]').nth(1));
@@ -239,8 +259,7 @@ for (const screen of ALL_SCREENS) {
         }
 
         // zoomed in, the corners hold the ways out: the same must hold for them
-        await pressCorner(page, "tr");
-        await expect(page.locator(".chart nav"), "the corners of a zoomed wheel (.chart nav), after a press on the upper right corner").toHaveCount(1);
+        await zoomIn(page, "tr");
         const zoomed = await page.evaluate(() => window.e2e.arcs());
         expect(zoomed.probed, "arcs of the zoomed section with their middle on screen").toBe(zoomed.arcs);
         expect(zoomed.arcs, "arcs of the zoomed section").toBeGreaterThan(0);
@@ -492,8 +511,13 @@ for (const screen of ALL_SCREENS) {
           // A corner is the same control wherever the wheel is zoomed to: its data-key is its place, and
           // zooming changes only what it does (quarters.ts). A quarter's corner becomes "Zoom out", the
           // next section's stays the next section's, "Full draw" becomes a quarter's again.
-          await must(enter(first(".corner.tr"), "zooming in", "itself", count(".chart nav", 1)), "a quarter's corner");
-          await must(enter(first(".corner.br"), "going to the next section", "itself"), "the next section's corner");
+          // and the wheel then shows the section the corner named
+          const named = async (corner: string): Promise<Arrived> => {
+            const says = (await first(corner).getAttribute("aria-label")) ?? "nothing";
+            return (after) => zoomedTo(page, says, `${after} (the corner said "${says}")`);
+          };
+          await must(enter(first(".corner.tr"), "zooming in", "itself", await named(".corner.tr")), "a quarter's corner");
+          await must(enter(first(".corner.br"), "going to the next section", "itself", await named(".corner.br")), "the next section's corner");
           await must(enter(first(".corner.tl"), "zooming out", "itself", count(ARC, 1)), "the way back to the full draw");
         });
 
@@ -542,12 +566,18 @@ for (const screen of ALL_SCREENS) {
           // opens beside a list that is not redrawn at all.
           await must(enter(first('[data-region="list"] [data-action="open-match"]'), "opening a match from the top of the list", "itself",
             count(".match-card", 1)), "a match at the top of the list");
-          await must(enter(first('[data-dim="seed"]'), "changing the lens", "itself", count(".seed-panel", 1)), "the lens switch");
+          await must(enter(first('[data-dim="seed"]'), "changing the lens", "itself", async (after) => {
+            await count(".seed-panel", 1)(after);
+            await lensIs(page, "seed", after);
+          }), "the lens switch");
           if (!all) return;
           await must(real(first('[data-sort="elo"]'), "changing the order of the seed list", "itself",
             count('[data-sort="elo"][aria-pressed="true"]', 1)), "the sort switch");
           await must(enter(first(".sp-row"), "picking a player in the seed list", "itself", count(".sp-row.row-pinned", 1)), "a row of the seed list");
-          await must(real(first('[data-dim="country"]'), "changing the lens", "itself", count(".country-panel", 1)), "the lens switch");
+          await must(real(first('[data-dim="country"]'), "changing the lens", "itself", async (after) => {
+            await count(".country-panel", 1)(after);
+            await lensIs(page, "country", after);
+          }), "the lens switch");
           await must(real(page.locator(".ct-row").nth(1), "picking a nation", "itself", count(".ct-expand", 1)), "a row of the nations list");
           await must(enter(first(".ct-pl"), "picking a player of a nation", "itself", count(".player-card", 1)), "a player in a nation's list");
         });
@@ -672,6 +702,7 @@ for (const screen of ALL_SCREENS) {
         };
 
         await press(page, page.locator('[data-dim="seed"]'));
+        await lensIs(page, "seed", 'a press on "Seeds" in the lens bar');
         await expect(page.locator(".sp-row.on").first(), "the first player of the seed list who is still in").toBeVisible();
         const wheel = await page.locator(".chart > svg").elementHandle();
         await press(page, page.locator(".sp-row.on").first());
