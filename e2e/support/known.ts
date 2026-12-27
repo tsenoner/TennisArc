@@ -12,16 +12,22 @@ import { expect, test } from "@playwright/test";
  *  reported like anything new. */
 export interface Known { finding: RegExp; atLeast?: number; atMost?: number }
 
-/** A finding with the number it is pinned at wherever it is known: a table by font, draw and place, as the
- *  file that keeps it needs. */
-export interface Pinned<Where> { finding: RegExp; room: Where }
+/** A text that is known to be cut, with the two numbers it is pinned at: the room it has wherever it is
+ *  known (`room`, a table by font, draw and place, as the file that keeps it needs) and the width it needs
+ *  on one line (`needs`, by font: the same text is as wide on every screen). `finding` has to read the
+ *  first as a group named `least` and the second as one named `most`: "(?<most>\d+)px in (?<least>\d+)px". */
+export interface Pinned<Where, Font extends string = string> { finding: RegExp; room: Where; needs: Partial<Record<Font, number>> }
 
 /** The findings that are known where a run is. `at` reads a finding's table for this run's font, draw and
- *  place, and gives the number it is pinned at there. Where the table has nothing, there is no excuse. */
-export const pinned = <Where>(may: Pinned<Where>[], at: (room: Where) => number | undefined): Known[] =>
-  may.flatMap(({ finding, room }) => {
-    const atLeast = at(room);
-    return atLeast === undefined ? [] : [{ finding, atLeast }];
+ *  place, and gives the room it is pinned at there. Where the table has nothing, there is no excuse. Where
+ *  it has a room, the text is excused with that room or more and with the width it needs in `font` or
+ *  less: a text that needs more in the same room shows less of itself, and is reported like anything new. */
+export const pinned = <Where, Font extends string>(may: Pinned<Where, Font>[], font: Font, at: (room: Where) => number | undefined): Known[] =>
+  may.flatMap(({ finding, room, needs }) => {
+    const atLeast = at(room), atMost = needs[font];
+    if (atLeast === undefined) return [];
+    if (atMost === undefined) throw new Error(`${finding} is excused in ${font} with ${atLeast}px of room, and has no width its text needs in that font to be pinned at`);
+    return [{ finding, atLeast, atMost }];
   });
 
 /** The side column of a tablet held upright, as WebKit leaves it when a card comes or goes (README, Known

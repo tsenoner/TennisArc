@@ -50,7 +50,8 @@ export interface WheelReport {
   spokes: number; rings: number;
   /** Players shown on the wheel by their flag: the country lens writes no names. */
   flags: number;
-  /** Players written on the wheel by name. */
+  /** Players written on the wheel by name. (A time is no name: it carries the player the ratings expect
+   *  on its arc, and is not counted.) */
   named: number;
   /** The smallest label, in pixels on screen. */
   minFont: number;
@@ -63,6 +64,20 @@ export interface WheelReport {
   spilled: string[];
   /** Labels that cannot be read where they are: written upside down, or from right to left. */
   turned: string[];
+  /** What is written on the wheel and cannot be seen there: '"Sinner" is not painted: it is not displayed,
+   *  or hidden, or fully transparent, or something it is in is', '"Sinner" is painted under the arcs: it
+   *  comes before them in the drawing, and what comes later is painted over it'. The rounds' names, the
+   *  flags and the pill at the centre are asked as the labels are. Whether its colour can be told from
+   *  the arc's is not asked. */
+  unseen: string[];
+  /** Labels that are no form of the name of the player whose arc they are on: '"Kecmanović" is on an arc
+   *  of Nuno Borges (r.0.1.0)'. Asked only where the names were given. */
+  misnamed: string[];
+  /** The largest label of each kind, in pixels on screen; 0 where the wheel has none of that kind. */
+  largest: { spokes: number; rings: number };
+  /** The pill at the centre of the wheel, which names a finished draw's champion: what it says, and how far
+   *  its middle is from the middle of the wheel, in pixels. Null where the wheel has none. */
+  pill: { says: string; off: number } | null;
 }
 export interface FocusReport {
   /** What has the keyboard focus: "BODY" when nothing has, and ending in " HIDDEN" when it can't be seen. */
@@ -129,7 +144,10 @@ export interface Probes {
   wider(): string[];
   /** How wide a text would be on one line, in the type of the element it is in. */
   lineWidth(inside: Element, text: string): number;
-  wheel(): WheelReport;
+  /** `letters`: whether this browser says where the letters of a label along its ring stand (Chromium
+   *  does; WebKit gives the same boxes for them wherever they stand). `names`: the players by id, where the
+   *  wheel writes their names, to hold each label against the player whose arc it is on. */
+  wheel(ask?: { letters?: boolean; names?: Readonly<Record<string, string>> }): WheelReport;
   /** The part of wheel() that is about the drawing alone: its square, its scale, how far the arcs stop short
    *  of the square, and how many there are. For a test that asks this in every state of the page, and has no
    *  use for a look at every label each time. */
@@ -203,6 +221,117 @@ export function installProbes(): void {
     const width = probe.getBoundingClientRect().width;
     probe.remove();
     return width;
+  };
+  /** How high the letters of a line are in the type of an element: the box a browser gives a run of text,
+   *  which is the type's own and not the line's (a name box is 1.45 of its type high, its letters about
+   *  1.2). `known` keeps what one look at the page has measured, by type: a list has one for all its names. */
+  const lettersHigh = (inside: Element, known: Map<string, number>): number => {
+    const style = getComputedStyle(inside), type = `${style.fontFamily} ${style.fontWeight} ${style.fontSize}`;
+    let high = known.get(type);
+    if (high === undefined) {
+      const probe = document.createElement("span"), run = document.createRange();
+      probe.textContent = "Ág";
+      probe.style.cssText = "position:absolute;visibility:hidden;white-space:nowrap";
+      inside.append(probe);
+      run.selectNodeContents(probe.firstChild!);
+      known.set(type, high = run.getBoundingClientRect().height);
+      probe.remove();
+    }
+    return high;
+  };
+
+  /** Where a piece of text is on screen: the box of its letters. */
+  type Place = { left: number; top: number; right: number; bottom: number };
+  /** Where a name box has its name: on its one line, from its left edge, as high as its letters are and
+   *  half way down the box (base.css: every form of a name is set on the middle of that line). A box is
+   *  as wide as its whole name at most, so its right edge is given as far as the box goes. */
+  const nameAt = (box: Element, known: Map<string, number>): Place => {
+    const b = box.getBoundingClientRect(), high = Math.min(b.height, lettersHigh(box, known)), top = b.top + (b.height - high) / 2;
+    return { left: b.left, top, right: b.right, bottom: top + high };
+  };
+  /** One look at the page for text that lies outside a box that cuts it off, on any side. A box can be
+   *  asked how wide what it holds is, and it counts only what it could scroll to: that misses what is past
+   *  its left edge, and whatever is cut from above or from below. So a piece of text is held against every
+   *  box that clips it, on the way up the page. A box placed with position: absolute is clipped by the box
+   *  it is placed in and by those round that one, a fixed one by the screen alone. Where a box scrolls, the
+   *  text has to be within what can be scrolled to, and the boxes round that one are no longer asked: what
+   *  they cut is the scroller, not the text.
+   *  Gives the way to ask: for a text at `place` in `holder`, every edge it reaches over, as "reaches 21px
+   *  over the left edge of button.row, which cuts it off". `own`: whether the holder itself is asked (a name
+   *  box cuts its own name by design, and is not). `right`: whether a box that cuts is asked about its right
+   *  edge too (a box of text that clips is asked how much it holds instead, and a name has the rule for
+   *  its width). */
+  const cutOff = (): ((place: Place, holder: Element, own: boolean, right: (box: Element) => boolean) => string[]) => {
+    type Fact = { x: string; y: string; position: string; places: boolean; placesFixed: boolean };
+    const facts = new Map<Element, Fact>();
+    const fact = (e: Element): Fact => {
+      let f = facts.get(e);
+      if (!f) {
+        const s = getComputedStyle(e);
+        const placesFixed = s.transform !== "none" || s.filter !== "none" || s.perspective !== "none" ||
+          /paint|layout|strict|content/.test(s.contain) || /transform|filter|perspective/.test(s.willChange);
+        facts.set(e, f = { x: s.overflowX, y: s.overflowY, position: s.position, places: placesFixed || s.position !== "static", placesFixed });
+      }
+      return f;
+    };
+    /** Whether an overflow cuts off what does not fit (the other values that are not "visible" scroll). */
+    const clips = (overflow: string): boolean => overflow === "hidden" || overflow === "clip";
+    const page = document.documentElement;
+    return (place, holder, own, right) => {
+      const over: string[] = [];
+      const out = (by: number, edge: string, of: string): void => {
+        if (by > 1) over.push(`reaches ${Math.round(by)}px over the ${edge} edge of ${of}`);
+      };
+      // what is left of the text to see, on the way up: a box that cuts some of it off leaves the boxes
+      // round it only the rest to cut
+      const at = { ...place };
+      let across = true, down = true, via = "static";
+      for (let box: Element | null = holder; box && box !== page && (across || down); box = box.parentElement) {
+        const f = fact(box);
+        if (box !== holder && ((via === "fixed" && !f.placesFixed) || (via === "absolute" && !f.places))) continue;
+        via = f.position;
+        if (box === holder && !own) continue;
+        const r = box.getBoundingClientRect(), left = r.left + box.clientLeft, top = r.top + box.clientTop;
+        if (across && f.x !== "visible") {
+          if (clips(f.x)) {
+            const end = left + box.clientWidth, of = `${named(box)}, which cuts it off`;
+            out(left - at.left, "left", of);
+            if (right(box)) out(at.right - end, "right", of);
+            [at.left, at.right] = [Math.max(at.left, left), Math.min(at.right, end)];
+          } else {
+            const start = left - box.scrollLeft, of = `what ${named(box)} can be scrolled to`;
+            out(start - at.left, "left", of);
+            out(at.right - (start + box.scrollWidth), "right", of);
+            across = false;
+          }
+        }
+        if (down && f.y !== "visible") {
+          if (clips(f.y)) {
+            const bottom = top + box.clientHeight, of = `${named(box)}, which cuts it off`;
+            out(top - at.top, "top", of);
+            out(at.bottom - bottom, "bottom", of);
+            [at.top, at.bottom] = [Math.max(at.top, top), Math.min(at.bottom, bottom)];
+          } else {
+            const start = top - box.scrollTop, of = `what ${named(box)} can be scrolled to`;
+            out(start - at.top, "top", of);
+            out(at.bottom - (start + box.scrollHeight), "bottom", of);
+            down = false;
+          }
+        }
+      }
+      // and the screen: a page that is locked shows what is on it and nothing else (base.css); one that
+      // scrolls, as far as it scrolls
+      const locked = fact(page).x !== "visible", of = locked ? "the screen" : "what the page can be scrolled to";
+      if (across) {
+        out((locked ? 0 : -scrollX) - at.left, "left", of);
+        out(at.right - (locked ? page.clientWidth : page.scrollWidth - scrollX), "right", of);
+      }
+      if (down) {
+        out((locked ? 0 : -scrollY) - at.top, "top", of);
+        out(at.bottom - (locked ? page.clientHeight : page.scrollHeight - scrollY), "bottom", of);
+      }
+      return over;
+    };
   };
 
   const arcMiddle: Probes["arcMiddle"] = (arc) => {
@@ -325,6 +454,7 @@ export function installProbes(): void {
 
   const names: Probes["names"] = (within = document) => {
     const problems: string[] = [], showing: string[] = [], beside: NameReport["beside"] = [];
+    const reaches = cutOff(), typeHigh = new Map<string, number>();
     for (const box of within.querySelectorAll<HTMLElement>(".fit")) {
       if (!shown(box)) continue;
       const full = box.querySelector<HTMLElement>(".nm-full")!;
@@ -353,6 +483,11 @@ export function installProbes(): void {
       // the form that shows has to be whole: after the last one there is only an ellipsis
       const needs = whole ? 0 : lineWidth(box, form);
       if (needs > has + 1) problems.push(`SHORT NAME CUT ${where} "${form}" ${room(needs, has)}`);
+      // That was its width, which its own box cuts by design. Nothing round that box may cut the name: at
+      // the left, from above, from below, or at the right short of where the form on show ends.
+      const at = nameAt(box, typeHigh);
+      at.right = at.left + Math.min(b.width, whole ? f.width : needs);
+      for (const edge of reaches(at, box, false, () => true)) problems.push(`NAME CUT ${where} "${whole ? full.textContent : form}" ${edge}`);
       // What stands after the name on its line, wherever the name is: everything later in its row that can
       // be seen and is level with it. Its bar and its time in the court-time list, its figures in the seed
       // list, the round in a nation's list; on the match card the seed, the serve mark and the tick, which
@@ -360,13 +495,15 @@ export function installProbes(): void {
       // too, but under the name, not on its line.) The name may not reach into any of them, and the one it
       // reaches furthest into is the one named.
       const row = box.closest("li, tr") ?? box.closest("button") ?? box;
-      const after = [...row.querySelectorAll("*")].filter((e) => {
-        if (!within.contains(e) || !(box.compareDocumentPosition(e) & Node.DOCUMENT_POSITION_FOLLOWING) || box.contains(e)) return false;
+      /** What is in the row on the name's line, on one side of the name: later in the row, or earlier. */
+      const level = (side: number): Element[] => [...row.querySelectorAll("*")].filter((e) => {
+        if (!within.contains(e) || !(box.compareDocumentPosition(e) & side) || box.contains(e) || e.contains(box)) return false;
         if (!shown(e) || e.closest(".sr-only")) return false;
         const r = e.getBoundingClientRect();
         // on the same line: more than half of the lower of the two is level with the other
         return r.width > 0 && r.height > 0 && Math.min(b.bottom, r.bottom) - Math.max(b.top, r.top) > Math.min(b.height, r.height) / 2;
       });
+      const after = level(Node.DOCUMENT_POSITION_FOLLOWING);
       beside.push({ name: full.textContent!, row: where, after: after.map(named) });
       let into = 0.5, worst: Element | null = null;
       for (const e of after) {
@@ -374,6 +511,14 @@ export function installProbes(): void {
         if (reach > into) [into, worst] = [reach, e];
       }
       if (worst) problems.push(`OVERLAP ${where} "${full.textContent}" runs ${Math.round(into)}px into ${named(worst)}`);
+      // And what stands before it on its line, a flag or a rank, may not lie over the name: over any of
+      // it, from where it begins to where the form on show ends.
+      [into, worst] = [0.5, null];
+      for (const e of level(Node.DOCUMENT_POSITION_PRECEDING)) {
+        const r = e.getBoundingClientRect(), over = Math.min(r.right, at.right) - Math.max(r.left, at.left);
+        if (over > into) [into, worst] = [over, e];
+      }
+      if (worst) problems.push(`OVERLAP ${where} "${full.textContent}" has ${named(worst)} lying over ${Math.round(into)}px of it`);
     }
     return { boxes: beside.length, problems, shown: showing, beside };
   };
@@ -401,9 +546,11 @@ export function installProbes(): void {
         ? { left: Math.min(had.left, r.left), top: Math.min(had.top, r.top), right: Math.max(had.right, r.right), bottom: Math.max(had.bottom, r.bottom) }
         : { left: r.left, top: r.top, right: r.right, bottom: r.bottom });
     }
-    /** Whether an overflow cuts off what does not fit (the other values that are not "visible" scroll). */
-    const clips = (overflow: string): boolean => overflow === "hidden" || overflow === "clip";
-    const clipsX = (style: CSSStyleDeclaration): boolean => clips(style.overflowX);
+    /** Whether a box cuts off sideways what does not fit (the other overflows that are not "visible" scroll). */
+    const clipsX = (style: CSSStyleDeclaration): boolean => style.overflowX === "hidden" || style.overflowX === "clip";
+    // the boxes that cut their own text by design, each by what a finding calls it: the name boxes, and
+    // the draw's title
+    const cutByDesign = new Map<Element, string>(), typeHigh = new Map<string, number>();
     /** A box of text, as a finding names it. */
     const what = (e: Element): string => `${named(e)}: "${seen(e).slice(0, 30)}"`;
     // the three that are asked whatever their overflow, in words of their own: beside the wheel the side
@@ -418,9 +565,11 @@ export function installProbes(): void {
         // a name box is cut by design when the whole name doesn't fit; its shortest form must not be
         const { less, short, shorter } = shorterForms(el), shortest = less ? shorter : short, needs = text ? lineWidth(el, shortest) : 0;
         if (needs > el.clientWidth + 1) found.add(`CUT ${named(el)}: its shortest form "${shortest}" (${Math.round(needs)}px in ${el.clientWidth}px)`);
+        if (text) cutByDesign.set(el, what(el));
         continue;
       }
       // (the draw's title is cut by design too, and has its own rule below)
+      if (text && el.classList.contains("dd-now")) cutByDesign.set(el, "the draw's title");
       if (el.closest(".fit, .dd-now")) continue;
       const over = el.scrollWidth - el.clientWidth, room = `(${el.scrollWidth}px in ${el.clientWidth}px)`;
       // A box of text is judged by its text. One that holds text in its own lines is, whatever else it
@@ -449,82 +598,28 @@ export function installProbes(): void {
     }
     if (!text) return [...found];
 
-    // Text that lies outside a box that cuts it off, on any side. The checks above ask a box how wide
-    // what it holds is, and a box counts only what it could scroll to: that misses what is past its left
-    // edge, and whatever is cut from above or from below. So here each box of text is held against every
-    // box that clips it, on the way up the page. A box placed with position: absolute is clipped by the
-    // box it is placed in and by those round that one, a fixed one by the screen alone. Where a box
-    // scrolls, the text has to be within what can be scrolled to, and the boxes round that one are no
-    // longer asked: what they cut is the scroller, not the text.
-    type Fact = { x: string; y: string; position: string; places: boolean; placesFixed: boolean };
-    const facts = new Map<Element, Fact>();
-    const fact = (e: Element): Fact => {
-      let f = facts.get(e);
-      if (!f) {
-        const s = getComputedStyle(e);
-        const placesFixed = s.transform !== "none" || s.filter !== "none" || s.perspective !== "none" ||
-          /paint|layout|strict|content/.test(s.contain) || /transform|filter|perspective/.test(s.willChange);
-        facts.set(e, f = { x: s.overflowX, y: s.overflowY, position: s.position, places: placesFixed || s.position !== "static", placesFixed });
-      }
-      return f;
-    };
-    const page = document.documentElement;
+    // Text that lies outside a box that cuts it off, on any side: each box of text is held against every
+    // box that clips it, on the way up the page (cutOff, above). On the right a box of text that clips has
+    // been asked how much it holds: once is enough.
+    const reaches = cutOff();
     for (const [holder, place] of lines) {
       if (!shown(holder) || holder.closest(".fit, .dd-now")) continue;
-      const out = (by: number, edge: string, of: string): void => {
-        if (by > 1) found.add(`CUT ${what(holder)} reaches ${Math.round(by)}px over the ${edge} edge of ${of}`);
-      };
-      // what is left of the text to see, on the way up: a box that cuts some of it off leaves the boxes
-      // round it only the rest to cut
-      const at = { ...place };
-      let across = true, down = true, via = "static";
-      for (let box: Element | null = holder; box && box !== page && (across || down); box = box.parentElement) {
-        const f = fact(box);
-        if (box !== holder && ((via === "fixed" && !f.placesFixed) || (via === "absolute" && !f.places))) continue;
-        via = f.position;
-        const r = box.getBoundingClientRect(), left = r.left + box.clientLeft, top = r.top + box.clientTop;
-        if (across && f.x !== "visible") {
-          if (clips(f.x)) {
-            const right = left + box.clientWidth, of = `${named(box)}, which cuts it off`;
-            out(left - at.left, "left", of);
-            // (on the right a box of text that clips is asked how much it holds, above: once is enough)
-            if (!lines.has(box)) out(at.right - right, "right", of);
-            [at.left, at.right] = [Math.max(at.left, left), Math.min(at.right, right)];
-          } else {
-            const start = left - box.scrollLeft, of = `what ${named(box)} can be scrolled to`;
-            out(start - at.left, "left", of);
-            out(at.right - (start + box.scrollWidth), "right", of);
-            across = false;
-          }
-        }
-        if (down && f.y !== "visible") {
-          if (clips(f.y)) {
-            const bottom = top + box.clientHeight, of = `${named(box)}, which cuts it off`;
-            out(top - at.top, "top", of);
-            out(at.bottom - bottom, "bottom", of);
-            [at.top, at.bottom] = [Math.max(at.top, top), Math.min(at.bottom, bottom)];
-          } else {
-            const start = top - box.scrollTop, of = `what ${named(box)} can be scrolled to`;
-            out(start - at.top, "top", of);
-            out(at.bottom - (start + box.scrollHeight), "bottom", of);
-            down = false;
-          }
-        }
-      }
-      // and the screen: a page that is locked shows what is on it and nothing else (base.css); one that
-      // scrolls, as far as it scrolls
-      const locked = fact(page).x !== "visible", of = locked ? "the screen" : "what the page can be scrolled to";
-      if (across) {
-        out((locked ? 0 : -scrollX) - at.left, "left", of);
-        out(at.right - (locked ? page.clientWidth : page.scrollWidth - scrollX), "right", of);
-      }
-      if (down) {
-        out((locked ? 0 : -scrollY) - at.top, "top", of);
-        out(at.bottom - (locked ? page.clientHeight : page.scrollHeight - scrollY), "bottom", of);
-      }
+      for (const edge of reaches(place, holder, true, (box) => !lines.has(box))) found.add(`CUT ${what(holder)} ${edge}`);
     }
+    // A name, and the draw's title, are cut by their own box by design, and only in width. Whatever is
+    // round that box may not cut them: at the left, from above or from below.
+    for (const [box, called] of cutByDesign)
+      for (const edge of reaches(nameAt(box, typeHigh), box, false, () => false)) found.add(`CUT ${called} ${edge}`);
+    // The draw's title shows whole or short, as a name does. Its short form has to fit, and the form that
+    // is on show has to be whole: the whole one is on the box's one line unless it has wrapped out of sight.
     const title = document.querySelector<HTMLElement>(".dd-now");
-    if (title?.clientHeight && title.querySelector(".nm-short")!.scrollWidth > title.clientWidth + 1) found.add("CUT the draw's title");
+    if (title?.clientHeight) {
+      const short = title.querySelector<HTMLElement>(".nm-short")!, whole = title.querySelector<HTMLElement>(".nm-full")!;
+      const w = whole.getBoundingClientRect(), room = title.clientWidth;
+      if (short.scrollWidth > room + 1) found.add(`CUT the draw's title: its short form "${seen(short)}" (${short.scrollWidth}px in ${room}px)`);
+      if (w.top - title.getBoundingClientRect().top < 5 && w.width > room + 1)
+        found.add(`CUT the draw's title: "${seen(whole)}" is on show and is cut (${Math.round(w.width)}px in ${room}px)`);
+    }
     return [...found];
   };
 
@@ -555,12 +650,30 @@ export function installProbes(): void {
     };
   };
 
-  const wheel: Probes["wheel"] = () => {
+  const wheel: Probes["wheel"] = ({ letters: placed = false, names: players } = {}) => {
     const chart = document.querySelector<HTMLElement>(".chart")!, svg = chart.querySelector<SVGSVGElement>(":scope > svg")!;
     const scale = svg.getBoundingClientRect().width / svg.viewBox.baseVal.width;
     const texts = [...svg.querySelectorAll<SVGTextElement>("text")];
-    const spilled: string[] = [], turned: string[] = [];
+    const spilled: string[] = [], turned: string[] = [], unseen: string[] = [], misnamed: string[] = [];
     let spokes = 0, rings = 0;
+    const largest = { spokes: 0, rings: 0 };
+    // What is written has to be painted, which a place and a size do not say: a label that is hidden or
+    // fully transparent keeps both. And it has to be painted over the arcs. A drawing has no layers but
+    // the order it is written in, so a label has to come after the last of them.
+    const lastArc = [...svg.querySelectorAll("path.arc, path.arc-hatch")].at(-1);
+    const gone = new Set<Element>();
+    for (const e of [...texts, ...svg.querySelectorAll("image.arc-flag")]) {
+      const said = e instanceof SVGTextElement ? `"${e.textContent}"` : "a flag";
+      if (!shown(e)) { gone.add(e); unseen.push(`${said} is not painted: it is not displayed, or hidden, or fully transparent, or something it is in is`); }
+      else if (lastArc && !(lastArc.compareDocumentPosition(e) & Node.DOCUMENT_POSITION_FOLLOWING))
+        unseen.push(`${said} is painted under the arcs: it comes before them in the drawing, and what comes later is painted over it`);
+    }
+    // The pill that names the champion lies on the middle of the wheel, over the centre disc.
+    const pill = chart.querySelector<HTMLElement>(".center-id"), pillBox = pill?.getBoundingClientRect(), chartBox = chart.getBoundingClientRect();
+    if (pill && !shown(pill)) unseen.push(`the pill at the centre ("${seen(pill)}") is not painted: it is not displayed, or hidden, or fully transparent, or something it is in is`);
+    /** A name as its letters alone, to see whether a label is made of them: "D-Fokina" of "Alejandro
+     *  Davidovich Fokina", "KEC" of "Miomir Kecmanović" (the forms of nameForms in src/derive/player.ts). */
+    const lettersOf = (text: string): string[] => [...text.toLowerCase()].filter((c) => /\p{L}/u.test(c));
     // How much of a line of type counts as its letters, above and below the line through the middle of its
     // box, as a share of the type's size: 0.36 is a capital letter or a digit (they are 0.70 to 0.73 of the
     // size high in the faces the suite draws in, and the labels are set with their middle on the line). The
@@ -581,9 +694,20 @@ export function installProbes(): void {
     const inArc = (arc: SVGGeometryElement, at: DOMPoint): boolean =>
       arc.isPointInFill(at) || arc.isPointInFill(new DOMPoint(at.x, at.y + 0.001));
     for (const text of texts) {
-      // a round's name stands in the opening at 12 o'clock, over no arc
-      if (!text.classList.contains("arc-label")) continue;
+      // a round's name stands in the opening at 12 o'clock, over no arc; a label that is not painted has
+      // been told above, and has no place to be judged by
+      if (!text.classList.contains("arc-label") || gone.has(text)) continue;
       const said = `"${text.textContent}"`, toScreen = text.getScreenCTM()!, whose = text.dataset.occupant;
+      const size = parseFloat(getComputedStyle(text).fontSize) * scale;
+      // A name is on an arc of its own player: every letter of the label is in that player's name, in the
+      // order it is written there. (A time carries the player the ratings expect on its arc, and is no name.)
+      const name = whose && !text.classList.contains("arc-sched") ? players?.[whose] : undefined;
+      if (name) {
+        const from = lettersOf(name);
+        let at = 0;
+        if (!lettersOf(text.textContent!).every((letter) => (at = from.indexOf(letter, at) + 1) > 0))
+          misnamed.push(`${said} is on an arc of ${name}, and is no form of that name`);
+      }
       // The arc a label is on is the one under its middle. A label that says whose arc it is on has to be on
       // an arc of theirs (the final's time in the centre says nobody's).
       const arcUnder = (x: number, y: number): { arc: SVGGeometryElement | null; under: Element | null } => {
@@ -597,6 +721,7 @@ export function installProbes(): void {
         // middle is past an end of the path is not drawn at all: Chromium still counts it, with a box of no
         // size, and WebKit counts only the letters it drew.
         rings++;
+        largest.rings = Math.max(largest.rings, tenth(size));
         const room = path.getTotalLength(), needs = text.getComputedTextLength();
         if (needs > room + 0.5) spilled.push(`${said} along its ring is ${needs.toFixed(1)}px long, on a path of ${room.toFixed(1)}px`);
         const letters = text.textContent!, drawn: number[] = [];
@@ -609,9 +734,22 @@ export function installProbes(): void {
         if (!drawn.length) continue;
         const middle = path.getPointAtLength(room / 2), { arc, under } = arcUnder(middle.x, middle.y);
         if (!arc) { spilled.push(`${said} along its ring is not over its arc, but over ${under ? named(under) : "nothing"}`); continue; }
+        // The letters stand half above and half below their line, as those of a straight label do. The line
+        // is a piece of a circle round the middle of the wheel, so the middle of each letter's box has to be
+        // as far from there as the line is, within the pixel a straight label has. That is measured where
+        // the browser places a letter's box by where the letter stands. WebKit gives the same boxes for a
+        // label on a curve wherever its letters stand, 5 to 6px off the line in the app as it is: there the
+        // style that sets them on it is asked, which is all that can be.
+        const start = path.getPointAtLength(0), radius = Math.hypot(start.x, start.y);
+        const astray = placed
+          ? Math.max(...drawn.map((i) => { const b = text.getExtentOfChar(i); return Math.abs(Math.hypot(b.x + b.width / 2, b.y + b.height / 2) - radius); }))
+          : 0;
+        if (astray > 1) spilled.push(`${said} along its ring is ${astray.toFixed(1)}px off the line it is set on (${arc.dataset.id})`);
+        const baseline = getComputedStyle(text).dominantBaseline;
+        if (!placed && baseline !== "central")
+          spilled.push(`${said} along its ring is not set with its middle on its line: its dominant-baseline is ${baseline}, not central (${arc.dataset.id})`);
         // Every letter that is drawn has to be over that arc: the point of its line half way between where
-        // the letter begins and where it ends. (Whether the letters stand on their line or beside it is seen
-        // on the straight labels alone: for a letter on a curve WebKit gives the same box either way.)
+        // the letter begins and where it ends.
         const toArc = arc.getScreenCTM()!.inverse().multiply(toScreen);
         const off = drawn.filter((i) => {
           const from = text.getStartPositionOfChar(i), to = text.getEndPositionOfChar(i);
@@ -635,6 +773,7 @@ export function installProbes(): void {
       // where it bends towards the label the middle of an end is the first of it to leave). The ends are taken
       // half a pixel in, the same half pixel a label along its ring is allowed.
       spokes++;
+      largest.spokes = Math.max(largest.spokes, tenth(size));
       const box = text.getBBox(), line = box.y + box.height / 2, reach = LETTERS * parseFloat(getComputedStyle(text).fontSize);
       const { arc, under } = arcUnder(box.x + box.width / 2, line);
       if (!arc) spilled.push(`${said} is not over its arc, but over ${under ? named(under) : "nothing"}`);
@@ -662,9 +801,15 @@ export function installProbes(): void {
     return {
       ...drawn(), ticks: svg.querySelectorAll("path.arc.tick").length,
       labels: texts.length, spokes, rings, flags: svg.querySelectorAll("image.arc-flag").length,
-      named: new Set([...svg.querySelectorAll<SVGElement>("text.arc-label[data-occupant]")].map((t) => t.dataset.occupant)).size,
+      named: new Set([...svg.querySelectorAll<SVGElement>("text.arc-label[data-occupant]:not(.arc-sched)")].map((t) => t.dataset.occupant)).size,
       minFont: Math.min(...texts.map((t) => parseFloat(getComputedStyle(t).fontSize) * scale)),
-      spilled, turned,
+      spilled, turned, misnamed, largest,
+      // (a fault in the rule for every label is one fault: its first labels say what it is)
+      unseen: unseen.length > 12 ? [...unseen.slice(0, 12), `and ${unseen.length - 12} more`] : unseen,
+      pill: pill && pillBox ? {
+        says: seen(pill),
+        off: tenth(Math.hypot(pillBox.left + pillBox.width / 2 - (chartBox.left + chartBox.width / 2), pillBox.top + pillBox.height / 2 - (chartBox.top + chartBox.height / 2))),
+      } : null,
     };
   };
 
