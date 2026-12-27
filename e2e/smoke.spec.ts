@@ -3,7 +3,7 @@
 // error. Against the local build this reads the seed in public/data. `pnpm e2e:prod` runs this file alone
 // against https://tennisarc.vercel.app, which is how a release is checked: production is built for the
 // live data host, so it is judged by how it behaves, not by its bundle's hash.
-import { boxOf, click, expect, open, painted, shoot, test } from "./support/app";
+import { boxOf, expect, open, painted, pressArc, shoot, test } from "./support/app";
 import { SCREENS, onScreen } from "./support/viewports";
 
 const SIZES = { phone: SCREENS.phone, sideways: SCREENS.land, tablet: SCREENS.tab, desktop: SCREENS.desk };
@@ -19,7 +19,8 @@ for (const [size, screen] of Object.entries(SIZES)) {
       const before = await boxOf(page, ".chart");
       await shoot(page, info, `smoke-${size}-idle`);
 
-      await click(page, 'path.arc[data-id="r.0"]');
+      // a real press, where a finger or the pointer lands: the tap of a finger on the touch screens
+      await pressArc(page, 'path.arc[data-id="r.0"]');
       await expect(page.locator(".match-card")).toHaveCount(1);
       await painted(page);
       expect(await boxOf(page, ".chart"), "the wheel, with a match selected").toBe(before);

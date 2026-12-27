@@ -14,10 +14,17 @@ export interface ArcReport {
 export interface TargetReport {
   /** Whether the page thinks it is touched, and the smallest a control may then be, each way. */
   coarse: boolean; least: number; checked: number;
-  /** Controls narrower or lower than that: 'button.card-close "Close match" 30x44'. */
+  /** Controls narrower or lower than that: 'button.card-close "Close match" 30x44'. For a corner of the
+   *  wheel, what takes the press is not its box: 'button.corner.tr "Zoom to …" takes a press in a square
+   *  of 42px at most (its box is 122x122, cut along the wheel's rim)'. */
   small: string[];
+  /** Controls of which another control takes a part: 'button.theme "Switch to light theme" is covered by
+   *  button.help "Help": 28px of its 44px can be pressed across, where 44px are needed'. */
+  covered: string[];
   /** How many of the controls measured are the ones that were asked about. */
   among: number;
+  /** The links that were left out because they are part of a sentence, by what they say. */
+  inSentence: string[];
 }
 export interface NameReport {
   boxes: number; problems: string[];
@@ -60,17 +67,25 @@ export interface LitReport {
   lit: string[]; dimmed: boolean;
 }
 export interface FingerReport {
-  /** At each arc the finger was slid over, in turn: the arc and whose it is, what the wheel showed, how
-   *  far the tip's lower edge was above the finger, whether the tip stood across the finger (not beside
-   *  it), and whether all of it was on the screen. Without a tip the last three are null. */
-  over: (LitReport & { arc: string; whose: string; above: number | null; across: boolean | null; inside: boolean | null })[];
-  /** What the wheel showed once the finger had lifted. */
+  /** At each arc the finger was slid over, in turn: the arc and whose it is, where the finger was, what the
+   *  wheel showed, how far the tip's lower edge was above the finger, where its upper edge was and how high
+   *  it is, whether the tip stood across the finger (not beside it), and whether all of it was on the
+   *  screen. Without a tip the last five are null. */
+  over: (LitReport & {
+    arc: string; whose: string; at: { x: number; y: number };
+    above: number | null; top: number | null; high: number | null; across: boolean | null; inside: boolean | null;
+  })[];
+  /** What the wheel showed once the finger had lifted, or its touch had been cancelled. */
   lifted: LitReport;
 }
-export interface ScrollReport {
+export interface EndReport {
   scroller: string;
-  /** Where it was scrolled to before the press, where it is after the redraw, and how far it can go now. */
-  before: number; after: number; max: number;
+  /** Where it is scrolled to, at its end, and the middle of the control to press there. */
+  before: number; x: number; y: number;
+}
+export interface ScrollReport {
+  /** Where the scroller is after the redraw, and how far it can go now. */
+  after: number; max: number;
 }
 
 export interface Probes {
@@ -78,8 +93,9 @@ export interface Probes {
   arcMiddle(arc: SVGGeometryElement): { x: number; y: number };
   arcs(): ArcReport;
   /** `of`: a selector for the controls this state of the page is about (the rows of the draw menu, the
-   *  search's suggestions), so that a test can see they were among those measured. */
-  targets(of?: string): TargetReport;
+   *  search's suggestions), so that a test can see they were among those measured. `corners`: measure the
+   *  wheel's corners too, by what takes a press for each. */
+  targets(of?: string, corners?: boolean): TargetReport;
   names(): NameReport;
   cutText(): string[];
   wheel(): WheelReport;
@@ -95,16 +111,24 @@ export interface Probes {
   frames(n: number): Promise<void>;
   /** What the wheel shows of the pointer or the pin: the tip, and the lit path. */
   lit(): LitReport;
-  /** Slide a finger across the wheel: down on the first of these arcs, over each of them in turn, and up. */
-  slide(arcIds: string[]): FingerReport;
-  /** Have the browser work the page out again from nothing, and say which of its parts are then somewhere
-   *  else or another size: "the side column is 640px wide (at 90, 784, 1083.4px high), and 804px wide once
-   *  laid out afresh (at 8, 784, 684.8px high)". Nothing, on a page that was laid out as its styles say. A
-   *  part inside one that changed is not listed: it moved with it. */
-  afresh(): Promise<string[]>;
-  /** Scroll whatever scrolls to its end, press the first control on screen that matches, wait for the page
-   *  to be redrawn and say where the scroll position was and is. Null when nothing scrolls. */
-  pressAtEnd(selector: string): Promise<ScrollReport | null>;
+  /** Slide a finger across the wheel: down on the first of these arcs, over each of them in turn, and then
+   *  up, or cancelled, as a touch is when the browser makes a scroll of it. */
+  slide(arcIds: string[], ends?: "lifts" | "is cancelled"): FingerReport;
+  /** Have the browser work the page out again from nothing, and say which elements are then somewhere else
+   *  or another size: "the side column is 640px wide (at 90, 784, 1083.4px high), and 804px wide once laid
+   *  out afresh (at 8, 784, 684.8px high)". Every element that shows is compared, and the outermost ones
+   *  that changed are listed: what is inside one of them moved with it and is not judged. Nothing, on a
+   *  page that was laid out as its styles say. Afterwards the page IS laid out as its styles say. */
+  afresh(): string[];
+  /** Bring the wheel back to where the page opens with it, when the page was scrolled down to its list: what
+   *  a visitor does before pressing something on the wheel. Waits for a scroll that is on its way first. */
+  wheelBack(): Promise<void>;
+  /** Scroll whatever scrolls to its end and get ready for a press there: find the last control that matches
+   *  and can be pressed where it is, and start watching for the page to be redrawn. Null when nothing
+   *  scrolls. The press is the test's to make, a real one, at the place this gives. */
+  toEnd(selector: string): Promise<EndReport | null>;
+  /** After that press: wait for the redraw it brings, and say where the scroller is then. */
+  redrawn(): Promise<ScrollReport>;
 }
 
 declare global {
@@ -178,25 +202,62 @@ export function installProbes(): void {
     return { arcs: all.length, probed, missed, cornered };
   };
 
-  const targets: Probes["targets"] = (of) => {
+  const targets: Probes["targets"] = (of, corners = false) => {
     // The app's own rule (--tap in base.css): 44px under a finger. Under a pointer it is what WCAG 2.5.8
     // asks of any control, 24px. Both are for the width as much as the height: a finger misses a narrow
     // control as easily as a low one.
     const coarse = matchMedia("(pointer: coarse)").matches;
     const least = coarse ? 44 : 24;
+    const label = (e: Element): string => `${named(e)} "${(e.getAttribute("aria-label") || e.textContent!.trim()).slice(0, 24)}"`;
     // What is pressed: every button, a section of Help (its <summary>), a search suggestion, a text field,
     // and a link that is a box of its own (the mark that leads home, the way to a match's page on a card).
-    // A link in a sentence is left out, as WCAG leaves it out: its size is its line's. So is a corner of
-    // the wheel: what is pressed there is its ::before, cut along the wheel's rim, not the box this would
-    // measure. An arc is no control of a set size: the first test of behaviour.spec.ts is about pressing one.
-    const controls = [...document.querySelectorAll<HTMLElement>('button, summary, [role="option"], input, a[href]')]
-      .filter((e) => shown(e) && !e.closest(".corner") && !(e.matches("a") && getComputedStyle(e).display === "inline"));
+    // A link in a sentence is left out, as WCAG leaves it out: its size is its line's. An arc is no control
+    // of a set size: the first test of behaviour.spec.ts is about pressing one.
+    const all = [...document.querySelectorAll<HTMLElement>('button, summary, [role="option"], input, a[href]')].filter(shown);
+    const inSentence = all.filter((e) => e.matches("a") && getComputedStyle(e).display === "inline");
+    // A corner of the wheel is judged by what takes a press for it, not by its box: that is its ::before,
+    // cut along the wheel's rim (wheel.css). Where the corners are not asked about they are left out.
+    const cornered = all.filter((e) => e.matches(".corner"));
+    const controls = all.filter((e) => !inSentence.includes(e) && !cornered.includes(e));
     const small = controls.flatMap((e) => {
       const r = e.getBoundingClientRect();
-      const name = (e.getAttribute("aria-label") || e.textContent!.trim()).slice(0, 24);
-      return r.height < least || r.width < least ? [`${named(e)} "${name}" ${Math.round(r.width)}x${Math.round(r.height)}`] : [];
+      return r.height < least || r.width < least ? [`${label(e)} ${Math.round(r.width)}x${Math.round(r.height)}`] : [];
     });
-    return { coarse, least, checked: controls.length, small, among: of ? controls.filter((e) => e.matches(of)).length : 0 };
+    if (corners) for (const corner of cornered) {
+      const r = corner.getBoundingClientRect(), side = pressSquare(corner, least);
+      if (side < least) small.push(`${label(corner)} takes a press in a square of ${side}px at most (its box is ${Math.round(r.width)}x${Math.round(r.height)}, cut along the wheel's rim)`);
+    }
+    // A box of the right size is not enough when something lies over a part of it. For every control that
+    // can be pressed at all (its middle answers for it), the square of the least size round its middle
+    // has to be its own as well: asked at the middle of each of that square's four sides, two pixels in,
+    // since a browser answers for whole pixels and a box may begin part of the way into one. What answers
+    // there may be something laid over the page on purpose (overPage, below); another control may not.
+    const covered = controls.flatMap((e) => {
+      const r = e.getBoundingClientRect(), x = Math.round(r.left + r.width / 2), y = Math.round(r.top + r.height / 2);
+      const own = (x: number, y: number): boolean => e.contains(document.elementFromPoint(x, y));
+      if (!onScreen(x, y) || !own(x, y)) return [];
+      const reach = least / 2 - 2;
+      for (const [dx, dy] of [[-reach, 0], [reach, 0], [0, -reach], [0, reach]]) {
+        // not its own to begin with (a control under the least size is told above), off the screen, or
+        // scrolled out of sight
+        if (x + dx < r.left || x + dx >= r.right || y + dy < r.top || y + dy >= r.bottom) continue;
+        if (!onScreen(x + dx, y + dy) || !within(e, x + dx, y + dy)) continue;
+        const other = document.elementFromPoint(x + dx, y + dy)?.closest('button, summary, [role="option"], input, a[href]');
+        if (!other || other === e || overPage(other, e)) continue;
+        // how much of it does answer, pixel by pixel along that line through its middle
+        const from = Math.round(dx ? r.left : r.top), to = Math.round(dx ? r.right : r.bottom);
+        let can = 0;
+        for (let at = from; at < to; at++) if (dx ? own(at, y) : own(x, at)) can++;
+        return [`${label(e)} is covered by ${label(other)}: ${can}px of its ${to - from}px can be pressed ${dx ? "across" : "up and down"}, where ${least}px are needed`];
+      }
+      return [];
+    });
+    const measured = corners ? [...controls, ...cornered] : controls;
+    return {
+      coarse, least, checked: measured.length, small, covered,
+      among: of ? measured.filter((e) => e.matches(of)).length : 0,
+      inSentence: inSentence.map(seen),
+    };
   };
 
   const names: Probes["names"] = () => {
@@ -387,7 +448,7 @@ export function installProbes(): void {
     };
   };
 
-  const slide: Probes["slide"] = (arcIds) => {
+  const slide: Probes["slide"] = (arcIds, ends = "lifts") => {
     const path = arcIds.map((id) => document.querySelector<SVGGeometryElement>(`.chart path.arc[data-id="${id}"]`)!);
     // A finger is a pointer of its own kind, and while it is down the browser sends every one of its events
     // to the element it came down on, wherever it has got to since: so here they all go to the first arc,
@@ -395,9 +456,10 @@ export function installProbes(): void {
     const send = (type: string, at: { x: number; y: number }): void => {
       path[0].dispatchEvent(new PointerEvent(type, {
         bubbles: true, cancelable: true, composed: true, pointerId: 7, pointerType: "touch", isPrimary: true,
-        clientX: at.x, clientY: at.y, width: 24, height: 24, buttons: type === "pointerup" ? 0 : 1,
+        clientX: at.x, clientY: at.y, width: 24, height: 24, buttons: type === "pointerdown" || type === "pointermove" ? 1 : 0,
       }));
     };
+    const tenth = (n: number): number => Math.round(n * 10) / 10;
     let at = arcMiddle(path[0]);
     send("pointerdown", at);
     const over = path.map((arc) => {
@@ -405,84 +467,208 @@ export function installProbes(): void {
       send("pointermove", at);
       const now = lit(), r = now.tip === null ? null : document.querySelector(".tip")!.getBoundingClientRect();
       return {
-        arc: arc.dataset.id!, whose: arc.dataset.occupant ?? "", ...now,
-        above: r && Math.round((at.y - r.bottom) * 10) / 10,
+        arc: arc.dataset.id!, whose: arc.dataset.occupant ?? "", at: { x: tenth(at.x), y: tenth(at.y) }, ...now,
+        above: r && tenth(at.y - r.bottom), top: r && tenth(r.top), high: r && tenth(r.height),
         across: r && r.left <= at.x && at.x <= r.right,
         inside: r && r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight,
       };
     });
-    send("pointerup", at);
+    // A finger that lifts, or one whose slide the browser has made a scroll of: it takes the touch away
+    // from the page with a pointercancel, and no pointerup follows.
+    send(ends === "lifts" ? "pointerup" : "pointercancel", at);
     return { over, lifted: lit() };
   };
 
-  const afresh: Probes["afresh"] = async () => {
-    // the parts of the page, each with the part it is in
-    const PARTS: [what: string, selector: string, inside: string | null][] = [
-      ["the header", '[data-region="header"]', null], ["the stage", ".stage", null],
-      ["the wheel", ".chart", "the stage"], ["the side column", ".side", "the stage"],
-      ["the card", '[data-region="card"]', "the side column"], ["the list", '[data-region="list"]', "the side column"],
-    ];
-    const boxes = (): Map<string, number[]> => new Map(PARTS.map(([what, selector]) => {
-      const r = document.querySelector(selector)!.getBoundingClientRect();
-      return [what, [r.x, r.y, r.width, r.height].map((n) => Math.round(n * 10) / 10)];
-    }));
+  /** Wait until nothing that scrolls is on its way any more: a press on a row brings the wheel back into
+   *  view with a scroll that takes a while (showWheel in src/app.ts). */
+  const atRest = async (scroller: Element): Promise<void> => {
+    for (let last = NaN, still = 0, i = 0; still < 3 && i < 600; i++) {
+      await frame();
+      still = scroller.scrollTop === last ? still + 1 : 0;
+      last = scroller.scrollTop;
+    }
+  };
+
+  /** What the app itself scrolls, and takes its time over: the stage, or the page in a window too small to
+   *  lock (stage.css), back up to the wheel when a player is picked in the list (showWheel in src/app.ts). */
+  const scrolledByApp = (): Element[] => [document.querySelector(".stage")!, document.documentElement].filter((e) => e.scrollTop > 0);
+
+  const wheelBack: Probes["wheelBack"] = async () => {
+    const scrolled = scrolledByApp();
+    for (const e of scrolled) {
+      await atRest(e); // the app may be on its way back up already
+      e.scrollTo({ top: 0, behavior: "instant" });
+    }
+    if (scrolled.length) await frames(2);
+  };
+
+  /** Whether a point is in sight for an element: inside every box that scrolls or cuts what it holds, from
+   *  the element up to the page. A row half scrolled out of its list is not covered there, it is out of
+   *  sight there. */
+  const within = (e: Element, x: number, y: number): boolean => {
+    for (let up = e.parentElement; up && up !== document.documentElement; up = up.parentElement) {
+      const style = getComputedStyle(up);
+      if (style.overflowX === "visible" && style.overflowY === "visible") continue;
+      const r = up.getBoundingClientRect();
+      if (x < r.left || x > r.right || y < r.top || y > r.bottom) return false;
+    }
+    return true;
+  };
+
+  /** Whether one element lies over another on purpose: it is in something that stays put while the page
+   *  scrolls under it (fixed: the search, Help; sticky: the lens bar over its list) or that is laid over
+   *  the page with a z-index of its own (the draw menu), and the other is not in there with it. */
+  const overPage = (over: Element, under: Element): boolean => {
+    for (let up: Element | null = over; up && !up.contains(under); up = up.parentElement) {
+      const style = getComputedStyle(up);
+      if (style.position === "fixed" || style.position === "sticky" || (style.position !== "static" && style.zIndex !== "auto")) return true;
+    }
+    return false;
+  };
+
+  /** The side, in whole pixels, of the largest square in which every point answers for a control: what
+   *  takes a press for it, whatever its box is. The box is asked point by point, at whole pixels, which is
+   *  what a browser answers for: first on a grid of 32 points each way. A square that comes out two steps
+   *  of that grid over the least size is as large as a press needs, and its size is given as found; any
+   *  other is measured again pixel by pixel, in the part of the box where the largest squares of the
+   *  first pass lie. */
+  const pressSquare = (control: Element, least: number): number => {
+    const box = control.getBoundingClientRect();
+    /** Points `step` apart, `cols` by `rows` of them from (left, top): the largest square of them that all
+     *  answer, in points a side, and where the squares within one point of it lie, in points. */
+    const largest = (left: number, top: number, cols: number, rows: number, step: number) => {
+      const side = Array.from({ length: rows + 1 }, () => new Uint16Array(cols + 1));
+      let best = 0;
+      for (let row = 1; row <= rows; row++) for (let col = 1; col <= cols; col++) {
+        const hit = document.elementFromPoint(Math.round(left + (col - 0.5) * step), Math.round(top + (row - 0.5) * step));
+        if (!hit || !control.contains(hit)) continue;
+        // a square ends here that is one larger than the smallest of those ending above, before and across
+        side[row][col] = 1 + Math.min(side[row - 1][col], side[row][col - 1], side[row - 1][col - 1]);
+        best = Math.max(best, side[row][col]);
+      }
+      const near = { left: cols, top: rows, right: 0, bottom: 0 };
+      for (let row = 1; row <= rows; row++) for (let col = 1; col <= cols; col++) {
+        const n = side[row][col];
+        if (!n || n < best - 1) continue;
+        near.left = Math.min(near.left, col - n); near.top = Math.min(near.top, row - n);
+        near.right = Math.max(near.right, col); near.bottom = Math.max(near.bottom, row);
+      }
+      return { best, near };
+    };
+    const step = Math.max(1, Math.min(box.width, box.height) / 32);
+    const rough = largest(box.left, box.top, Math.ceil(box.width / step), Math.ceil(box.height / step), step);
+    // between the first and the last point of a square of n points there are n - 1 steps
+    const atLeast = (rough.best - 1) * step;
+    if (atLeast >= least + 2 * step) return Math.floor(atLeast);
+    const { near } = rough.best ? rough : { near: { left: 0, top: 0, right: box.width / step, bottom: box.height / step } };
+    const left = Math.floor(Math.max(box.left, box.left + (near.left - 1) * step)) - 1, top = Math.floor(Math.max(box.top, box.top + (near.top - 1) * step)) - 1;
+    const right = Math.min(box.right, box.left + (near.right + 1) * step), bottom = Math.min(box.bottom, box.top + (near.bottom + 1) * step);
+    return largest(left, top, Math.ceil(right - left), Math.ceil(bottom - top), 1).best;
+  };
+
+  /** The parts of the page that have a name of their own. */
+  const PARTS: [what: string, selector: string][] = [
+    ["the header", '[data-region="header"]'], ["the stage", ".stage"], ["the wheel", ".chart"], ["the side column", ".side"],
+    ["the lens bar", '[data-region="lens"]'], ["the card", '[data-region="card"]'], ["the list", '[data-region="list"]'],
+    ["the foot", '[data-region="foot"]'],
+  ];
+  /** What a finding calls an element: a part of the page by its name, anything else by its tag and classes,
+   *  what it says (or is labelled, or which arc it is) and the part it is in. */
+  const called = (e: Element): string => {
+    const part = (el: Element): string | undefined => PARTS.find(([, selector]) => el.matches(selector))?.[0];
+    const own = part(e);
+    if (own) return own;
+    const says = (e.getAttribute("aria-label") || (e.matches("path.arc") ? e.getAttribute("data-id") : seen(e)) || "").slice(0, 24);
+    let inside = e.parentElement;
+    while (inside && !part(inside)) inside = inside.parentElement;
+    return `${named(e)}${says ? ` "${says}"` : ""} in ${inside ? part(inside) : "the page"}`;
+  };
+
+  const afresh: Probes["afresh"] = () => {
+    // Every element of the page, with its place and size where it shows.
+    const all = [...document.body.querySelectorAll("*")];
+    const boxes = (): (number[] | null)[] => all.map((e) => {
+      if (!shown(e)) return null;
+      const r = e.getBoundingClientRect();
+      return [r.x, r.y, r.width, r.height].map((n) => Math.round(n * 10) / 10);
+    });
     const before = boxes();
     // A rule that gives every element something new, which nothing reads: each one's style has to be worked
     // out again, from every rule there is, and the page laid out by the result. Then the rule is taken away
     // and the same happens once more. A style that was right is the same style again, so on a page that was
     // laid out as its styles say, nothing moves: no size changes, nothing is redrawn, the focus and what is
     // scrolled stay where they are. What does move had been left as it was before the page last changed.
+    // All of it happens in one go, with no frame between the two measurements: an animation, a transition
+    // and a scroll that is on its way move on only when a frame is drawn, so nothing that moves by itself
+    // can be taken for something that was left behind.
     const again = document.createElement("style");
     again.textContent = "*{--e2e-afresh:1}";
     for (const act of [() => document.head.append(again), () => again.remove()]) {
       act();
       void document.body.offsetHeight; // worked out now, not at the next frame
-      await frame();
     }
-    await frame();
-    const after = boxes(), moved = new Set<string>();
-    const said = ([x, y, width, height]: number[]): [string, string] => [`${width}px wide`, `(at ${x}, ${y}, ${height}px high)`];
-    return PARTS.flatMap(([what, , inside]) => {
-      const was = before.get(what)!, is = after.get(what)!;
-      if (was.join() === is.join()) return [];
-      moved.add(what);
-      if (inside && moved.has(inside)) return [];
-      return [`${what} is ${said(was).join(" ")}, and ${said(is)[0]} once laid out afresh ${said(is)[1]}`];
+    const after = boxes();
+    const changed = new Set(all.filter((_, i) => String(before[i]) !== String(after[i])));
+    const said = (box: number[] | null): [string, string] =>
+      box ? [`${box[2]}px wide`, ` (at ${box[0]}, ${box[1]}, ${box[3]}px high)`] : ["not showing", ""];
+    // the outermost ones: whatever is inside an element that changed has moved with it
+    const outermost = all.flatMap((e, i) => {
+      if (!changed.has(e)) return [];
+      for (let up = e.parentElement; up; up = up.parentElement) if (changed.has(up)) return [];
+      return [`${called(e)} is ${said(before[i]).join("")}, and ${said(after[i])[0]} once laid out afresh${said(after[i])[1]}`];
     });
+    // a fault in a rule for every row of a list is one fault: its first rows say what it is
+    return outermost.length > 12 ? [...outermost.slice(0, 12), `and ${outermost.length - 12} more`] : outermost;
   };
 
-  const pressAtEnd: Probes["pressAtEnd"] = async (selector) => {
+  /** What a press at the end of a list is waited for: the scroller, and the redraw the press brings. */
+  let ended: { scroller: HTMLElement; redraw: Promise<void> } | null = null;
+
+  const toEnd: Probes["toEnd"] = async (selector) => {
     // What a visitor can scroll: the side column beside the wheel, the stage under it on a tall screen, or
-    // the page itself in a window too small to lock (stage.css). A locked page has overflow: hidden, and
-    // scrolling it from a script would be a state nobody can reach.
-    const scrolls = (e: Element | null): e is HTMLElement => !!e && e.scrollHeight > e.clientHeight + 40 &&
-      /auto|scroll/.test(getComputedStyle(e).overflowY.replace(/^visible$/, e === document.scrollingElement ? "auto" : "visible"));
+    // the page itself in a window too small to lock (stage.css). Each is one when it holds more than its
+    // own height and lets that scroll. The page itself does so unless it is locked (overflow: hidden):
+    // scrolling a locked page from a script would be a state nobody can reach.
+    const scrolls = (e: Element | null): e is HTMLElement => {
+      if (!e || e.scrollHeight <= e.clientHeight + 40) return false;
+      const overflow = getComputedStyle(e).overflowY;
+      return e === document.scrollingElement ? overflow !== "hidden" && overflow !== "clip" : overflow === "auto" || overflow === "scroll";
+    };
     const scroller = [document.querySelector(".side"), document.querySelector(".stage"), document.scrollingElement].find(scrolls);
     if (!scroller) return null;
     // a scroll an earlier press started (back up to the wheel) has to have come to rest first
-    for (let last = NaN, still = 0, i = 0; still < 3 && i < 600; i++) {
-      await frame();
-      still = scroller.scrollTop === last ? still + 1 : 0;
-      last = scroller.scrollTop;
-    }
+    await atRest(scroller);
     scroller.scrollTop = 1e6;
     const before = scroller.scrollTop;
-    const control = [...document.querySelectorAll<HTMLElement>(selector)].find(shown);
-    if (!control) throw new Error(`nothing on screen to press: ${selector}`);
-    // the redraw: the app putting new markup into one of its regions
-    const redrawn = new Promise<void>((done, fail) => {
-      const seen = new MutationObserver(() => { seen.disconnect(); done(); });
-      seen.observe(document.querySelector("#app")!, { childList: true, subtree: true });
-      setTimeout(() => { seen.disconnect(); fail(new Error(`pressing ${selector} redrew nothing`)); }, 5000);
-    });
-    control.click();
-    await redrawn;
-    await frames(2); // laid out and painted: a browser that is going to move the scroll position has by now
-    return {
-      scroller: named(scroller), before, after: scroller.scrollTop,
-      max: scroller.scrollHeight - scroller.clientHeight,
+    // The last of them that a finger can reach where it is now: its middle is on the screen and its own.
+    const middle = (e: Element): { x: number; y: number } => {
+      const r = e.getBoundingClientRect();
+      return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
     };
+    const control = [...document.querySelectorAll<HTMLElement>(selector)].reverse().find((e) => {
+      const { x, y } = middle(e);
+      return shown(e) && onScreen(x, y) && e.contains(document.elementFromPoint(x, y));
+    });
+    if (!control) throw new Error(`nothing that can be pressed at the end of ${named(scroller)}: ${selector}`);
+    // the redraw: the app putting new markup into one of its regions
+    const redraw = new Promise<void>((done, fail) => {
+      const watch = new MutationObserver(() => { watch.disconnect(); done(); });
+      watch.observe(document.querySelector("#app")!, { childList: true, subtree: true });
+      setTimeout(() => { watch.disconnect(); fail(new Error(`pressing ${selector} redrew nothing`)); }, 5000);
+    });
+    redraw.catch(() => undefined); // told to whoever asks redrawn(), not to the page as an error nobody caught
+    ended = { scroller, redraw };
+    return { scroller: named(scroller), before, ...middle(control) };
   };
 
-  window.e2e = { arcMiddle, arcs, targets, names, cutText, wheel, focus, sameAs, focusAfter, frames, lit, slide, afresh, pressAtEnd };
+  const redrawn: Probes["redrawn"] = async () => {
+    if (!ended) throw new Error("redrawn() without a toEnd() before it");
+    const { scroller, redraw } = ended;
+    ended = null;
+    await redraw;
+    await frames(2); // laid out and painted: a browser that is going to move the scroll position has by now
+    return { after: scroller.scrollTop, max: scroller.scrollHeight - scroller.clientHeight };
+  };
+
+  window.e2e = { arcMiddle, arcs, targets, names, cutText, wheel, focus, sameAs, focusAfter, frames, lit, slide, afresh, wheelBack, toEnd, redrawn };
 }
