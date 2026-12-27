@@ -357,37 +357,45 @@ export function installProbes(): void {
       return f;
     };
     const page = document.documentElement;
-    for (const [holder, at] of lines) {
+    for (const [holder, place] of lines) {
       if (!shown(holder) || holder.closest(".fit, .dd-now")) continue;
       const what = `${named(holder)}: "${seen(holder).slice(0, 30)}"`;
       const out = (by: number, edge: string, of: string): void => {
         if (by > 1) found.add(`CUT ${what} reaches ${Math.round(by)}px over the ${edge} edge of ${of}`);
       };
+      // what is left of the text to see, on the way up: a box that cuts some of it off leaves the boxes
+      // round it only the rest to cut
+      const at = { ...place };
       let across = true, down = true, via = "static";
       for (let box: Element | null = holder; box && box !== page && (across || down); box = box.parentElement) {
         const f = fact(box);
         if (box !== holder && ((via === "fixed" && !f.placesFixed) || (via === "absolute" && !f.places))) continue;
         via = f.position;
-        if (f.x === "visible" && f.y === "visible") continue;
         const r = box.getBoundingClientRect(), left = r.left + box.clientLeft, top = r.top + box.clientTop;
         if (across && f.x !== "visible") {
           if (f.x === "hidden" || f.x === "clip") {
-            out(left - at.left, "left", `${named(box)}, which cuts it off`);
+            const right = left + box.clientWidth, of = `${named(box)}, which cuts it off`;
+            out(left - at.left, "left", of);
             // (on the right a box of text that clips is asked how much it holds, above: once is enough)
-            if (!lines.has(box)) out(at.right - (left + box.clientWidth), "right", `${named(box)}, which cuts it off`);
+            if (!lines.has(box)) out(at.right - right, "right", of);
+            [at.left, at.right] = [Math.max(at.left, left), Math.min(at.right, right)];
           } else {
-            out(left - box.scrollLeft - at.left, "left", `what ${named(box)} can be scrolled to`);
-            out(at.right - (left - box.scrollLeft + box.scrollWidth), "right", `what ${named(box)} can be scrolled to`);
+            const start = left - box.scrollLeft, of = `what ${named(box)} can be scrolled to`;
+            out(start - at.left, "left", of);
+            out(at.right - (start + box.scrollWidth), "right", of);
             across = false;
           }
         }
         if (down && f.y !== "visible") {
           if (f.y === "hidden" || f.y === "clip") {
-            out(top - at.top, "top", `${named(box)}, which cuts it off`);
-            out(at.bottom - (top + box.clientHeight), "bottom", `${named(box)}, which cuts it off`);
+            const bottom = top + box.clientHeight, of = `${named(box)}, which cuts it off`;
+            out(top - at.top, "top", of);
+            out(at.bottom - bottom, "bottom", of);
+            [at.top, at.bottom] = [Math.max(at.top, top), Math.min(at.bottom, bottom)];
           } else {
-            out(top - box.scrollTop - at.top, "top", `what ${named(box)} can be scrolled to`);
-            out(at.bottom - (top - box.scrollTop + box.scrollHeight), "bottom", `what ${named(box)} can be scrolled to`);
+            const start = top - box.scrollTop, of = `what ${named(box)} can be scrolled to`;
+            out(start - at.top, "top", of);
+            out(at.bottom - (start + box.scrollHeight), "bottom", of);
             down = false;
           }
         }
