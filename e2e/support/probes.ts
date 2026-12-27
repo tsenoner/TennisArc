@@ -222,6 +222,117 @@ export function installProbes(): void {
     probe.remove();
     return width;
   };
+  /** How high the letters of a line are in the type of an element: the box a browser gives a run of text,
+   *  which is the type's own and not the line's (a name box is 1.45 of its type high, its letters about
+   *  1.2). `known` keeps what one look at the page has measured, by type: a list has one for all its names. */
+  const lettersHigh = (inside: Element, known: Map<string, number>): number => {
+    const style = getComputedStyle(inside), type = `${style.fontFamily} ${style.fontWeight} ${style.fontSize}`;
+    let high = known.get(type);
+    if (high === undefined) {
+      const probe = document.createElement("span"), run = document.createRange();
+      probe.textContent = "Ág";
+      probe.style.cssText = "position:absolute;visibility:hidden;white-space:nowrap";
+      inside.append(probe);
+      run.selectNodeContents(probe.firstChild!);
+      known.set(type, high = run.getBoundingClientRect().height);
+      probe.remove();
+    }
+    return high;
+  };
+
+  /** Where a piece of text is on screen: the box of its letters. */
+  type Place = { left: number; top: number; right: number; bottom: number };
+  /** Where a name box has its name: on its one line, from its left edge, as high as its letters are and
+   *  half way down the box (base.css: every form of a name is set on the middle of that line). A box is
+   *  as wide as its whole name at most, so its right edge is given as far as the box goes. */
+  const nameAt = (box: Element, known: Map<string, number>): Place => {
+    const b = box.getBoundingClientRect(), high = Math.min(b.height, lettersHigh(box, known)), top = b.top + (b.height - high) / 2;
+    return { left: b.left, top, right: b.right, bottom: top + high };
+  };
+  /** One look at the page for text that lies outside a box that cuts it off, on any side. A box can be
+   *  asked how wide what it holds is, and it counts only what it could scroll to: that misses what is past
+   *  its left edge, and whatever is cut from above or from below. So a piece of text is held against every
+   *  box that clips it, on the way up the page. A box placed with position: absolute is clipped by the box
+   *  it is placed in and by those round that one, a fixed one by the screen alone. Where a box scrolls, the
+   *  text has to be within what can be scrolled to, and the boxes round that one are no longer asked: what
+   *  they cut is the scroller, not the text.
+   *  Gives the way to ask: for a text at `place` in `holder`, every edge it reaches over, as "reaches 21px
+   *  over the left edge of button.row, which cuts it off". `own`: whether the holder itself is asked (a name
+   *  box cuts its own name by design, and is not). `right`: whether a box that cuts is asked about its right
+   *  edge too (a box of text that clips is asked how much it holds instead, and a name has the rule for
+   *  its width). */
+  const cutOff = (): ((place: Place, holder: Element, own: boolean, right: (box: Element) => boolean) => string[]) => {
+    type Fact = { x: string; y: string; position: string; places: boolean; placesFixed: boolean };
+    const facts = new Map<Element, Fact>();
+    const fact = (e: Element): Fact => {
+      let f = facts.get(e);
+      if (!f) {
+        const s = getComputedStyle(e);
+        const placesFixed = s.transform !== "none" || s.filter !== "none" || s.perspective !== "none" ||
+          /paint|layout|strict|content/.test(s.contain) || /transform|filter|perspective/.test(s.willChange);
+        facts.set(e, f = { x: s.overflowX, y: s.overflowY, position: s.position, places: placesFixed || s.position !== "static", placesFixed });
+      }
+      return f;
+    };
+    /** Whether an overflow cuts off what does not fit (the other values that are not "visible" scroll). */
+    const clips = (overflow: string): boolean => overflow === "hidden" || overflow === "clip";
+    const page = document.documentElement;
+    return (place, holder, own, right) => {
+      const over: string[] = [];
+      const out = (by: number, edge: string, of: string): void => {
+        if (by > 1) over.push(`reaches ${Math.round(by)}px over the ${edge} edge of ${of}`);
+      };
+      // what is left of the text to see, on the way up: a box that cuts some of it off leaves the boxes
+      // round it only the rest to cut
+      const at = { ...place };
+      let across = true, down = true, via = "static";
+      for (let box: Element | null = holder; box && box !== page && (across || down); box = box.parentElement) {
+        const f = fact(box);
+        if (box !== holder && ((via === "fixed" && !f.placesFixed) || (via === "absolute" && !f.places))) continue;
+        via = f.position;
+        if (box === holder && !own) continue;
+        const r = box.getBoundingClientRect(), left = r.left + box.clientLeft, top = r.top + box.clientTop;
+        if (across && f.x !== "visible") {
+          if (clips(f.x)) {
+            const end = left + box.clientWidth, of = `${named(box)}, which cuts it off`;
+            out(left - at.left, "left", of);
+            if (right(box)) out(at.right - end, "right", of);
+            [at.left, at.right] = [Math.max(at.left, left), Math.min(at.right, end)];
+          } else {
+            const start = left - box.scrollLeft, of = `what ${named(box)} can be scrolled to`;
+            out(start - at.left, "left", of);
+            out(at.right - (start + box.scrollWidth), "right", of);
+            across = false;
+          }
+        }
+        if (down && f.y !== "visible") {
+          if (clips(f.y)) {
+            const bottom = top + box.clientHeight, of = `${named(box)}, which cuts it off`;
+            out(top - at.top, "top", of);
+            out(at.bottom - bottom, "bottom", of);
+            [at.top, at.bottom] = [Math.max(at.top, top), Math.min(at.bottom, bottom)];
+          } else {
+            const start = top - box.scrollTop, of = `what ${named(box)} can be scrolled to`;
+            out(start - at.top, "top", of);
+            out(at.bottom - (start + box.scrollHeight), "bottom", of);
+            down = false;
+          }
+        }
+      }
+      // and the screen: a page that is locked shows what is on it and nothing else (base.css); one that
+      // scrolls, as far as it scrolls
+      const locked = fact(page).x !== "visible", of = locked ? "the screen" : "what the page can be scrolled to";
+      if (across) {
+        out((locked ? 0 : -scrollX) - at.left, "left", of);
+        out(at.right - (locked ? page.clientWidth : page.scrollWidth - scrollX), "right", of);
+      }
+      if (down) {
+        out((locked ? 0 : -scrollY) - at.top, "top", of);
+        out(at.bottom - (locked ? page.clientHeight : page.scrollHeight - scrollY), "bottom", of);
+      }
+      return over;
+    };
+  };
 
   const arcMiddle: Probes["arcMiddle"] = (arc) => {
     // Points all round the outline, in the wheel's own coordinates (its centre is 0,0). Their directions
@@ -343,6 +454,7 @@ export function installProbes(): void {
 
   const names: Probes["names"] = (within = document) => {
     const problems: string[] = [], showing: string[] = [], beside: NameReport["beside"] = [];
+    const reaches = cutOff(), typeHigh = new Map<string, number>();
     for (const box of within.querySelectorAll<HTMLElement>(".fit")) {
       if (!shown(box)) continue;
       const full = box.querySelector<HTMLElement>(".nm-full")!;
@@ -371,6 +483,11 @@ export function installProbes(): void {
       // the form that shows has to be whole: after the last one there is only an ellipsis
       const needs = whole ? 0 : lineWidth(box, form);
       if (needs > has + 1) problems.push(`SHORT NAME CUT ${where} "${form}" ${room(needs, has)}`);
+      // That was its width, which its own box cuts by design. Nothing round that box may cut the name: at
+      // the left, from above, from below, or at the right short of where the form on show ends.
+      const at = nameAt(box, typeHigh);
+      at.right = at.left + Math.min(b.width, whole ? f.width : needs);
+      for (const edge of reaches(at, box, false, () => true)) problems.push(`NAME CUT ${where} "${whole ? full.textContent : form}" ${edge}`);
       // What stands after the name on its line, wherever the name is: everything later in its row that can
       // be seen and is level with it. Its bar and its time in the court-time list, its figures in the seed
       // list, the round in a nation's list; on the match card the seed, the serve mark and the tick, which
@@ -419,9 +536,11 @@ export function installProbes(): void {
         ? { left: Math.min(had.left, r.left), top: Math.min(had.top, r.top), right: Math.max(had.right, r.right), bottom: Math.max(had.bottom, r.bottom) }
         : { left: r.left, top: r.top, right: r.right, bottom: r.bottom });
     }
-    /** Whether an overflow cuts off what does not fit (the other values that are not "visible" scroll). */
-    const clips = (overflow: string): boolean => overflow === "hidden" || overflow === "clip";
-    const clipsX = (style: CSSStyleDeclaration): boolean => clips(style.overflowX);
+    /** Whether a box cuts off sideways what does not fit (the other overflows that are not "visible" scroll). */
+    const clipsX = (style: CSSStyleDeclaration): boolean => style.overflowX === "hidden" || style.overflowX === "clip";
+    // the boxes that cut their own text by design, each by what a finding calls it: the name boxes, and
+    // the draw's title
+    const cutByDesign = new Map<Element, string>(), typeHigh = new Map<string, number>();
     /** A box of text, as a finding names it. */
     const what = (e: Element): string => `${named(e)}: "${seen(e).slice(0, 30)}"`;
     // the three that are asked whatever their overflow, in words of their own: beside the wheel the side
@@ -436,9 +555,11 @@ export function installProbes(): void {
         // a name box is cut by design when the whole name doesn't fit; its shortest form must not be
         const { less, short, shorter } = shorterForms(el), shortest = less ? shorter : short, needs = text ? lineWidth(el, shortest) : 0;
         if (needs > el.clientWidth + 1) found.add(`CUT ${named(el)}: its shortest form "${shortest}" (${Math.round(needs)}px in ${el.clientWidth}px)`);
+        if (text) cutByDesign.set(el, what(el));
         continue;
       }
       // (the draw's title is cut by design too, and has its own rule below)
+      if (text && el.classList.contains("dd-now")) cutByDesign.set(el, "the draw's title");
       if (el.closest(".fit, .dd-now")) continue;
       const over = el.scrollWidth - el.clientWidth, room = `(${el.scrollWidth}px in ${el.clientWidth}px)`;
       // A box of text is judged by its text. One that holds text in its own lines is, whatever else it
@@ -467,80 +588,18 @@ export function installProbes(): void {
     }
     if (!text) return [...found];
 
-    // Text that lies outside a box that cuts it off, on any side. The checks above ask a box how wide
-    // what it holds is, and a box counts only what it could scroll to: that misses what is past its left
-    // edge, and whatever is cut from above or from below. So here each box of text is held against every
-    // box that clips it, on the way up the page. A box placed with position: absolute is clipped by the
-    // box it is placed in and by those round that one, a fixed one by the screen alone. Where a box
-    // scrolls, the text has to be within what can be scrolled to, and the boxes round that one are no
-    // longer asked: what they cut is the scroller, not the text.
-    type Fact = { x: string; y: string; position: string; places: boolean; placesFixed: boolean };
-    const facts = new Map<Element, Fact>();
-    const fact = (e: Element): Fact => {
-      let f = facts.get(e);
-      if (!f) {
-        const s = getComputedStyle(e);
-        const placesFixed = s.transform !== "none" || s.filter !== "none" || s.perspective !== "none" ||
-          /paint|layout|strict|content/.test(s.contain) || /transform|filter|perspective/.test(s.willChange);
-        facts.set(e, f = { x: s.overflowX, y: s.overflowY, position: s.position, places: placesFixed || s.position !== "static", placesFixed });
-      }
-      return f;
-    };
-    const page = document.documentElement;
+    // Text that lies outside a box that cuts it off, on any side: each box of text is held against every
+    // box that clips it, on the way up the page (cutOff, above). On the right a box of text that clips has
+    // been asked how much it holds: once is enough.
+    const reaches = cutOff();
     for (const [holder, place] of lines) {
       if (!shown(holder) || holder.closest(".fit, .dd-now")) continue;
-      const out = (by: number, edge: string, of: string): void => {
-        if (by > 1) found.add(`CUT ${what(holder)} reaches ${Math.round(by)}px over the ${edge} edge of ${of}`);
-      };
-      // what is left of the text to see, on the way up: a box that cuts some of it off leaves the boxes
-      // round it only the rest to cut
-      const at = { ...place };
-      let across = true, down = true, via = "static";
-      for (let box: Element | null = holder; box && box !== page && (across || down); box = box.parentElement) {
-        const f = fact(box);
-        if (box !== holder && ((via === "fixed" && !f.placesFixed) || (via === "absolute" && !f.places))) continue;
-        via = f.position;
-        const r = box.getBoundingClientRect(), left = r.left + box.clientLeft, top = r.top + box.clientTop;
-        if (across && f.x !== "visible") {
-          if (clips(f.x)) {
-            const right = left + box.clientWidth, of = `${named(box)}, which cuts it off`;
-            out(left - at.left, "left", of);
-            // (on the right a box of text that clips is asked how much it holds, above: once is enough)
-            if (!lines.has(box)) out(at.right - right, "right", of);
-            [at.left, at.right] = [Math.max(at.left, left), Math.min(at.right, right)];
-          } else {
-            const start = left - box.scrollLeft, of = `what ${named(box)} can be scrolled to`;
-            out(start - at.left, "left", of);
-            out(at.right - (start + box.scrollWidth), "right", of);
-            across = false;
-          }
-        }
-        if (down && f.y !== "visible") {
-          if (clips(f.y)) {
-            const bottom = top + box.clientHeight, of = `${named(box)}, which cuts it off`;
-            out(top - at.top, "top", of);
-            out(at.bottom - bottom, "bottom", of);
-            [at.top, at.bottom] = [Math.max(at.top, top), Math.min(at.bottom, bottom)];
-          } else {
-            const start = top - box.scrollTop, of = `what ${named(box)} can be scrolled to`;
-            out(start - at.top, "top", of);
-            out(at.bottom - (start + box.scrollHeight), "bottom", of);
-            down = false;
-          }
-        }
-      }
-      // and the screen: a page that is locked shows what is on it and nothing else (base.css); one that
-      // scrolls, as far as it scrolls
-      const locked = fact(page).x !== "visible", of = locked ? "the screen" : "what the page can be scrolled to";
-      if (across) {
-        out((locked ? 0 : -scrollX) - at.left, "left", of);
-        out(at.right - (locked ? page.clientWidth : page.scrollWidth - scrollX), "right", of);
-      }
-      if (down) {
-        out((locked ? 0 : -scrollY) - at.top, "top", of);
-        out(at.bottom - (locked ? page.clientHeight : page.scrollHeight - scrollY), "bottom", of);
-      }
+      for (const edge of reaches(place, holder, true, (box) => !lines.has(box))) found.add(`CUT ${what(holder)} ${edge}`);
     }
+    // A name, and the draw's title, are cut by their own box by design, and only in width. Whatever is
+    // round that box may not cut them: at the left, from above or from below.
+    for (const [box, called] of cutByDesign)
+      for (const edge of reaches(nameAt(box, typeHigh), box, false, () => false)) found.add(`CUT ${called} ${edge}`);
     const title = document.querySelector<HTMLElement>(".dd-now");
     if (title?.clientHeight && title.querySelector(".nm-short")!.scrollWidth > title.clientWidth + 1) found.add("CUT the draw's title");
     return [...found];
