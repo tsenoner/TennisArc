@@ -85,6 +85,11 @@ export interface Probes {
    *  judged, and held against what else is in it. */
   names(within?: ParentNode): NameReport;
   cutText(): string[];
+  /** What clips or scrolls sideways and holds something wider than itself, and by how much: "WIDER
+   *  div.find-list holds something 60px wider than itself (468px in 408px), and scrolls sideways". The
+   *  page, the stage and the side column are asked whatever their overflow, in words of their own. A box
+   *  of text that is cut short is not listed here: that is cutText()'s to say, with the text. */
+  wider(): string[];
   /** How wide a text would be on one line, in the type of the element it is in. */
   lineWidth(inside: Element, text: string): number;
   wheel(): WheelReport;
@@ -266,44 +271,146 @@ export function installProbes(): void {
     return { boxes, problems, shown: showing, beside };
   };
 
-  const cutText: Probes["cutText"] = () => {
+  /** What both probes below are made of: one walk over everything on the page that shows. `text` is
+   *  whether text is judged too (cutText) or only what is wider than its box (wider). */
+  const boxes = (text: boolean): string[] => {
     const found = new Set<string>();
-    // everything on the page: the app, and what sits beside it there (Help, the search)
-    for (const el of document.body.querySelectorAll<HTMLElement>("*")) {
+    // The boxes whose lines hold text, each with the place its text has on screen. A piece of text
+    // belongs to the nearest box round it that is a box of its own: a letter in bold or a seed is part of
+    // its line, and what holds the line is judged, whatever else it holds (a flag, a seed, an icon). Text
+    // for a screen reader alone is no text here, and the wheel's drawing is wheel.spec.ts's.
+    const lines = new Map<Element, { left: number; top: number; right: number; bottom: number }>();
+    const range = document.createRange(), walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    for (let node = walk.nextNode(); node; node = walk.nextNode()) {
+      let box = node.parentElement!;
+      if (!node.nodeValue!.trim() || box.closest(".sr-only, svg")) continue;
+      range.selectNodeContents(node);
+      const r = range.getBoundingClientRect();
+      if (!range.getClientRects().length) continue; // not laid out: in something hidden
+      while (box.parentElement && /^(inline|contents)$/.test(getComputedStyle(box).display)) box = box.parentElement;
+      const had = lines.get(box);
+      lines.set(box, had
+        ? { left: Math.min(had.left, r.left), top: Math.min(had.top, r.top), right: Math.max(had.right, r.right), bottom: Math.max(had.bottom, r.bottom) }
+        : { left: r.left, top: r.top, right: r.right, bottom: r.bottom });
+    }
+    const clipsX = (style: CSSStyleDeclaration): boolean => style.overflowX === "hidden" || style.overflowX === "clip";
+    // the three that are asked whatever their overflow, in words of their own: beside the wheel the side
+    // column is what scrolls and under it the stage is (stage.css), and something too wide in one of them
+    // makes the page no wider
+    const stage = document.querySelector(".stage"), side = document.querySelector(".side");
+
+    for (const el of document.querySelectorAll<HTMLElement>("*")) {
       if (!shown(el) || el.closest(".sr-only, svg")) continue;
       const style = getComputedStyle(el);
       if (el.classList.contains("fit")) {
         // a name box is cut by design when the whole name doesn't fit; its shortest form must not be
-        const { less, short, shorter } = shorterForms(el), shortest = less ? shorter : short;
-        if (lineWidth(el, shortest) > el.clientWidth + 1) found.add(`${named(el)}: "${shortest}"`);
+        const { less, short, shorter } = shorterForms(el), shortest = less ? shorter : short, needs = text ? lineWidth(el, shortest) : 0;
+        if (needs > el.clientWidth + 1) found.add(`CUT ${named(el)}: its shortest form "${shortest}" (${Math.round(needs)}px in ${el.clientWidth}px)`);
         continue;
       }
+      // (the draw's title is cut by design too, and has its own rule below)
       if (el.closest(".fit, .dd-now")) continue;
-      // A box that ends its text in an ellipsis is judged whatever else it holds: a flag, a seed, a
-      // letter in bold. The opponent on a player's road and a search suggestion are boxes like that.
-      // Any other box is judged by its own text alone: one with elements in it is judged through them.
-      const clips = el.childElementCount
-        ? style.textOverflow === "ellipsis" && style.overflowX !== "visible"
-        : style.textOverflow === "ellipsis" || style.overflowX === "hidden";
-      if (el.childElementCount && !clips) continue;
-      const text = seen(el);
-      if (!text) continue;
-      const what = `${named(el)}: "${text.slice(0, 30)}"`;
-      if (clips && el.scrollWidth > el.clientWidth + 1) found.add(`CUT ${what} (${el.scrollWidth}px in ${el.clientWidth}px)`);
-      if (el.childElementCount) continue;
-      if (style.overflowX === "visible" && style.display !== "inline" && el.scrollWidth > el.clientWidth + 2) found.add(`SPILLS ${what}`);
+      const over = el.scrollWidth - el.clientWidth, room = `(${el.scrollWidth}px in ${el.clientWidth}px)`;
+      // A box of text is judged by its text. One that holds text in its own lines is, whatever else it
+      // holds; so is one that ends its text in an ellipsis, wherever in it the text is. Cut: it clips
+      // sideways, with or without an ellipsis, and holds more than it shows. Spilt: it does not clip, and
+      // what it holds runs out of it, over whatever is next to it.
+      const ofText = lines.has(el) || (style.textOverflow === "ellipsis" && style.overflowX !== "visible" && !!seen(el));
+      if (ofText && text) {
+        const what = `${named(el)}: "${seen(el).slice(0, 30)}"`;
+        if (clipsX(style) && over > 1) found.add(`CUT ${what} ${room}`);
+        if (style.overflowX === "visible" && style.display !== "inline" && over > 1) found.add(`SPILLS ${what} ${room}`);
+      }
+      // Nothing that clips or scrolls sideways may hold something wider than itself: what is past its edge
+      // is cut off, or the box scrolls sideways. (A box of text that clips has just been judged, as text.)
+      if (el === document.documentElement) {
+        if (el.scrollWidth > innerWidth + 1) found.add(`PAGE wider than the screen: ${el.scrollWidth} > ${innerWidth}`);
+      } else if (el === stage) {
+        if (over > 1) found.add(`STAGE scrolls sideways: ${el.scrollWidth} > ${el.clientWidth}`);
+      } else if (el === side) {
+        if (over > 1) found.add(`SIDE column holds something wider than itself: ${el.scrollWidth} > ${el.clientWidth}`);
+      } else if (style.overflowX !== "visible" && over > 1 && !(ofText && clipsX(style))) {
+        // (by design, and the one thing that is: a block of code in Help scrolls sideways where a line of
+        // it is longer than the sheet, because a command is not to be wrapped: `.help-body pre`, help.css)
+        if (el.matches(".help-body pre") && !clipsX(style)) continue;
+        found.add(`WIDER ${named(el)} holds something ${over}px wider than itself ${room}, and ${clipsX(style) ? "cuts it off" : "scrolls sideways"}`);
+      }
     }
-    if (document.documentElement.scrollWidth > innerWidth + 1) found.add(`PAGE wider than the screen: ${document.documentElement.scrollWidth} > ${innerWidth}`);
-    const stage = document.querySelector(".stage");
-    if (stage && stage.scrollWidth > stage.clientWidth + 1) found.add(`STAGE scrolls sideways: ${stage.scrollWidth} > ${stage.clientWidth}`);
-    // beside the wheel the side column is what scrolls (stage.css): something too wide in it makes neither
-    // the page nor the stage any wider
-    const side = document.querySelector(".side");
-    if (side && side.scrollWidth > side.clientWidth + 1) found.add(`SIDE column holds something wider than itself: ${side.scrollWidth} > ${side.clientWidth}`);
+    if (!text) return [...found];
+
+    // Text that lies outside a box that cuts it off, on any side. The checks above ask a box how much it
+    // holds, and a box only counts what can be scrolled to: not what is past its left or its top edge, nor
+    // what a sealed-off box inside it lets out (the match card is one: it is a size container). So here
+    // each box of text is held against every box that clips it, on the way up the page. A box placed with
+    // position: absolute is clipped by the box it is placed in and by those round that one, a fixed one by
+    // the screen alone. Where a box scrolls, the text has to be within what can be scrolled to, and the
+    // boxes round that one are no longer asked: what they cut is the scroller, not the text.
+    const facts = new Map<Element, { x: string; y: string; position: string; places: boolean; placesFixed: boolean }>();
+    const fact = (e: Element): { x: string; y: string; position: string; places: boolean; placesFixed: boolean } => {
+      let f = facts.get(e);
+      if (!f) {
+        const s = getComputedStyle(e);
+        const placesFixed = s.transform !== "none" || s.filter !== "none" || s.perspective !== "none" ||
+          /paint|layout|strict|content/.test(s.contain) || /transform|filter|perspective/.test(s.willChange);
+        facts.set(e, f = { x: s.overflowX, y: s.overflowY, position: s.position, places: placesFixed || s.position !== "static", placesFixed });
+      }
+      return f;
+    };
+    const page = document.documentElement;
+    for (const [holder, at] of lines) {
+      if (!shown(holder) || holder.closest(".fit, .dd-now")) continue;
+      const what = `${named(holder)}: "${seen(holder).slice(0, 30)}"`;
+      const out = (by: number, edge: string, of: string): void => {
+        if (by > 1) found.add(`CUT ${what} reaches ${Math.round(by)}px over the ${edge} edge of ${of}`);
+      };
+      let across = true, down = true, via = "static";
+      for (let box: Element | null = holder; box && box !== page && (across || down); box = box.parentElement) {
+        const f = fact(box);
+        if (box !== holder && ((via === "fixed" && !f.placesFixed) || (via === "absolute" && !f.places))) continue;
+        via = f.position;
+        if (f.x === "visible" && f.y === "visible") continue;
+        const r = box.getBoundingClientRect(), left = r.left + box.clientLeft, top = r.top + box.clientTop;
+        if (across && f.x !== "visible") {
+          if (f.x === "hidden" || f.x === "clip") {
+            out(left - at.left, "left", `${named(box)}, which cuts it off`);
+            // (on the right a box of text that clips is asked how much it holds, above: once is enough)
+            if (!lines.has(box)) out(at.right - (left + box.clientWidth), "right", `${named(box)}, which cuts it off`);
+          } else {
+            out(left - box.scrollLeft - at.left, "left", `what ${named(box)} can be scrolled to`);
+            out(at.right - (left - box.scrollLeft + box.scrollWidth), "right", `what ${named(box)} can be scrolled to`);
+            across = false;
+          }
+        }
+        if (down && f.y !== "visible") {
+          if (f.y === "hidden" || f.y === "clip") {
+            out(top - at.top, "top", `${named(box)}, which cuts it off`);
+            out(at.bottom - (top + box.clientHeight), "bottom", `${named(box)}, which cuts it off`);
+          } else {
+            out(top - box.scrollTop - at.top, "top", `what ${named(box)} can be scrolled to`);
+            out(at.bottom - (top - box.scrollTop + box.scrollHeight), "bottom", `what ${named(box)} can be scrolled to`);
+            down = false;
+          }
+        }
+      }
+      // and the screen: a page that is locked shows what is on it and nothing else (base.css); one that
+      // scrolls, as far as it scrolls
+      const locked = fact(page).x !== "visible", of = locked ? "the screen" : "what the page can be scrolled to";
+      if (across) {
+        out((locked ? 0 : -scrollX) - at.left, "left", of);
+        out(at.right - (locked ? page.clientWidth : page.scrollWidth - scrollX), "right", of);
+      }
+      if (down) {
+        out((locked ? 0 : -scrollY) - at.top, "top", of);
+        out(at.bottom - (locked ? page.clientHeight : page.scrollHeight - scrollY), "bottom", of);
+      }
+    }
     const title = document.querySelector<HTMLElement>(".dd-now");
     if (title?.clientHeight && title.querySelector(".nm-short")!.scrollWidth > title.clientWidth + 1) found.add("CUT the draw's title");
     return [...found];
   };
+
+  const wider: Probes["wider"] = () => boxes(false);
+  const cutText: Probes["cutText"] = () => boxes(true);
 
   const wheel: Probes["wheel"] = () => {
     const chart = document.querySelector<HTMLElement>(".chart")!, svg = chart.querySelector<SVGSVGElement>(":scope > svg")!;
@@ -494,5 +601,5 @@ export function installProbes(): void {
     };
   };
 
-  window.e2e = { arcMiddle, arcs, targets, names, cutText, lineWidth, wheel, focus, sameAs, focusAfter, frames, lit, slide, afresh, pressAtEnd };
+  window.e2e = { arcMiddle, arcs, targets, names, cutText, wider, lineWidth, wheel, focus, sameAs, focusAfter, frames, lit, slide, afresh, pressAtEnd };
 }
