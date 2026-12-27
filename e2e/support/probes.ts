@@ -495,13 +495,15 @@ export function installProbes(): void {
       // too, but under the name, not on its line.) The name may not reach into any of them, and the one it
       // reaches furthest into is the one named.
       const row = box.closest("li, tr") ?? box.closest("button") ?? box;
-      const after = [...row.querySelectorAll("*")].filter((e) => {
-        if (!within.contains(e) || !(box.compareDocumentPosition(e) & Node.DOCUMENT_POSITION_FOLLOWING) || box.contains(e)) return false;
+      /** What is in the row on the name's line, on one side of the name: later in the row, or earlier. */
+      const level = (side: number): Element[] => [...row.querySelectorAll("*")].filter((e) => {
+        if (!within.contains(e) || !(box.compareDocumentPosition(e) & side) || box.contains(e) || e.contains(box)) return false;
         if (!shown(e) || e.closest(".sr-only")) return false;
         const r = e.getBoundingClientRect();
         // on the same line: more than half of the lower of the two is level with the other
         return r.width > 0 && r.height > 0 && Math.min(b.bottom, r.bottom) - Math.max(b.top, r.top) > Math.min(b.height, r.height) / 2;
       });
+      const after = level(Node.DOCUMENT_POSITION_FOLLOWING);
       beside.push({ name: full.textContent!, row: where, after: after.map(named) });
       let into = 0.5, worst: Element | null = null;
       for (const e of after) {
@@ -509,6 +511,14 @@ export function installProbes(): void {
         if (reach > into) [into, worst] = [reach, e];
       }
       if (worst) problems.push(`OVERLAP ${where} "${full.textContent}" runs ${Math.round(into)}px into ${named(worst)}`);
+      // And what stands before it on its line, a flag or a rank, may not lie over the name: over any of
+      // it, from where it begins to where the form on show ends.
+      [into, worst] = [0.5, null];
+      for (const e of level(Node.DOCUMENT_POSITION_PRECEDING)) {
+        const r = e.getBoundingClientRect(), over = Math.min(r.right, at.right) - Math.max(r.left, at.left);
+        if (over > into) [into, worst] = [over, e];
+      }
+      if (worst) problems.push(`OVERLAP ${where} "${full.textContent}" has ${named(worst)} lying over ${Math.round(into)}px of it`);
     }
     return { boxes: beside.length, problems, shown: showing, beside };
   };
