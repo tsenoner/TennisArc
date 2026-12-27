@@ -75,7 +75,8 @@ export interface FocusReport {
 export interface LitReport {
   /** What the tip says, or null when it is not showing. */
   tip: string | null;
-  /** The players whose path through the wheel is lit, by id, and whether every other arc has stepped back. */
+  /** The players whose path through the wheel is lit, by id, and whether every other arc has stepped back:
+   *  is drawn fainter than any arc that is lit (than full strength, when none is). */
   lit: string[]; dimmed: boolean;
 }
 export interface FingerReport {
@@ -701,10 +702,15 @@ export function installProbes(): void {
 
   const lit: Probes["lit"] = () => {
     const tip = document.querySelector<HTMLElement>(".tip");
+    const arcs = [...document.querySelectorAll<SVGElement>(".chart path.arc")];
+    const on = arcs.filter((arc) => arc.classList.contains("arc-hl")), off = arcs.filter((arc) => !on.includes(arc));
+    // Stepped back is what is drawn, not what the app calls it: every arc that is not lit is fainter than
+    // any that is. At rest every arc is at full strength (wheel.css), so there nothing has stepped back.
+    const strength = (arc: Element): number => Number(getComputedStyle(arc).opacity);
     return {
       tip: tip && !tip.hidden && shown(tip) ? seen(tip) : null,
-      lit: [...new Set([...document.querySelectorAll<SVGElement>(".chart path.arc.arc-hl")].map((arc) => arc.dataset.occupant ?? ""))].sort(),
-      dimmed: !!document.querySelector(".sunburst.arc-dim-mode"),
+      lit: [...new Set(on.map((arc) => arc.dataset.occupant ?? ""))].sort(),
+      dimmed: off.length > 0 && Math.max(...off.map(strength)) < Math.min(1, ...on.map(strength)),
     };
   };
 

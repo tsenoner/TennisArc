@@ -315,6 +315,9 @@ for (const screen of ALL_SCREENS) {
             // side column (the one that scrolls where it sits beside the wheel), which would then scroll
             // sideways, and no other box that clips or scrolls (the rule of cut-text.spec.ts, without the text).
             wider: window.e2e.wider(),
+            // what the wheel shows of a pick, and who the list shows as picked
+            lit: window.e2e.lit(),
+            picked: [...document.querySelectorAll<HTMLElement>(".row-pinned")].map((row) => row.dataset.player ?? ""),
           };
         }, [of, corners] as const);
         type Look = Awaited<ReturnType<typeof look>>;
@@ -398,10 +401,26 @@ for (const screen of ALL_SCREENS) {
           // the wheel's corners are measured where they are what the state is about: the four quarters of
           // the full draw, and the ways out of a zoomed section
           const corners = state === STATE.opened || state === STATE.zoomed;
+          // Where what is lit is asked, the pointer is taken off the page first, over its upper edge: what
+          // the wheel shows is then the pin's alone. A mouse that stays on the arc or the row it pressed
+          // goes on previewing that player. And where the screen is touched, the desktop WebKit this suite
+          // runs keeps a pointer of its own at the place of the last tap, and tells the page that it has
+          // moved when the page scrolls under it: a phone has no such pointer.
+          const pin = state === STATE.closed || state === STATE.player || state === STATE.nation || state === STATE.found || state === STATE.shut;
+          if (pin) await page.mouse.move(1, -20);
           const now = await look(of, corners);
           if (state === STATE.opened) before = now; else held(now, state, kept);
           check(now, state, of, corners);
           expect.soft(now.wider, `what holds something wider than itself, ${state}`).toEqual([]);
+          // What is lit follows what is picked. A card put away, with Escape or with its close button, lets
+          // the player go, and so does a nation picked in the list: nothing is lit, and no arc has stepped
+          // back. A player picked in the list has their path lit.
+          if (state === STATE.closed || state === STATE.shut || state === STATE.nation)
+            expect.soft(now.lit, `the wheel, ${state}: nobody is picked any more`).toEqual(AT_REST);
+          if (state === STATE.player) {
+            expect(now.picked.length, `rows the list shows as picked, ${state}`).toBe(1);
+            expect.soft(now.lit, `the wheel, ${state}: the path of the player picked in the list is lit`).toEqual({ tip: null, lit: now.picked, dimmed: true });
+          }
           if (state === STATE.match) {
             await pressed(ARC, "the player on it");
             // the card has a place of its own: beside the wheel or below it
@@ -427,7 +446,9 @@ for (const screen of ALL_SCREENS) {
             // walk do not see"). So the wheel is brought back here, as before a press on it: what is on
             // screen to be measured is then the card, on every run.
             await page.evaluate(() => window.e2e.wheelBack());
-            await seen(STATE.found, ".match-card :is(a, button)");
+            const found = await seen(STATE.found, ".match-card :is(a, button)");
+            expect.soft(found.lit.lit, `whose path is lit, ${STATE.found}`).toContain(picked);
+            expect.soft(found.lit.dimmed, `the other arcs step back, ${STATE.found}`).toBe(true);
             // This card goes with its close button, where the first went with Escape: the wheel has to be
             // left alone either way.
             await press(page, page.locator(".card-close"));
