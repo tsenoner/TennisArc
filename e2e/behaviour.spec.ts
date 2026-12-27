@@ -433,14 +433,21 @@ for (const screen of ALL_SCREENS) {
           }
           if (state === STATE.live) await pressed(LIVE, "both players of its match");
           if (state === STATE.search) {
+            // a press in the field is a press to write there: the search stays open, with what it found
+            const offered = await page.locator(".find-opt").count();
+            await press(page, page.locator(".find-input"));
+            await expect(page.locator(".find-opt"), "players the search offers, after a press in its field").toHaveCount(offered);
+            await expect(page.locator(".find-input"), "the search field, after a press in it").toBeFocused();
             // a press on the search that is not in its field leaves the field the focus, and a phone its keyboard
             await press(page, page.locator(".find-status"));
             await expect(page.locator(".find-input"), "the search field, after a press on the line under the suggestions").toBeFocused();
-            // and a press on a suggestion closes the search and opens that player's latest match
-            const picked = await page.locator(".find-opt").nth(1).getAttribute("data-player");
+            // and a press on a suggestion closes the search and opens that player's latest match, with
+            // the keyboard on the card it brought (showPlayer in src/app.ts)
+            const picked = (await page.locator(".find-opt").nth(1).getAttribute("data-player"))!;
             await press(page, page.locator(".find-opt").nth(1));
             await expect(page.locator(".find"), "the search, after a press on a suggestion").toHaveCount(0);
             await expect(page.locator(`.match-card .mc-name[data-player="${picked}"]`), "the card of the player pressed in the search").toHaveCount(1);
+            await expect(page.locator(".match-card .card-close"), "keyboard focus after a press on a suggestion of the search: on the close button of the card it brought").toBeFocused();
             // The app scrolls back up to the wheel and the card now, and in WebKit that scroll is lost
             // some of the time when the match found is being played (README, "What the presses and the
             // walk do not see"). So the wheel is brought back here, as before a press on it: what is on
