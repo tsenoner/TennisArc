@@ -2,12 +2,11 @@
 // CI uploads them (and the contact sheets made from them, support/contact-sheets.ts) for a person to look at.
 // A measurement only proves what it measures; some faults have only ever been seen in a picture.
 import type { Page } from "@playwright/test";
-import { click, expect, open, painted, shoot, test, type Draw } from "./support/app";
+import { DRAW_PATH, arcPoint, click, expect, open, painted, shoot, test, type Draw } from "./support/app";
 import { ALL_SCREENS, SCREENS, onScreen, type ScreenName } from "./support/viewports";
 
 interface Shot { name: string; screen: ScreenName; draw?: Draw; light?: boolean; path?: string; then?: (page: Page) => Promise<void>; }
 
-const DRAW = "/atp/2026/wimbledon";
 const arc = (id: string) => (page: Page) => click(page, `path.arc[data-id="${id}"]`);
 const card = async (page: Page) => { await expect(page.locator(".match-card")).toHaveCount(1); };
 
@@ -24,9 +23,9 @@ const SHOTS: Shot[] = [
   { name: "early-desk", screen: "desk", draw: "early" },
   // the other two lenses
   ...(["seed", "country"] as const).flatMap((view): Shot[] => [
-    { name: `${view}-desk`, screen: "desk", path: `${DRAW}?view=${view}` },
-    { name: `${view}-phone`, screen: "phone", path: `${DRAW}?view=${view}` },
-    { name: `${view}-desk-light`, screen: "desk", light: true, path: `${DRAW}?view=${view}` },
+    { name: `${view}-desk`, screen: "desk", path: `${DRAW_PATH}?view=${view}` },
+    { name: `${view}-phone`, screen: "phone", path: `${DRAW_PATH}?view=${view}` },
+    { name: `${view}-desk-light`, screen: "desk", light: true, path: `${DRAW_PATH}?view=${view}` },
   ]),
   // a match on the card: finished, live, suspended, still to be played
   ...(["phone", "land", "tab", "desk"] as const).map((screen): Shot => ({ name: `match-${screen}`, screen, then: arc("r.0.0") })),
@@ -48,7 +47,7 @@ const SHOTS: Shot[] = [
   { name: "player-phone", screen: "phone", then: (page) => click(page, ".lb-row") },
   { name: "player-desk", screen: "desk", then: (page) => click(page, ".lb-row") },
   { name: "menu-phone", screen: "phone", then: (page) => click(page, '.only-narrow [data-action="toggle-menu"]') },
-  { name: "nation-desk", screen: "desk", path: `${DRAW}?view=country`, then: (page) => click(page, ".ct-row") },
+  { name: "nation-desk", screen: "desk", path: `${DRAW_PATH}?view=country`, then: (page) => click(page, ".ct-row") },
   {
     name: "help-phone", screen: "phone",
     then: async (page) => { await click(page, '[data-action="toggle-help"]'); await expect(page.locator(".help-sheet")).toBeVisible(); },
@@ -56,7 +55,7 @@ const SHOTS: Shot[] = [
   {
     name: "hover-desk", screen: "desk",
     then: async (page) => {
-      const { x, y } = await page.locator('path.arc[data-id="r.0.1.0"]').evaluate((a) => window.e2e.arcMiddle(a as SVGGeometryElement));
+      const { x, y } = await arcPoint(page, 'path.arc[data-id="r.0.1.0"]');
       await page.mouse.move(x, y);
       await expect(page.locator(".tip")).toBeVisible();
     },

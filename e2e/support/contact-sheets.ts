@@ -1,6 +1,8 @@
-// After a run: the screenshots of each engine laid side by side on a few sheets, so that forty pictures can
-// be looked over in a minute. Playwright runs this as its global teardown, whether or not a test failed.
-import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
+// Before a run: the screenshots of the run before are thrown away, so every picture on disk, and on a sheet,
+// is of this run's build. After it: the screenshots of each engine laid side by side on a few sheets, so that
+// forty pictures can be looked over in a minute. Playwright runs the first as its global setup and what that
+// returns as its global teardown, whether or not a test failed.
+import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { chromium, webkit } from "@playwright/test";
 import { SHOTS } from "./app";
 
@@ -16,11 +18,15 @@ const SHEETS: { name: string; starts: string[]; height: number }[] = [
   { name: "smoke", starts: ["smoke-"], height: 620 },
 ];
 
-export default async function contactSheets(): Promise<void> {
+export default function freshPictures(): () => Promise<void> {
+  rmSync(SHOTS, { recursive: true, force: true });
+  return contactSheets;
+}
+
+async function contactSheets(): Promise<void> {
   if (!existsSync(SHOTS)) return; // a run that took no pictures
   const engines = readdirSync(SHOTS, { withFileTypes: true }).filter((d) => d.isDirectory() && d.name !== "sheets").map((d) => d.name);
   if (!engines.length) return;
-  mkdirSync(`${SHOTS}/sheets`, { recursive: true });
   // laid out by an engine that took pictures: a run of one engine (CI runs each alone) may have no other
   const browser = await (engines.includes("chromium") ? chromium : webkit).launch();
   try {

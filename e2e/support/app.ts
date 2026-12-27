@@ -1,8 +1,7 @@
 // The suite's `test`: Playwright's own, plus the draw the page is served, a clock that always starts at the
 // same moment, the in-page probes, and a failure for anything the page logs as an error.
-import { mkdirSync } from "node:fs";
 import { test as base, expect, type BrowserContext, type Page, type TestInfo } from "@playwright/test";
-import { DRAW_PATH, NOW_MS, served, type Draw } from "./draws";
+import { DRAW_PATH, NOW_MS, SNAPSHOT, served, type Draw } from "./draws";
 import { installProbes } from "./probes";
 
 export { expect };
@@ -23,19 +22,29 @@ function startClockAt(nowMs: number): void {
   } as DateConstructor;
 }
 
-/** Get a browser context ready for one draw: the probes, the clock, and for a wound-back draw its stand-ins
- *  for the manifest, the snapshot and the live feeds. `null` leaves the page as it is served, on the real
- *  clock (the smoke check, which also runs against production). */
-export async function stage(context: BrowserContext, draw: Draw | null): Promise<void> {
+/** Get a browser context ready for one draw: the probes, the clock, a manifest that ends at the draw, and
+ *  for a wound-back draw its stand-ins for the snapshot and the live feeds. `null` leaves the page as it is
+ *  served, on the real clock (the smoke check, which also runs against production). Returns a way to ask,
+ *  after the test, which stand-ins the page never asked for: one of those means the page read the real file
+ *  instead, and the test saw another draw than the one it names. */
+export async function stage(context: BrowserContext, draw: Draw | null): Promise<() => string[]> {
   await context.addInitScript(installProbes);
-  if (!draw) return;
+  if (!draw) return () => [];
   await context.addInitScript(startClockAt, NOW_MS);
   const stand = served(draw);
-  if (!stand) return;
-  await context.route("**/data/index.json", (route) => route.fulfill({ json: stand.index }));
-  await context.route("**/data/slams/2026/atp-wimbledon.json", (route) => route.fulfill({ json: stand.snapshot }));
-  await context.route("**/api/live*", (route) => route.fulfill({ json: stand.live }));
-  await context.route("**/api/pbp*", (route) => route.fulfill({ json: { home: "30", away: "40" } }));
+  const due: string[] = [], asked = new Set<string>();
+  const standIn = async (what: string, url: string, json: unknown): Promise<void> => {
+    due.push(what);
+    await context.route(url, (route) => { asked.add(what); return route.fulfill({ json }); });
+  };
+  await standIn("the manifest", "**/data/index.json", stand.index);
+  if (stand.snapshot) await standIn("the draw", `**/data/${SNAPSHOT}`, stand.snapshot);
+  if (stand.live) {
+    await standIn("the live scores", "**/api/live*", stand.live);
+    // the current game is asked for only while a match in play is on the card
+    await context.route("**/api/pbp*", (route) => route.fulfill({ json: { home: "30", away: "40" } }));
+  }
+  return () => due.filter((what) => !asked.has(what));
 }
 
 /** Everything a page reports as an error: an uncaught exception, or a console error. */
@@ -49,8 +58,9 @@ export function errorsOf(page: Page): string[] {
 export const test = base.extend<{ draw: Draw | null }>({
   draw: ["done", { option: true }],
   context: async ({ context, draw }, use) => {
-    await stage(context, draw);
+    const unasked = await stage(context, draw);
     await use(context);
+    expect(unasked(), "stand-ins the page never asked for").toEqual([]);
   },
   page: async ({ page }, use) => {
     const errors = errorsOf(page);
@@ -91,9 +101,13 @@ export const boxOf = (page: Page, selector: string): Promise<string> =>
     return [r.x, r.y, r.width, r.height].map((n) => Math.round(n * 10) / 10).join(" ");
   });
 
+/** The middle of an arc on screen. */
+export const arcPoint = (page: Page, selector: string, nth = 0): Promise<{ x: number; y: number }> =>
+  page.locator(selector).nth(nth).evaluate((arc) => window.e2e.arcMiddle(arc as SVGGeometryElement));
+
 /** A real press on the middle of an arc, where a finger or the pointer would land. */
 export async function pressArc(page: Page, selector: string, nth = 0): Promise<void> {
-  const { x, y } = await page.locator(selector).nth(nth).evaluate((arc) => window.e2e.arcMiddle(arc as SVGGeometryElement));
+  const { x, y } = await arcPoint(page, selector, nth);
   await page.mouse.click(x, y);
 }
 
@@ -107,9 +121,7 @@ export const painted = (page: Page): Promise<void> => page.evaluate(() => window
 
 /** Save a screenshot under the engine's folder and attach it to the report. */
 export async function shoot(page: Page, info: TestInfo, name: string, of: "page" | ".chart" = "page"): Promise<void> {
-  const dir = `${SHOTS}/${info.project.name}`;
-  mkdirSync(dir, { recursive: true });
-  const path = `${dir}/${name}.png`;
+  const path = `${SHOTS}/${info.project.name}/${name}.png`; // Playwright makes the folder
   // the page at one image pixel per CSS pixel, so every shot is the size of its screen; the wheel alone at
   // the device's own pixels, where its hairlines and small type can be judged
   if (of === "page") await page.screenshot({ path, scale: "css" });
