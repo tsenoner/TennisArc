@@ -79,11 +79,10 @@ for (const screen of ALL_SCREENS) {
           expect.soft(moved.filter((part) => !known.some((k) => k.test(part))), `parts of the page a fresh layout moves, ${state}`).toEqual([]);
           expect.soft(known.filter((k) => !moved.some((part) => k.test(part))).map(String), `excuses for nothing, ${state}: take them away`).toEqual([]);
         };
-        await laidOut("as opened");
         /** What a real press on an arc leaves on the wheel, once its card is up (controllers/hover.ts). A
-         *  finger has lifted and is done looking: no tip. A mouse is still where it pressed: its tip stays,
-         *  naming the arc. Either way what is lit is the pin: the player on the arc, or both players of a
-         *  match that is still being played. */
+         *  finger has lifted and is done looking: no tip. A mouse is still where it pressed: its tip
+         *  stays. Either way what is lit is the pin: the player on the arc, or both players of a match
+         *  that is still being played. */
         const pressed = async (arc: string, pinned: string[]) => {
           const left = await page.evaluate(() => window.e2e.lit());
           expect(left.lit, `whose path is lit after a press on ${arc}`).toEqual([...pinned].sort());
@@ -104,6 +103,7 @@ for (const screen of ALL_SCREENS) {
           return by.filter(([, px]) => px > 0).map(([what, px]) => `${what}, by ${px}px`);
         });
 
+        await laidOut("as opened");
         await pressArc(page, 'path.arc[data-id="r.0.0"]');
         await expect(page.locator(".match-card")).toHaveCount(1);
         await painted(page);
@@ -170,7 +170,7 @@ for (const screen of ALL_SCREENS) {
         // the draw picker is a menu where the header has no room for its bar
         const menu = page.locator(".only-narrow [data-action=toggle-menu]").locator("visible=true");
         if (await menu.count()) {
-          await menu.dispatchEvent("click");
+          await press(page, menu);
           await expect(page.locator(".dd-pop")).toHaveCount(1);
           await check("with the draw menu open", ".dd-pop button");
           await page.keyboard.press("Escape");
@@ -179,7 +179,8 @@ for (const screen of ALL_SCREENS) {
         // every wider screen has to have the bar instead, or neither was measured
         else await expect(page.locator(".slam-switch.only-wide")).toBeVisible();
 
-        // The search is pressed for real, with a finger where the screen is touched (controllers/search.ts).
+        // The search is pressed for real, as the menu was: with a finger where the screen is touched
+        // (controllers/search.ts).
         await press(page, page.locator('[data-action="find-player"]').locator("visible=true").first());
         await page.locator(".find-input").fill("a");
         // under a finger, or in a low window, it offers six players and not eight: the keyboard of a phone
@@ -190,10 +191,10 @@ for (const screen of ALL_SCREENS) {
         await press(page, page.locator(".find-status"));
         await expect(page.locator(".find-input"), "the search field, after a press on the line under the suggestions").toBeFocused();
         // and a press on a suggestion closes the search and opens that player's latest match
-        const found = await page.locator(".find-opt").nth(1).getAttribute("data-player");
+        const picked = await page.locator(".find-opt").nth(1).getAttribute("data-player");
         await press(page, page.locator(".find-opt").nth(1));
         await expect(page.locator(".find")).toHaveCount(0);
-        await expect(page.locator(`.match-card .mc-name[data-player="${found}"]`), "the card of the player pressed in the search").toHaveCount(1);
+        await expect(page.locator(`.match-card .mc-name[data-player="${picked}"]`), "the card of the player pressed in the search").toHaveCount(1);
 
         await click(page, 'path.arc[data-id="r.0.0"]');
         await expect(page.locator(".match-card")).toHaveCount(1);

@@ -97,8 +97,8 @@ alone is excused there alone.
 ## Known findings
 
 Things that are wrong in the app as it is, found by a check and left for a fix of their own. Each is
-excused by one narrow pattern next to the check that finds it: one kind of element with its text, in the
-one state of the page, on the screens, the draw and the engine where it happens. The check still catches
+excused by one narrow pattern next to the check that finds it: one kind of element with its text or its
+size, in the one state of the page, on the screens, the draw and the engine where it happens. The check still catches
 anything else, and an excuse that no longer finds its fault fails the test, so it cannot outlive the fix.
 Take the pattern away with the fix.
 
@@ -107,7 +107,7 @@ Take the pattern away with the fix.
    the name what is left, cut with an ellipsis. On the champion's card of the finished draw, the
    first-round row has five sets and a tiebreak beside "Kecmanović", which needs 93px:
    - 320px screen, both engines: it has 52px, and reads "Kec…".
-   - 820px tablet held upright, WebKit only: 64px, in the narrow card described below.
+   - 820px tablet held upright, WebKit only: 64px, in the narrow card of finding 5.
    - WebKit on the CI runner (DejaVu Sans), where the name needs 105px: 44px on the 320px screen, 84px on
      the 360px one, 56px on the tablet. On the 320px screen the final's row loses its seed too:
      "Zverev 2" beside four sets and a tiebreak, 80px in 72px.
@@ -115,11 +115,11 @@ Take the pattern away with the fix.
    screen wider than 560px a suggestion is one line: flag, name, where the player stands. "Alejandro
    Davidovich Fokina" needs 214px in DejaVu Sans and has 208px beside "In the fourth round" (the draw in
    play: 844x390, 820x1180, 1180x820, 1280x800, 1440x900) and 180px beside "Out in the fourth round" (the
-   finished draw: 1280x800, 1440x900), so it ends in an ellipsis. Seen only in WebKit on the CI runner; in Apple's
-   font it needs 194px and fits.
+   finished draw: 1280x800, 1440x900), so it ends in an ellipsis. Seen only in WebKit on the CI runner; in
+   Apple's font it needs 194px and fits.
 3. **The card of a match in play in its third set, in a wide font** (`KNOWN_IN_A_WIDE_FONT` in
    `names.spec.ts`). With three sets and "break point" over the points, a name has 67px on the 320px
-   screen, and 79px on the 820px tablet held upright (the narrow card described below). "de Minaur"
+   screen, and 79px on the 820px tablet held upright (the narrow card of finding 5). "de Minaur"
    needs 85px in DejaVu Sans and has no shorter form, so it is cut with an ellipsis. Seen only in WebKit
    on the CI runner; it fits in Apple's font.
 4. **The header's year steps under a finger** (`KNOWN_SMALL` in `behaviour.spec.ts`). In the bar the
@@ -127,7 +127,6 @@ Take the pattern away with the fix.
    `header.css`). Under a pointer that is enough; under a finger the app's own rule is 44px each way. The
    bar shows from 900px up, so this is on a tablet held sideways (1180x820), in both engines, in every
    state of the page. In the menu that narrower screens get, the same steps are 44px wide.
-
 5. **The side column of a tablet held upright, in WebKit** (`KNOWN_STALE` in `behaviour.spec.ts`). The
    column is 640px wide, and up to 880px while it holds a card, with the card and the list side by side:
    the three rules in `stage.css` that begin `.side:has(> [data-region="card"]:not(:empty))`. When the
@@ -153,7 +152,7 @@ Take the pattern away with the fix.
   radius and one drawn with no room for the outline, a round pulled 40px over the name in a nation's
   list, a seed pulled 30px over the name on the match card, a "break point" label 120px wide, a close
   button 30px wide, a row of the draw menu 36px high, a redraw that no longer knows the control that was
-  pressed (focus on the wheel or a landing place instead). The check that lays the page out afresh has
+  pressed (focus on the wheel or a landing place instead), a card without its landing place. The check that lays the page out afresh has
   its proof in the app as it is: WebKit's side column on a tablet held upright (Known findings, 5). For
   the finger: a lift that leaves the tip, a tip placed by the mouse's rule, a tip that stays with the arc
   the finger came down on, a tip shown on `mousemove` (it outlives a tap), one player lit for a match in
