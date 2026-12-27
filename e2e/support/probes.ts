@@ -71,6 +71,9 @@ export interface FocusReport {
   there: boolean; back: boolean;
   /** Whether the focus is on the landing place that was asked about. */
   landed: boolean;
+  /** Whether what has the focus shows that it has: an outline of its own, or for the wheel the double
+   *  line on the arc its keys are on. */
+  ring: boolean;
 }
 export interface LitReport {
   /** What the tip says, or null when it is not showing. */
@@ -692,11 +695,15 @@ export function installProbes(): void {
   const focusAfter: Probes["focusAfter"] = (same, landing) => {
     const el = document.activeElement;
     const pressable = (e: Element): boolean => shown(e) && !e.hasAttribute("disabled");
+    const outlined = (e: Element): boolean => getComputedStyle(e).outlineStyle !== "none" && parseFloat(getComputedStyle(e).outlineWidth) > 0;
     return {
       on: focus(),
       there: [...document.querySelectorAll(same)].some(pressable),
       back: !!el && el.matches(same) && pressable(el),
       landed: !!el && !!landing && el.matches(landing) && shown(el),
+      ring: !el ? false : el.matches(".chart")
+        ? [...el.querySelectorAll(".arc-focus, .arc-focus-gap")].filter((line) => getComputedStyle(line).display !== "none" && !!line.getAttribute("d")).length === 2
+        : outlined(el),
     };
   };
 

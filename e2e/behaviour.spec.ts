@@ -525,7 +525,7 @@ for (const screen of ALL_SCREENS) {
           | "itself" // the control pressed is still there after the redraw: the focus is back on it
           | { on: string; pressed: "gone" | "still there" }; // what the code promises the focus instead
         const WHEEL = '.chart[data-region="chart"]';
-        const held = async (after: string, same: string, lands: Lands) => {
+        const held = async (after: string, same: string, lands: Lands, shows = false) => {
           // once the redraw is laid out and painted
           const now = await page.evaluate(async ([same, landing]) => { await window.e2e.frames(2); return window.e2e.focusAfter(same, landing); },
             [same, lands === "itself" ? null : lands.on] as const);
@@ -535,6 +535,12 @@ for (const screen of ALL_SCREENS) {
             .toBe(lands === "itself" || lands.pressed === "still there");
           const wanted = lands === "itself" ? `the control pressed, ${same}` : lands.on;
           expect((lands === "itself" ? now.back : now.landed) ? wanted : now.on, `keyboard focus after ${after}`).toBe(wanted);
+          // Whoever uses the keyboard has to see where they are: an outline round the control
+          // (:focus-visible in base.css), a double line round the arc the wheel's keys are on (a11y.css).
+          // A browser shows the first only while the keyboard is what is being used, and each engine has
+          // its own idea of when that is once a press has come between: so it is asked (`shows`) where a
+          // step has seen to it that both agree.
+          if (shows) expect(now.ring, `what has the focus shows that it has, after ${after}: an outline (on the wheel, the double line round the arc its keys are on)`).toBe(true);
         };
         /** Press a control and ask where the keyboard is then; `arrived` waits for what the press brings.
          *  With "Enter" the keyboard is put on the control and Enter pressed. With "a press" the control
@@ -543,16 +549,28 @@ for (const screen of ALL_SCREENS) {
          *  handler in src/app.ts), or its redraw would have no focus to hand on. Either way the focus has
          *  to end where the code promises. False when the control is not on this screen. */
         type Arrived = (after: string) => Promise<void>;
-        const act = async (how: "Enter" | "a press", control: Locator, after: string, lands: Lands, arrived?: Arrived): Promise<boolean> => {
+        const act = async (how: "Enter" | "a press", control: Locator, after: string, lands: Lands, arrived?: Arrived, shows = false): Promise<boolean> => {
           if (!(await control.count())) return false;
+          // (`shows`: the Tab key first, until it has put the focus on something. It is how a keyboard
+          // gets to a control, and where it stops on the way is each engine's and each system's own. What
+          // counts here is that a key was the last thing to move the focus: WebKit shows no outline on a
+          // focus the page gives while a press was.)
+          if (shows) {
+            let on = "BODY";
+            for (let i = 0; i < 3 && on === "BODY"; i++) {
+              await page.keyboard.press("Tab");
+              on = await page.evaluate(() => window.e2e.focusAfter("body", null).on);
+            }
+            expect(on, "where the Tab key puts the keyboard, pressed up to three times (BODY: on nothing)").not.toBe("BODY");
+          }
           const same = await control.evaluate((el, focus) => { if (focus) (el as HTMLElement).focus(); return window.e2e.sameAs(el); }, how === "Enter");
           if (how === "Enter") await page.keyboard.press("Enter"); else await press(page, control);
           const by = how === "Enter" ? after : `${after}, with a real press`;
           await arrived?.(by);
-          await held(by, same, lands);
+          await held(by, same, lands, shows);
           return true;
         };
-        const enter = (control: Locator, after: string, lands: Lands, arrived?: Arrived) => act("Enter", control, after, lands, arrived);
+        const enter = (control: Locator, after: string, lands: Lands, arrived?: Arrived, shows = false) => act("Enter", control, after, lands, arrived, shows);
         const real = (control: Locator, after: string, lands: Lands, arrived?: Arrived) => act("a press", control, after, lands, arrived);
         const must = async (pressed: Promise<boolean>, what: string) => expect(await pressed, `${what} is on screen`).toBe(true);
         const count = (selector: string, n: number): Arrived => (after) => expect(page.locator(selector), `how many of ${selector} there are after ${after}`).toHaveCount(n);
@@ -637,6 +655,33 @@ for (const screen of ALL_SCREENS) {
           await held("Escape on the match card", same, { on: WHEEL, pressed: "gone" });
         });
 
+        await test.step("the wheel's own keys", async () => {
+          // The wheel is one stop for the keyboard, and it has the focus now. Inside it one arc is the one
+          // the keys are on (controllers/keys.ts): Home goes to the centre, the down arrow one ring out,
+          // to the first finalist's arc, r.0. That arc wears a double line (a11y.css), and Enter presses
+          // it: the card of the match it stands for, which the page's address then names and the wheel
+          // outlines by its two players' arcs. With the final played that is the final, r.0 and r.1;
+          // before the semifinal that fills the arc is played it is that semifinal, r.0.0 and r.0.1.
+          await page.keyboard.press("Home");
+          await page.keyboard.press("ArrowDown");
+          const on = page.locator('.chart path.arc[data-id="r.0"]');
+          const d = (id: string): Promise<string | null> => page.locator(`.chart path.arc[data-id="${id}"]`).getAttribute("d");
+          for (const line of [".arc-focus", ".arc-focus-gap"])
+            await expect(page.locator(`.chart ${line}`), `the arc the keys are on after Home and the down arrow (${line}): the first finalist's, r.0`).toHaveAttribute("d", (await d("r.0"))!);
+          await held("Home and the down arrow on the wheel", WHEEL, "itself", true);
+          const match = (await on.getAttribute("data-match"))!;
+          const sides = draw === "done" ? ["r.0", "r.1"] : ["r.0.0", "r.0.1"];
+          await page.keyboard.press("Enter");
+          await expect(page.locator(".match-card"), "match cards after Enter on the wheel, with its keys on r.0").toHaveCount(1);
+          await expect(page, `the page's address after Enter on the wheel, with its keys on r.0: the match that arc stands for, ${match}`).toHaveURL(new RegExp(`[?&]match=${match}(&|$)`));
+          await expect(page.locator(".chart .arc-sel"), `the match outlined on the wheel after Enter on r.0: by the arcs of its two players, ${sides.join(" and ")}`)
+            .toHaveAttribute("d", `${await d(sides[0])}${await d(sides[1])}`);
+          await held("Enter on the wheel", WHEEL, "itself", true);
+          await page.keyboard.press("Escape");
+          await expect(page.locator(".match-card"), "match cards after Escape, with the keyboard on the wheel").toHaveCount(0);
+          await held("Escape on a card opened from the wheel", WHEEL, "itself", true);
+        });
+
         await test.step("the lists and their switches", async () => {
           // A row is redrawn as the picked one, or its list is redrawn round it, and a switch is redrawn
           // with another choice taken: each is the same control after it (everything it is wired to is
@@ -646,10 +691,11 @@ for (const screen of ALL_SCREENS) {
           // opens beside a list that is not redrawn at all.
           await must(enter(first('[data-region="list"] [data-action="open-match"]'), "opening a match from the top of the list", "itself",
             count(".match-card", 1)), "a match at the top of the list");
+          // (the one place where a control of the page is asked for its outline)
           await must(enter(first('[data-dim="seed"]'), "changing the lens", "itself", async (after) => {
             await count(".seed-panel", 1)(after);
             await lensIs(page, "seed", after);
-          }), "the lens switch");
+          }, true), "the lens switch");
           if (!all) return;
           await must(real(first('[data-sort="elo"]'), "changing the order of the seed list", "itself",
             count('[data-sort="elo"][aria-pressed="true"]', 1)), "the sort switch");
