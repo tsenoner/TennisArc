@@ -24,9 +24,10 @@ export interface NameReport {
   /** What each box shows, in the order of the page: "Davidovich Fokina", or "D-Fokina" where that is all
    *  the line holds. */
   shown: string[];
-  /** The boxes with something after the name on its line, each as its row and what follows it there:
-   *  "button.row.ct-pl span.sp-rd". Only these were looked at for a name running into its neighbour. */
-  beside: string[];
+  /** Every box, in the order of the page: the name, its row, and everything after the name on its line
+   *  there, which is what the name was held against: ["span.seed", "td.mc-set.won", "td.mc-set"]. A name
+   *  with nothing after it was held against nothing, and cannot have been seen to run into anything. */
+  beside: { name: string; row: string; after: string[] }[];
 }
 export interface WheelReport {
   /** The side of the wheel's square on screen, and screen pixels per unit of its drawing (1 when px-true). */
@@ -80,8 +81,12 @@ export interface Probes {
   /** `of`: a selector for the controls this state of the page is about (the rows of the draw menu, the
    *  search's suggestions), so that a test can see they were among those measured. */
   targets(of?: string): TargetReport;
-  names(): NameReport;
+  /** `within`: one part of the page (a card, a single name) to be asked about alone. The names in it are
+   *  judged, and held against what else is in it. */
+  names(within?: ParentNode): NameReport;
   cutText(): string[];
+  /** How wide a text would be on one line, in the type of the element it is in. */
+  lineWidth(inside: Element, text: string): number;
   wheel(): WheelReport;
   /** What has the keyboard focus: "BODY" when nothing has, and ending in " HIDDEN" when it can't be seen. */
   focus(): string;
@@ -196,16 +201,22 @@ export function installProbes(): void {
     return { coarse, least, checked: controls.length, small, among: of ? controls.filter((e) => e.matches(of)).length : 0 };
   };
 
-  const names: Probes["names"] = () => {
-    const problems: string[] = [], showing: string[] = [], beside: string[] = [];
+  /** The forms a name box falls back to when the whole name doesn't fit: the short one and, where there is
+   *  a third, the shorter one ("" where there is none), with the box that holds those two. */
+  const shorterForms = (box: HTMLElement): { less: HTMLElement | null; short: string; shorter: string } => {
+    // a name with a third form keeps its two shorter ones on a box of their own, where the short one would be
+    const less = box.querySelector<HTMLElement>(":scope > .fit-less");
+    return { less, short: (less ?? box).dataset.short ?? "", shorter: less?.dataset.shorter ?? "" };
+  };
+
+  const names: Probes["names"] = (within = document) => {
+    const problems: string[] = [], showing: string[] = [], beside: NameReport["beside"] = [];
     let boxes = 0;
-    for (const box of document.querySelectorAll<HTMLElement>(".fit")) {
+    for (const box of within.querySelectorAll<HTMLElement>(".fit")) {
       if (!shown(box)) continue;
       boxes++;
       const full = box.querySelector<HTMLElement>(".nm-full")!;
-      // a name with a third form keeps its two shorter ones on a box of their own, where the short one would be
-      const less = box.querySelector<HTMLElement>(":scope > .fit-less");
-      const short = (less ?? box).dataset.short ?? "", shorter = less?.dataset.shorter ?? "";
+      const { less, short, shorter } = shorterForms(box);
       const b = box.getBoundingClientRect(), f = full.getBoundingClientRect();
       const where = named(box.closest("button, li, tr") ?? box);
       // the whole name is on the box's one line; when it doesn't fit there it wraps out of sight
@@ -218,10 +229,10 @@ export function installProbes(): void {
       if (less && !whole) {
         // the shorter one has no width while the short one shows, and the line to itself when it doesn't
         const taken = parseFloat(getComputedStyle(less, "::before").width), line = less.getBoundingClientRect().width;
-        const needs = lineWidth(box, short);
         if (taken <= 1.5) has = line;
         else {
           [form, has] = [shorter, taken];
+          const needs = lineWidth(box, short);
           if (needs <= line - taken + 1) problems.push(`BOTH FORMS ${where} "${shorter}" beside "${short}"`);
           if (needs < box.clientWidth - 1.5) problems.push(`SHORTER THAN IT HAS TO BE ${where} "${shorter}" for "${short}" ${room(needs)}`);
         }
@@ -230,55 +241,57 @@ export function installProbes(): void {
       // the form that shows has to be whole: after the last one there is only an ellipsis
       const needs = whole ? 0 : lineWidth(box, form);
       if (needs > has + 1) problems.push(`SHORT NAME CUT ${where} "${form}" ${room(needs, has)}`);
-      // What follows the name on its line, wherever the name is: the next thing in its row that can be seen
-      // and stands on the same line. Its bar in the court-time list, its figures in the seed list, the round
-      // in a nation's list, the seed, the tick or the first set on the match card. ("unseeded" is in the
-      // row too, but under the name, not on its line.)
+      // What stands after the name on its line, wherever the name is: everything later in its row that can
+      // be seen and is level with it. Its bar and its time in the court-time list, its figures in the seed
+      // list, the round in a nation's list; on the match card the seed, the serve mark and the tick, which
+      // move with the name, and then every set and the points, which do not. ("unseeded" is in the row
+      // too, but under the name, not on its line.) The name may not reach into any of them, and the one it
+      // reaches furthest into is the one named.
       const row = box.closest("li, tr") ?? box.closest("button") ?? box;
-      const next = [...row.querySelectorAll("*")].find((e) => {
-        if (!(box.compareDocumentPosition(e) & Node.DOCUMENT_POSITION_FOLLOWING) || box.contains(e) || !shown(e) || e.closest(".sr-only")) return false;
+      const after = [...row.querySelectorAll("*")].filter((e) => {
+        if (!within.contains(e) || !(box.compareDocumentPosition(e) & Node.DOCUMENT_POSITION_FOLLOWING) || box.contains(e)) return false;
+        if (!shown(e) || e.closest(".sr-only")) return false;
         const r = e.getBoundingClientRect();
         // on the same line: more than half of the lower of the two is level with the other
         return r.width > 0 && r.height > 0 && Math.min(b.bottom, r.bottom) - Math.max(b.top, r.top) > Math.min(b.height, r.height) / 2;
       });
-      if (!next) continue;
-      beside.push(`${where} ${named(next)}`);
-      const into = b.right - next.getBoundingClientRect().left;
-      if (into > 0.5) problems.push(`OVERLAP ${where} "${full.textContent}" runs ${Math.round(into)}px into ${named(next)}`);
+      beside.push({ name: full.textContent!, row: where, after: after.map(named) });
+      let into = 0.5, worst: Element | null = null;
+      for (const e of after) {
+        const reach = b.right - e.getBoundingClientRect().left;
+        if (reach > into) [into, worst] = [reach, e];
+      }
+      if (worst) problems.push(`OVERLAP ${where} "${full.textContent}" runs ${Math.round(into)}px into ${named(worst)}`);
     }
     return { boxes, problems, shown: showing, beside };
   };
 
   const cutText: Probes["cutText"] = () => {
     const found = new Set<string>();
-    // the app, and whatever sits beside it on the page: Help, the search
-    const roots = new Set([document.querySelector("#app"), ...document.body.children]);
-    for (const root of roots) {
-      for (const el of root?.querySelectorAll<HTMLElement>("*") ?? []) {
-        if (!shown(el) || el.closest(".sr-only, svg")) continue;
-        const style = getComputedStyle(el);
-        if (el.classList.contains("fit")) {
-          // a name box is cut by design when the whole name doesn't fit; its shortest form must not be
-          const less = el.querySelector<HTMLElement>(":scope > .fit-less");
-          const shortest = less ? less.dataset.shorter! : el.dataset.short ?? "";
-          if (lineWidth(el, shortest) > el.clientWidth + 1) found.add(`${named(el)}: "${shortest}"`);
-          continue;
-        }
-        if (el.closest(".fit, .dd-now")) continue;
-        // A box that ends its text in an ellipsis is judged whatever else it holds: a flag, a seed, a
-        // letter in bold. The opponent on a player's road and a search suggestion are boxes like that.
-        // Any other box is judged by its own text alone: one with elements in it is judged through them.
-        const clips = el.childElementCount
-          ? style.textOverflow === "ellipsis" && style.overflowX !== "visible"
-          : style.textOverflow === "ellipsis" || style.overflowX === "hidden";
-        if (el.childElementCount && !clips) continue;
-        const text = seen(el);
-        if (!text) continue;
-        const what = `${named(el)}: "${text.slice(0, 30)}"`;
-        if (clips && el.scrollWidth > el.clientWidth + 1) found.add(`CUT ${what} (${el.scrollWidth}px in ${el.clientWidth}px)`);
-        if (el.childElementCount) continue;
-        if (style.overflowX === "visible" && style.display !== "inline" && el.scrollWidth > el.clientWidth + 2) found.add(`SPILLS ${what}`);
+    // everything on the page: the app, and what sits beside it there (Help, the search)
+    for (const el of document.body.querySelectorAll<HTMLElement>("*")) {
+      if (!shown(el) || el.closest(".sr-only, svg")) continue;
+      const style = getComputedStyle(el);
+      if (el.classList.contains("fit")) {
+        // a name box is cut by design when the whole name doesn't fit; its shortest form must not be
+        const { less, short, shorter } = shorterForms(el), shortest = less ? shorter : short;
+        if (lineWidth(el, shortest) > el.clientWidth + 1) found.add(`${named(el)}: "${shortest}"`);
+        continue;
       }
+      if (el.closest(".fit, .dd-now")) continue;
+      // A box that ends its text in an ellipsis is judged whatever else it holds: a flag, a seed, a
+      // letter in bold. The opponent on a player's road and a search suggestion are boxes like that.
+      // Any other box is judged by its own text alone: one with elements in it is judged through them.
+      const clips = el.childElementCount
+        ? style.textOverflow === "ellipsis" && style.overflowX !== "visible"
+        : style.textOverflow === "ellipsis" || style.overflowX === "hidden";
+      if (el.childElementCount && !clips) continue;
+      const text = seen(el);
+      if (!text) continue;
+      const what = `${named(el)}: "${text.slice(0, 30)}"`;
+      if (clips && el.scrollWidth > el.clientWidth + 1) found.add(`CUT ${what} (${el.scrollWidth}px in ${el.clientWidth}px)`);
+      if (el.childElementCount) continue;
+      if (style.overflowX === "visible" && style.display !== "inline" && el.scrollWidth > el.clientWidth + 2) found.add(`SPILLS ${what}`);
     }
     if (document.documentElement.scrollWidth > innerWidth + 1) found.add(`PAGE wider than the screen: ${document.documentElement.scrollWidth} > ${innerWidth}`);
     const stage = document.querySelector(".stage");
@@ -481,5 +494,5 @@ export function installProbes(): void {
     };
   };
 
-  window.e2e = { arcMiddle, arcs, targets, names, cutText, wheel, focus, sameAs, focusAfter, frames, lit, slide, afresh, pressAtEnd };
+  window.e2e = { arcMiddle, arcs, targets, names, cutText, lineWidth, wheel, focus, sameAs, focusAfter, frames, lit, slide, afresh, pressAtEnd };
 }
