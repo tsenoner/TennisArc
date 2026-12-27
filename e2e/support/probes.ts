@@ -50,7 +50,8 @@ export interface WheelReport {
   spokes: number; rings: number;
   /** Players shown on the wheel by their flag: the country lens writes no names. */
   flags: number;
-  /** Players written on the wheel by name. */
+  /** Players written on the wheel by name. (A time is no name: it carries the player the ratings expect
+   *  on its arc, and is not counted.) */
   named: number;
   /** The smallest label, in pixels on screen. */
   minFont: number;
@@ -65,9 +66,18 @@ export interface WheelReport {
   turned: string[];
   /** What is written on the wheel and cannot be seen there: '"Sinner" is not painted: it is not displayed,
    *  or hidden, or fully transparent, or something it is in is', '"Sinner" is painted under the arcs: it
-   *  comes before them in the drawing, and what comes later is painted over it'. The rounds' names and the
-   *  flags are asked as the labels are. Whether its colour can be told from the arc's is not asked. */
+   *  comes before them in the drawing, and what comes later is painted over it'. The rounds' names, the
+   *  flags and the pill at the centre are asked as the labels are. Whether its colour can be told from
+   *  the arc's is not asked. */
   unseen: string[];
+  /** Labels that are no form of the name of the player whose arc they are on: '"Kecmanović" is on an arc
+   *  of Nuno Borges (r.0.1.0)'. Asked only where the names were given. */
+  misnamed: string[];
+  /** The largest label of each kind, in pixels on screen; 0 where the wheel has none of that kind. */
+  largest: { spokes: number; rings: number };
+  /** The pill at the centre of the wheel, which names a finished draw's champion: what it says, and how far
+   *  its middle is from the middle of the wheel, in pixels. Null where the wheel has none. */
+  pill: { says: string; off: number } | null;
 }
 export interface FocusReport {
   /** What has the keyboard focus: "BODY" when nothing has, and ending in " HIDDEN" when it can't be seen. */
@@ -134,7 +144,9 @@ export interface Probes {
   wider(): string[];
   /** How wide a text would be on one line, in the type of the element it is in. */
   lineWidth(inside: Element, text: string): number;
-  wheel(): WheelReport;
+  /** `names`: the players by id, where the wheel writes their names, to hold each label against the player
+   *  whose arc it is on. */
+  wheel(ask?: { names?: Readonly<Record<string, string>> }): WheelReport;
   /** The part of wheel() that is about the drawing alone: its square, its scale, how far the arcs stop short
    *  of the square, and how many there are. For a test that asks this in every state of the page, and has no
    *  use for a look at every label each time. */
@@ -560,12 +572,13 @@ export function installProbes(): void {
     };
   };
 
-  const wheel: Probes["wheel"] = () => {
+  const wheel: Probes["wheel"] = ({ names: players } = {}) => {
     const chart = document.querySelector<HTMLElement>(".chart")!, svg = chart.querySelector<SVGSVGElement>(":scope > svg")!;
     const scale = svg.getBoundingClientRect().width / svg.viewBox.baseVal.width;
     const texts = [...svg.querySelectorAll<SVGTextElement>("text")];
-    const spilled: string[] = [], turned: string[] = [], unseen: string[] = [];
+    const spilled: string[] = [], turned: string[] = [], unseen: string[] = [], misnamed: string[] = [];
     let spokes = 0, rings = 0;
+    const largest = { spokes: 0, rings: 0 };
     // What is written has to be painted, which a place and a size do not say: a label that is hidden or
     // fully transparent keeps both. And it has to be painted over the arcs. A drawing has no layers but
     // the order it is written in, so a label has to come after the last of them.
@@ -577,6 +590,12 @@ export function installProbes(): void {
       else if (lastArc && !(lastArc.compareDocumentPosition(e) & Node.DOCUMENT_POSITION_FOLLOWING))
         unseen.push(`${said} is painted under the arcs: it comes before them in the drawing, and what comes later is painted over it`);
     }
+    // The pill that names the champion lies on the middle of the wheel, over the centre disc.
+    const pill = chart.querySelector<HTMLElement>(".center-id"), pillBox = pill?.getBoundingClientRect(), chartBox = chart.getBoundingClientRect();
+    if (pill && !shown(pill)) unseen.push(`the pill at the centre ("${seen(pill)}") is not painted: it is not displayed, or hidden, or fully transparent, or something it is in is`);
+    /** A name as its letters alone, to see whether a label is made of them: "D-Fokina" of "Alejandro
+     *  Davidovich Fokina", "KEC" of "Miomir Kecmanović" (the forms of nameForms in src/derive/player.ts). */
+    const lettersOf = (text: string): string[] => [...text.toLowerCase()].filter((c) => /\p{L}/u.test(c));
     // How much of a line of type counts as its letters, above and below the line through the middle of its
     // box, as a share of the type's size: 0.36 is a capital letter or a digit (they are 0.70 to 0.73 of the
     // size high in the faces the suite draws in, and the labels are set with their middle on the line). The
@@ -601,6 +620,16 @@ export function installProbes(): void {
       // been told above, and has no place to be judged by
       if (!text.classList.contains("arc-label") || gone.has(text)) continue;
       const said = `"${text.textContent}"`, toScreen = text.getScreenCTM()!, whose = text.dataset.occupant;
+      const size = parseFloat(getComputedStyle(text).fontSize) * scale;
+      // A name is on an arc of its own player: every letter of the label is in that player's name, in the
+      // order it is written there. (A time carries the player the ratings expect on its arc, and is no name.)
+      const name = whose && !text.classList.contains("arc-sched") ? players?.[whose] : undefined;
+      if (name) {
+        const from = lettersOf(name);
+        let at = 0;
+        if (!lettersOf(text.textContent!).every((letter) => (at = from.indexOf(letter, at) + 1) > 0))
+          misnamed.push(`${said} is on an arc of ${name}, and is no form of that name`);
+      }
       // The arc a label is on is the one under its middle. A label that says whose arc it is on has to be on
       // an arc of theirs (the final's time in the centre says nobody's).
       const arcUnder = (x: number, y: number): { arc: SVGGeometryElement | null; under: Element | null } => {
@@ -614,6 +643,7 @@ export function installProbes(): void {
         // middle is past an end of the path is not drawn at all: Chromium still counts it, with a box of no
         // size, and WebKit counts only the letters it drew.
         rings++;
+        largest.rings = Math.max(largest.rings, tenth(size));
         const room = path.getTotalLength(), needs = text.getComputedTextLength();
         if (needs > room + 0.5) spilled.push(`${said} along its ring is ${needs.toFixed(1)}px long, on a path of ${room.toFixed(1)}px`);
         const letters = text.textContent!, drawn: number[] = [];
@@ -652,6 +682,7 @@ export function installProbes(): void {
       // where it bends towards the label the middle of an end is the first of it to leave). The ends are taken
       // half a pixel in, the same half pixel a label along its ring is allowed.
       spokes++;
+      largest.spokes = Math.max(largest.spokes, tenth(size));
       const box = text.getBBox(), line = box.y + box.height / 2, reach = LETTERS * parseFloat(getComputedStyle(text).fontSize);
       const { arc, under } = arcUnder(box.x + box.width / 2, line);
       if (!arc) spilled.push(`${said} is not over its arc, but over ${under ? named(under) : "nothing"}`);
@@ -679,11 +710,15 @@ export function installProbes(): void {
     return {
       ...drawn(), ticks: svg.querySelectorAll("path.arc.tick").length,
       labels: texts.length, spokes, rings, flags: svg.querySelectorAll("image.arc-flag").length,
-      named: new Set([...svg.querySelectorAll<SVGElement>("text.arc-label[data-occupant]")].map((t) => t.dataset.occupant)).size,
+      named: new Set([...svg.querySelectorAll<SVGElement>("text.arc-label[data-occupant]:not(.arc-sched)")].map((t) => t.dataset.occupant)).size,
       minFont: Math.min(...texts.map((t) => parseFloat(getComputedStyle(t).fontSize) * scale)),
-      spilled, turned,
+      spilled, turned, misnamed, largest,
       // (a fault in the rule for every label is one fault: its first labels say what it is)
       unseen: unseen.length > 12 ? [...unseen.slice(0, 12), `and ${unseen.length - 12} more`] : unseen,
+      pill: pill && pillBox ? {
+        says: seen(pill),
+        off: tenth(Math.hypot(pillBox.left + pillBox.width / 2 - (chartBox.left + chartBox.width / 2), pillBox.top + pillBox.height / 2 - (chartBox.top + chartBox.height / 2))),
+      } : null,
     };
   };
 
