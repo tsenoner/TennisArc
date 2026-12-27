@@ -80,17 +80,54 @@ for (const screen of SWEPT) {
 
       test("no text is cut, in any state of the page", async ({ page, browserName }) => {
         const font = fontOf(browserName);
-        /** One sweep of the page as it is now. `may` are the findings that are known in this state of the
-         *  page: one of them is excused where its table says it is, and there it has to be found, or the
-         *  excuse has outlived its fault and would hide the next one. */
-        const sweep = async (state: string, ...may: Finding[]): Promise<void> => {
-          const { found, side } = await page.evaluate(() => ({ found: window.e2e.cutText(), side: window.e2e.sideColumn() }));
+        /** What one sweep found, judged. `may` are the findings that are known in this state of the page:
+         *  one of them is excused where its table says it is, and there it has to be found, or the excuse
+         *  has outlived its fault and would hide the next one. */
+        const judge = (state: string, { found, side }: { found: string[]; side: Parameters<typeof narrowCard>[0] }, may: Finding[]): void => {
           const place: Place = screen === "tab" && narrowCard(side) ? "tab, narrow card" : screen;
           only(found, pinned(may, font, (room) => room[font]?.[draw]?.[place]), "cut text", state);
         };
+        /** One sweep of the page as it is now. */
+        const sweep = async (state: string, ...may: Finding[]): Promise<void> =>
+          judge(state, await page.evaluate(() => ({ found: window.e2e.cutText(), side: window.e2e.sideColumn() })), may);
 
         await open(page);
         await sweep("as opened");
+
+        // A pointer on an arc brings a tip that names it and says how its match stands: beside a mouse,
+        // above a finger (hover.ts). The pointer goes over every arc of the wheel, comes to rest on the
+        // one whose tip takes the most room, and the sweep is made with that tip on screen. All of it in
+        // the page and in one go, so that no redraw can come between the tip and the look at it. A
+        // finger's events all go to the arc it came down on, with the place it is at, as a browser sends
+        // them; a mouse's go to the arc under it. (That a real mouse and a real finger bring the tip, and
+        // where it then stands, is behaviour.spec.ts's.)
+        const pointer = SCREENS[screen].touch ? "a finger" : "the mouse";
+        const tip = await page.evaluate((finger) => {
+          const arcs = [...document.querySelectorAll<SVGGeometryElement>(".chart path.arc")], box = document.querySelector<HTMLElement>(".tip")!;
+          const send = (type: string, arc: SVGGeometryElement): void => {
+            const at = window.e2e.arcMiddle(arc);
+            (finger ? arcs[0] : arc).dispatchEvent(new PointerEvent(type, {
+              bubbles: type !== "pointerleave", cancelable: true, composed: true, pointerId: 7, pointerType: finger ? "touch" : "mouse", isPrimary: true,
+              clientX: at.x, clientY: at.y, width: finger ? 24 : 1, height: finger ? 24 : 1, buttons: finger && type !== "pointerup" ? 1 : 0,
+            }));
+          };
+          if (finger) send("pointerdown", arcs[0]);
+          let most = arcs[0], room = 0;
+          for (const arc of arcs) {
+            send("pointermove", arc);
+            const takes = box.hidden ? 0 : box.offsetWidth * box.offsetHeight;
+            if (takes > room) [most, room] = [arc, takes];
+          }
+          send("pointermove", most);
+          const seen = { arc: most.dataset.id!, tips: room > 0, says: window.e2e.lit().tip, found: window.e2e.cutText(), side: window.e2e.sideColumn() };
+          // a finger lifts; a mouse leaves the page
+          send(finger ? "pointerup" : "pointerleave", most);
+          return { ...seen, then: window.e2e.lit().tip };
+        }, SCREENS[screen].touch);
+        expect(tip.tips, `an arc of the wheel brings a tip, with ${pointer} on it`).toBe(true);
+        expect(tip.says ?? "no tip", `the tip, with ${pointer} at rest on ${tip.arc}`).not.toBe("no tip");
+        judge(`with ${pointer} on an arc (${tip.arc}), and its tip on screen`, tip, []);
+        expect(tip.then ?? "no tip", `the tip, once ${pointer} has gone from ${tip.arc}`).toBe("no tip");
 
         await press(page, firstShown(page, '[data-action="find-player"]'));
         await page.locator(".find-input").fill("a");
