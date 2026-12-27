@@ -2,12 +2,15 @@
 // check lets one through without letting anything else through with it.
 import { expect, test } from "@playwright/test";
 
-/** One known finding, in the words of the check that finds it. `atLeast` pins how bad it is: a number the
- *  finding's message carries, which `finding` has to read as its first group. For a text that is cut that is
- *  the room it was found with ("... in (\d+)px"); for a corner of the wheel the square it takes a press in;
- *  for a tip under a finger how far the finger is from the screen's edge. With less than that the fault is
- *  worse than the finding says, and it is reported like anything new. */
-export interface Known { finding: RegExp; atLeast?: number }
+/** One known finding, in the words of the check that finds it, pinned by the numbers its message carries so
+ *  that it cannot get worse unseen. `atLeast` is for a number that is worse when it is smaller, which
+ *  `finding` has to read as its first group (or as a group named `least`): for a text that is cut the room
+ *  it was found with ("... in (\d+)px"); for a corner of the wheel the square it takes a press in; for a tip
+ *  under a finger how far the finger is from the screen's edge. `atMost` is for one that is worse when it is
+ *  larger, read as the group named `most`: the width a cut text needs, how far a tip reaches under the
+ *  finger. A finding with a number on the wrong side of its pin is worse than the finding says, and it is
+ *  reported like anything new. */
+export interface Known { finding: RegExp; atLeast?: number; atMost?: number }
 
 /** A finding with the number it is pinned at wherever it is known: a table by font, draw and place, as the
  *  file that keeps it needs. */
@@ -36,9 +39,10 @@ export const stillWide = (side: Side): boolean => !side.card && side.width === 8
  *  annotation on the test; one that is pinned at a number is also in the log of a CI run, because that
  *  number is the runner's own and can be read nowhere else. */
 export function only(found: string[], known: Known[], what: string, state: string): void {
-  const excuse = (line: string): Known | undefined => known.find(({ finding, atLeast }) => {
+  const excuse = (line: string): Known | undefined => known.find(({ finding, atLeast, atMost }) => {
     const m = finding.exec(line);
-    return !!m && (atLeast === undefined || Number(m[1]) >= atLeast);
+    return !!m && (atLeast === undefined || Number(m.groups?.least ?? m[1]) >= atLeast)
+      && (atMost === undefined || Number(m.groups?.most) <= atMost);
   });
   const { annotations } = test.info();
   for (const line of found) {
@@ -46,7 +50,8 @@ export function only(found: string[], known: Known[], what: string, state: strin
     // (once a test: the walk finds the same one in every state of the page)
     if (!by || annotations.some(({ description }) => description?.endsWith(line))) continue;
     annotations.push({ type: "known finding", description: `${state}: ${line}` });
-    if (process.env.CI && by.atLeast !== undefined) console.log(`known finding, ${state}: ${line} (excused from ${by.atLeast})`);
+    if (process.env.CI && (by.atLeast !== undefined || by.atMost !== undefined))
+      console.log(`known finding, ${state}: ${line} (excused from ${by.atLeast ?? "any"}, up to ${by.atMost ?? "any"})`);
   }
   expect.soft(found.filter((line) => !excuse(line)), `${what}, ${state}`).toEqual([]);
   expect.soft(known.filter(({ finding }) => !found.some((line) => finding.test(line))).map(({ finding }) => String(finding)),
