@@ -83,4 +83,5 @@ next to the check that finds it, so the check still catches anything else. Remov
   colour, a centre pill that takes presses.
 - If a check finds something on `main`, report it. Do not loosen the check.
 - `@playwright/test` is pinned to the version of `playwright` the data scraper uses, so both share one
-  set of browsers. Upgrade them together.
+  set of browsers. Upgrade them together. Until then the CI job runs on `ubuntu-24.04`: Playwright 1.60
+  has no browsers for the Ubuntu 26.04 that `ubuntu-latest` now is.

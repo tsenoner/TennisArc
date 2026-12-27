@@ -36,7 +36,9 @@ jobs:
   # The browser suite (e2e/README.md): the built app in Chromium and WebKit, on screens from a small phone
   # to a wide desktop. A job of its own, so the unit tests above answer without waiting for two browsers.
   e2e:
-    runs-on: ubuntu-latest
+    # Not ubuntu-latest: that is Ubuntu 26.04 now, and Playwright 1.60 (pinned with the scraper's, see
+    # e2e/README.md) has no browsers for it. Go back to ubuntu-latest when Playwright is upgraded.
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
@@ -52,11 +54,12 @@ jobs:
       - run: pnpm exec playwright install --with-deps chromium webkit
       # Builds the app itself (playwright.config.ts: webServer) and serves it with `vite preview`.
       - run: pnpm e2e
+        id: suite
       # What the suite saw, for a person to look at: never compared against a stored picture. Kept on a
-      # failed run too, when it matters most. The folder's name starts with a dot, which the upload
-      # leaves out unless told otherwise.
+      # failed run too, when it matters most, but not when the suite never started. The folder's name
+      # starts with a dot, which the upload leaves out unless told otherwise.
       - uses: actions/upload-artifact@v4
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.suite.outcome != 'skipped' }}
         with:
           name: e2e-screenshots
           path: e2e/.output/screenshots
@@ -64,7 +67,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
       - uses: actions/upload-artifact@v4
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.suite.outcome != 'skipped' }}
         with:
           name: e2e-report
           path: |
