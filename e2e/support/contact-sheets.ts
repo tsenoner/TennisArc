@@ -1,7 +1,7 @@
 // After a run: the screenshots of each engine laid side by side on a few sheets, so that forty pictures can
 // be looked over in a minute. Playwright runs this as its global teardown, whether or not a test failed.
 import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
-import { chromium } from "@playwright/test";
+import { chromium, webkit } from "@playwright/test";
 import { SHOTS } from "./app";
 
 /** One sheet: its pictures by the start of their names, and the height each is shown at (never larger than
@@ -21,7 +21,8 @@ export default async function contactSheets(): Promise<void> {
   const engines = readdirSync(SHOTS, { withFileTypes: true }).filter((d) => d.isDirectory() && d.name !== "sheets").map((d) => d.name);
   if (!engines.length) return;
   mkdirSync(`${SHOTS}/sheets`, { recursive: true });
-  const browser = await chromium.launch();
+  // laid out by an engine that took pictures: a run of one engine (CI runs each alone) may have no other
+  const browser = await (engines.includes("chromium") ? chromium : webkit).launch();
   try {
     for (const engine of engines) {
       const shots = readdirSync(`${SHOTS}/${engine}`).filter((f) => f.endsWith(".png")).map((f) => f.slice(0, -4)).sort();

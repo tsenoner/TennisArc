@@ -12,7 +12,8 @@ pnpm e2e -g "never moves"                      # tests by name
 pnpm e2e:prod                                  # smoke.spec.ts alone, against https://tennisarc.vercel.app
 ```
 
-CI runs `pnpm e2e` on every pull request (the `e2e` job in `.github/workflows/ci.yml`).
+CI runs it on every pull request, one job per engine: `e2e (chromium)` and `e2e (webkit)` in
+`.github/workflows/ci.yml`.
 
 ## What each check protects
 
@@ -57,21 +58,33 @@ A test waits for the thing it needs: `settled()` for a wheel drawn at the size o
 ## Screenshots
 
 Saved to `e2e/.output/screenshots/<engine>/`, with contact sheets in `sheets/`, and uploaded by CI as the
-`e2e-screenshots` artifact. They are **for a person to look at and are never compared** with a stored
-picture: fonts differ between a Mac and the CI runner, and a pixel comparison would fail for reasons that
-are not bugs. The HTML report (`e2e/.output/report`, the `e2e-report` artifact) has each test's pictures
-and, after a failed retry, its trace.
+`e2e-screenshots-<engine>` artifacts. They are **for a person to look at and are never compared** with a
+stored picture: fonts differ between a Mac and the CI runner, and a pixel comparison would fail for
+reasons that are not bugs. The HTML report (`e2e/.output/report`, the `e2e-report-<engine>` artifacts) has
+each test's pictures and, after a failed retry, its trace.
+
+## Fonts
+
+The app uses the system font, so what is measured depends on the machine. On a Mac both engines draw
+Apple's font. On the CI runner Chromium falls back to Liberation Sans, which is about as wide, and WebKit
+to DejaVu Sans, which is much wider. That makes CI's WebKit the strictest judge of whether text fits: a
+check that is green on a Mac can be red there, and the failure is real for anyone whose system font is wide.
 
 ## Known findings
 
-Two things were already wrong on `main` when the suite was written. Each is excused by one narrow pattern
-next to the check that finds it, so the check still catches anything else. Remove the pattern with the fix.
+Three things were already wrong on `main` when the suite was written. Each is excused by one narrow
+pattern next to the check that finds it, so the check still catches anything else. Remove the pattern with
+the fix.
 
 1. **Court-time list** (`KNOWN` in `cut-text.spec.ts`): a time of ten hours or more with the star of a
    match in play, such as `11h52*`, is 49px wide in a 44px column and hangs 5px into the row's padding.
    Live draws only; nothing is cut or overlapped.
 2. **Player card** (`KNOWN_SMALL` in `behaviour.spec.ts`): the matches on a player's road are 40px high on
    touch screens, where every other control is 44px.
+3. **Card of a match in play, 320px screen, wide font** (`KNOWN_IN_A_WIDE_FONT` in `names.spec.ts`):
+   "Davidovich Fokina" does not fit beside the points column even in its short form, and is cut with an
+   ellipsis. Seen only in WebKit on the CI runner (DejaVu Sans); it fits in Apple's font. The pattern
+   applies there alone.
 
 ## Adding or changing a check
 

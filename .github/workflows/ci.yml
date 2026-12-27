@@ -33,13 +33,20 @@ jobs:
       # shebang (so the executable bit is exercised) and asserts the committed public/data seed's
       # manifest lists exactly the snapshots on disk.
       - run: pnpm test
-  # The browser suite (e2e/README.md): the built app in Chromium and WebKit, on screens from a small phone
-  # to a wide desktop. A job of its own, so the unit tests above answer without waiting for two browsers.
+  # The browser suite (e2e/README.md): the built app in Chromium and in WebKit, on screens from a small
+  # phone to a wide desktop. One job per engine, side by side: together they take half as long, and the
+  # checks on a pull request say which engine is red. Apart from `test`, so the unit tests answer without
+  # waiting for a browser.
   e2e:
     # Not ubuntu-latest: that is Ubuntu 26.04 now, and Playwright 1.60 (pinned with the scraper's, see
     # e2e/README.md) has no browsers for it. Go back to ubuntu-latest when Playwright is upgraded.
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    strategy:
+      # one engine's failure says nothing about the other: let both finish
+      fail-fast: false
+      matrix:
+        engine: [chromium, webkit]
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -50,10 +57,10 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      # The two engines, and the system libraries and fonts they need on a bare runner.
-      - run: pnpm exec playwright install --with-deps chromium webkit
+      # The engine, and the system libraries and fonts it needs on a bare runner.
+      - run: pnpm exec playwright install --with-deps ${{ matrix.engine }}
       # Builds the app itself (playwright.config.ts: webServer) and serves it with `vite preview`.
-      - run: pnpm e2e
+      - run: pnpm e2e --project=${{ matrix.engine }}
         id: suite
       # What the suite saw, for a person to look at: never compared against a stored picture. Kept on a
       # failed run too, when it matters most, but not when the suite never started. The folder's name
@@ -61,7 +68,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() && steps.suite.outcome != 'skipped' }}
         with:
-          name: e2e-screenshots
+          name: e2e-screenshots-${{ matrix.engine }}
           path: e2e/.output/screenshots
           include-hidden-files: true
           if-no-files-found: error
@@ -69,7 +76,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() && steps.suite.outcome != 'skipped' }}
         with:
-          name: e2e-report
+          name: e2e-report-${{ matrix.engine }}
           path: |
             e2e/.output/report
             e2e/.output/results

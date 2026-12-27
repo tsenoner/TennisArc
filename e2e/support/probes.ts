@@ -139,8 +139,10 @@ export function installProbes(): void {
       // the whole name is on the box's one line; when it doesn't fit there it wraps out of sight
       const whole = f.top - b.top < 5;
       if (whole && box.clientWidth - f.width > 1.5) problems.push(`BOTH FORMS ${where} "${short}" beside "${full.textContent}"`);
-      if (whole && f.width > box.clientWidth + 1) problems.push(`WHOLE NAME CUT ${where} "${full.textContent}"`);
-      if (!whole && lineWidth(box, short) > box.clientWidth + 1) problems.push(`SHORT NAME CUT ${where} "${short}"`);
+      const room = (needs: number): string => `(${Math.round(needs)}px in ${box.clientWidth}px)`;
+      if (whole && f.width > box.clientWidth + 1) problems.push(`WHOLE NAME CUT ${where} "${full.textContent}" ${room(f.width)}`);
+      const needs = whole ? 0 : lineWidth(box, short);
+      if (needs > box.clientWidth + 1) problems.push(`SHORT NAME CUT ${where} "${short}" ${room(needs)}`);
       // in a list row, what follows the name: its figures, or its bar
       const next = box.parentElement!.classList.contains("row-who") ? box.closest("button")?.querySelector(".sp-meta, .bar") : null;
       if (next && b.right > next.getBoundingClientRect().left + 0.5) problems.push(`OVERLAP ${where} "${full.textContent}"`);
