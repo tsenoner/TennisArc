@@ -252,7 +252,8 @@ longer finds its fault fails the test, so it cannot outlive the fix. Take the pa
   which has to go unreported. For the keyboard: a control that is told apart by its label, a button that
   is not given the focus when pressed (WebKit), a search that keeps the focus when it closes, a menu that
   lets the press that closes it through to the arc under it, Help that keeps the focus when it closes.
-  For a change of size: a wheel that is not drawn again.
+  For a change of size: a wheel that is not drawn again. For what counts as being on screen: Help's
+  sections made invisible (they keep their boxes), a tip faded to nothing, a close button made invisible.
 - If a check finds something on `main`, report it. Do not loosen the check: excuse exactly what it found,
   as under "Known findings", and list it there.
 - `@playwright/test` is pinned to the version of `playwright` the data scraper uses, so both share one
