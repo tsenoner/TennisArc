@@ -265,6 +265,22 @@ for (const screen of ALL_SCREENS) {
         expect(zoomed.arcs, "arcs of the zoomed section").toBeGreaterThan(0);
         expect(zoomed.missed, "zoomed: arcs with something else over their middle").toEqual([]);
         expect(zoomed.cornered, "zoomed: points on an arc that a corner would take the press for").toBe(0);
+
+        // And in the Nations lens, where an arc wears a flag in place of a name: a press on the flag has to
+        // be the arc's. The zoomed section, and then every arc of the full draw. (Asked here and not on the
+        // walk through the states, which gets to this lens with the page scrolled: from then on the
+        // WebKit this suite runs has a scrollbar over the wheel's right rim, as pressCorner says.)
+        await press(page, page.locator('[data-dim="country"]'));
+        await lensIs(page, "country", 'a press on "Nations" in the lens bar');
+        const flagged = await page.evaluate(() => window.e2e.arcs());
+        expect(flagged.probed, "Nations lens, zoomed: arcs with their middle on screen").toBe(zoomed.arcs);
+        expect(flagged.missed, "Nations lens, zoomed: arcs with something else over their middle").toEqual([]);
+        await pressCorner(page, "tl");
+        await expect(page.locator(".chart nav"), 'the corners of a zoomed wheel (.chart nav), after a press on "Full draw"').toHaveCount(0);
+        const flags = await page.evaluate(() => ({ ...window.e2e.arcs(), flags: document.querySelectorAll(".chart image.arc-flag").length }));
+        expect(flags.flags, "flags on the wheel, in the Nations lens").toBeGreaterThan(0);
+        expect(flags.probed, "Nations lens: arcs with their middle on screen").toBe(full.arcs);
+        expect(flags.missed, "Nations lens: arcs with something else over their middle").toEqual([]);
       });
 
       test("the wheel never moves or resizes, and every control is big enough to press, in any state of the page", async ({ page }) => {
