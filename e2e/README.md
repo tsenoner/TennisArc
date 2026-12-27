@@ -94,6 +94,17 @@ check that is green on a Mac can be red there, and the failure is real for anyon
 `wideFont()` in `support/app.ts` says whether a run is that one: a finding that is there in a wide font
 alone is excused there alone.
 
+That run can be rehearsed on any machine that has DejaVu Sans as files:
+
+```bash
+E2E_FONT_DIR=/folder/with/DejaVuSans.ttf-and-DejaVuSans-Bold.ttf pnpm e2e --project=webkit
+```
+
+The whole page is then written in DejaVu Sans, the wheel's own text too (the page's data is held back
+until the font has loaded, so nothing is drawn or measured in the machine's font first), and `wideFont()`
+is true, so the findings that are known in that font are expected as they are on CI. Widths come out to
+the pixel as on the runner. It is a rehearsal of WebKit: in Chromium the excuses for a wide font are off.
+
 ## Known findings
 
 Things that are wrong in the app as it is, found by a check and left for a fix of their own. Each is

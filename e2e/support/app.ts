@@ -1,5 +1,7 @@
 // The suite's `test`: Playwright's own, plus the draw the page is served, a clock that always starts at the
 // same moment, the in-page probes, and a failure for anything the page logs as an error.
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { test as base, expect, type BrowserContext, type Locator, type Page, type TestInfo } from "@playwright/test";
 import { DRAW_PATH, NOW_MS, PLAYERS, SNAPSHOT, served, type Draw } from "./draws";
 import { installProbes } from "./probes";
@@ -10,10 +12,42 @@ export { DRAW_PATH, PLAYERS, type Draw };
 /** Where the screenshots go, one folder per engine: uploaded by CI, never compared. */
 export const SHOTS = "e2e/.output/screenshots";
 
+/** A folder that holds DejaVuSans.ttf and DejaVuSans-Bold.ttf, for a run that rehearses the CI runner's
+ *  WebKit on another machine: `E2E_FONT_DIR=<folder> pnpm e2e --project=webkit` (README, "Fonts"). */
+const FONT_DIR = process.env.E2E_FONT_DIR;
+
 /** Whether this run's text is in a wide font: on the Linux CI runner WebKit falls back to DejaVu Sans, much
- *  wider than Apple's font or Chromium's fallback (README, "Fonts"). A finding that is there in such a font
- *  alone is excused there alone. */
-export const wideFont = (browserName: string): boolean => process.platform === "linux" && browserName === "webkit";
+ *  wider than Apple's font or Chromium's fallback (README, "Fonts"), and a rehearsal of that run has the
+ *  same font. A finding that is there in such a font alone is excused there alone. */
+export const wideFont = (browserName: string): boolean => (process.platform === "linux" || !!FONT_DIR) && browserName === "webkit";
+
+/** Write the whole page in DejaVu Sans, the wheel's own text too, and hold the page's data back until the
+ *  font is in: the app measures text when it draws, so nothing may be drawn in the machine's font first. */
+async function rehearseFont(context: BrowserContext, dir: string): Promise<void> {
+  await context.route("**/__e2e-font/*", (route) => route.fulfill({
+    body: readFileSync(join(dir, new URL(route.request().url()).pathname.split("/").pop()!)), contentType: "font/ttf",
+  }));
+  await context.addInitScript(() => {
+    if (!/^https?:/.test(location.href)) return; // the empty page a tab starts as
+    const style = document.createElement("style");
+    style.textContent = '@font-face{font-family:"E2E";src:url(/__e2e-font/DejaVuSans.ttf);font-weight:100 500}' +
+      '@font-face{font-family:"E2E";src:url(/__e2e-font/DejaVuSans-Bold.ttf);font-weight:600 900}' +
+      'html,body,svg,svg text{font-family:"E2E"!important}';
+    const put = (): boolean => {
+      if (!document.head) return false;
+      document.head.append(style);
+      void Promise.all([document.fonts.load('400 14px "E2E"'), document.fonts.load('700 14px "E2E"')])
+        .then(() => { (window as unknown as { e2eFont: boolean }).e2eFont = true; });
+      return true;
+    };
+    if (!put()) new MutationObserver((_, seen) => { if (put()) seen.disconnect(); }).observe(document, { childList: true, subtree: true });
+  });
+  // registered last, so asked first: the stand-ins and the real files answer once the font is there
+  await context.route("**/data/**", async (route) => {
+    await route.request().frame().waitForFunction(() => (window as unknown as { e2eFont?: boolean }).e2eFont === true);
+    await route.fallback();
+  });
+}
 
 /** Start the page's clock at `nowMs` and let it run. Only `Date` is replaced: timers and animation frames
  *  stay the browser's own, because the redraw and scroll checks are about what the browser really does. */
@@ -34,7 +68,10 @@ function startClockAt(nowMs: number): void {
  *  instead, and the test saw another draw than the one it names. */
 export async function stage(context: BrowserContext, draw: Draw | null): Promise<() => string[]> {
   await context.addInitScript(installProbes);
-  if (!draw) return () => [];
+  if (!draw) {
+    if (FONT_DIR) await rehearseFont(context, FONT_DIR);
+    return () => [];
+  }
   await context.addInitScript(startClockAt, NOW_MS);
   const stand = served(draw);
   const due: string[] = [], asked = new Set<string>();
@@ -49,6 +86,7 @@ export async function stage(context: BrowserContext, draw: Draw | null): Promise
     // the current game is asked for only while a match in play is on the card
     await context.route("**/api/pbp*", (route) => route.fulfill({ json: { home: "30", away: "40" } }));
   }
+  if (FONT_DIR) await rehearseFont(context, FONT_DIR);
   return () => due.filter((what) => !asked.has(what));
 }
 
