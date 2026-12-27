@@ -237,6 +237,24 @@ export async function pressCorner(page: Page, place: "tl" | "tr" | "bl" | "br"):
   return scrolled;
 }
 
+/** A real press on a part of the wheel where nothing is drawn: between the arcs and the corners the
+ *  drawing itself answers, and a press there lets go of what is picked (the click handler in src/app.ts).
+ *  The place is the one nearest the wheel's upper middle, where it opens for the names of its rounds, of a
+ *  grid of points over its box at which nothing but the drawing answers. */
+export async function pressBare(page: Page): Promise<void> {
+  await wheelBack(page);
+  const at = await page.evaluate(() => {
+    const svg = document.querySelector(".chart > svg")!, box = svg.getBoundingClientRect(), bare: { x: number; y: number; far: number }[] = [];
+    for (let row = 1; row < 24; row++) for (let col = 1; col < 24; col++) {
+      const x = box.left + (col / 24) * box.width, y = box.top + (row / 24) * box.height;
+      if (document.elementFromPoint(x, y) === svg) bare.push({ x, y, far: Math.abs(col - 12) + row });
+    }
+    return bare.sort((a, b) => a.far - b.far)[0] ?? null;
+  });
+  if (!at) throw new Error("the wheel has no part where nothing is drawn: at every point of a grid over its box an arc, a corner or something else answers");
+  await pressAt(page, at.x, at.y);
+}
+
 /** A click sent straight to an element, wherever it is: for an arc or a row that may be scrolled out of
  *  view, in a test that is about what the page shows next and not about the press. */
 export const click = (page: Page, selector: string, nth = 0): Promise<void> =>

@@ -2,7 +2,7 @@
 // with one in play.
 import type { Locator, Page } from "@playwright/test";
 import {
-  PLAYERS, arcPoint, boxOf, expect, firstShown, open, press, pressArc, pressAt, pressCorner, settled, test, type Draw,
+  PLAYERS, arcPoint, boxOf, expect, firstShown, open, press, pressArc, pressAt, pressBare, pressCorner, settled, test, type Draw,
 } from "./support/app";
 import { narrowCard, only, stillWide, type Known } from "./support/known";
 import { ALL_SCREENS, SCREENS, onScreen, type ScreenName } from "./support/viewports";
@@ -848,8 +848,24 @@ for (const screen of ALL_SCREENS) {
         // its list scrolls, so it can be pressed at the end of the list.
         await pressArc(page, draw === "mid" ? LIVE : 'path.arc[data-id="r.0"]');
         await expect(page.locator(".match-card"), "match cards after a press on an arc").toHaveCount(1);
-        await stays('[data-dim="time"]', "changing the lens with a card open");
-        await stays('[data-dim="seed"]', "changing the lens back with a card open");
+        expect(await stays('[data-dim="time"]', "changing the lens with a card open"), "the seed list scrolls, with a card open").toBe(true);
+        await lensIs(page, "time", 'a press on "Court time" at the end of the seed list');
+        // (on the largest screen the court-time list and the card fit, and there is nothing to press at the
+        // end of: the report says so, where it happens)
+        if (await stays('[data-dim="seed"]', "changing the lens back with a card open")) await lensIs(page, "seed", 'a press on "Seeds" at the end of the court-time list');
+        else test.info().annotations.push({ type: "not asked", description: "changing the lens back with a card open: nothing scrolls on this screen with the court-time list" });
+
+        // A nation picked at the end of its list: its players are listed under it, and the list stays
+        // where it is. The card is put away first: a nation picked with a card open closes it, and where
+        // the card is above the list the page gets shorter by it, which is not the jump asked about here.
+        // It is put away with a press on a part of the wheel where nothing is drawn, the third way there
+        // is: that lets go of the card and of whoever is picked, like the two others.
+        await pressBare(page);
+        await expect(page.locator(".match-card"), "match cards after a press on a part of the wheel where nothing is drawn").toHaveCount(0);
+        expect(await page.evaluate(() => window.e2e.lit()), "the wheel after a press on a part of it where nothing is drawn").toEqual(AT_REST);
+        await press(page, page.locator('[data-dim="country"]'));
+        await lensIs(page, "country", 'a press on "Nations" in the lens bar');
+        expect(await stays('[data-action="country"]', "picking a nation at the end of its list"), "the nations list scrolls").toBe(true);
       });
     });
   }
