@@ -163,10 +163,13 @@ export async function pressAt(page: Page, x: number, y: number): Promise<void> {
   if (touched.has(page)) await page.touchscreen.tap(x, y); else await page.mouse.click(x, y);
 }
 
-/** Why a control was not pressed, in words: what answers at its middle in its place. */
+/** Why a control was not pressed, in words: what answers at its middle in its place. The control is brought
+ *  to the middle of the screen first, clear of the header that stays at the top: Playwright leaves it
+ *  wherever its last try had scrolled it to. */
 const inTheWay = async (control: Locator): Promise<string> => {
   if (!(await control.count())) return `nothing on the page is ${control}`;
   return control.first().evaluate((el) => {
+    el.scrollIntoView({ block: "center", inline: "center", behavior: "instant" });
     const named = (e: Element): string => e.tagName.toLowerCase() + [...e.classList].map((c) => `.${c}`).join("");
     const label = (el.getAttribute("aria-label") ?? el.textContent ?? "").trim().replace(/\s+/g, " ").slice(0, 24);
     const who = `${named(el)} "${label}"`;
