@@ -80,10 +80,11 @@ click of the mouse on any other. `support/app.ts` has four of them:
 arcs, a card's close button, the rows of the three lists, the lens and sort switches, a nation, the draw
 menu, the search with the line under its suggestions and one of them, Help with a section and its cross;
 with the finished draw also a name and a road on a card, the theme, the search's cross, another slam and
-the other tour, and in both draws two year steps. A press at the end of a scrolled list is one too (`toEnd` finds the place, `pressAt` presses
-it). What the keyboard test does with Enter and Escape is a keyboard's. Not pressed for real: Share (it
-hands the page to the system and redraws nothing), "Zoom in here" and a player in a nation's list (Enter
-only), the refresh button of a draw in play, "Try again", and the links that leave the page.
+the other tour, and in both draws two year steps. A press at the end of a scrolled list is one too
+(`toEnd` finds the place, `pressAt` presses it). What the keyboard test does with Enter and Escape is a
+keyboard's. Not pressed for real: Share (it hands the page to the system and redraws nothing), "Zoom in
+here" and a player in a nation's list (Enter only), the refresh button of a draw in play, "Try again", and
+the links that leave the page.
 
 `click` is not a press: it sends a click straight to an element, wherever it is and whatever lies over it,
 for a test that is about what the page shows next. `screenshots.spec.ts` uses it, and the sweeps for text
