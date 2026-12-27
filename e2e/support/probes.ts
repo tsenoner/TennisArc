@@ -142,6 +142,14 @@ export interface Probes {
    *  promised to something else, a selector for that landing place. */
   focusAfter(same: string, landing: string | null): FocusReport;
   frames(n: number): Promise<void>;
+  /** Wait for the page to come to rest after a press: laid out and painted, and a scroll the app has
+   *  started over (back up to the wheel when a row is picked), which it is once everything that scrolls has
+   *  been in one place for three frames. It is given 15 seconds; a page still on its way then is an error
+   *  that says where it had got to. */
+  rested(): Promise<void>;
+  /** How far the stage and the page are scrolled, in words. With the wheel's box on the page, that is
+   *  where the wheel is on the screen. */
+  scrolled(): string;
   /** What the wheel shows of the pointer or the pin: the tip, and the lit path. */
   lit(): LitReport;
   /** Where the tip is; null when none shows. */
@@ -745,6 +753,29 @@ export function installProbes(): void {
     }
   };
 
+  /** Everything a press can leave scrolling: the stage, the page, the side column. */
+  const scrollers = (): Element[] => [document.querySelector(".stage")!, document.documentElement, document.querySelector(".side")!];
+
+  const rested: Probes["rested"] = async () => {
+    const place = (): string => scrollers().map((e) => `${e.scrollLeft}, ${e.scrollTop}`).join("; ");
+    const until = performance.now() + 15_000;
+    // Three frames, not two: WebKit holds a scroll where it is for a frame before it begins to move it, so
+    // two frames in one place are also how a scroll starts. (And by then the press is laid out and painted.)
+    for (let last = place(), still = 0; still < 3;) {
+      await frame();
+      const now = place();
+      still = now === last ? still + 1 : 0;
+      last = now;
+      if (still < 3 && performance.now() > until)
+        throw new Error(`the page never came to rest: 15 seconds after the last press it was still scrolling (the stage, the page and the side column were at ${now})`);
+    }
+  };
+
+  const scrolled: Probes["scrolled"] = () => {
+    const stage = document.querySelector(".stage")!;
+    return `the stage at ${stage.scrollLeft}, ${stage.scrollTop} and the page at ${scrollX}, ${scrollY}`;
+  };
+
   /** What the app itself scrolls, and takes its time over: the stage, or the page in a window too small to
    *  lock (stage.css), back up to the wheel when a player is picked in the list (showWheel in src/app.ts). */
   const scrolledByApp = (): Element[] => [document.querySelector(".stage")!, document.documentElement].filter((e) => e.scrollTop > 0);
@@ -946,6 +977,6 @@ export function installProbes(): void {
 
   window.e2e = {
     named, label, arcMiddle, arcs, targets, names, forms, cutText, wider, lineWidth, wheel, drawn,
-    sameAs, focusAfter, frames, lit, tipBox, slide, afresh, sideColumn, wheelBack, toEnd, redrawn,
+    sameAs, focusAfter, frames, rested, scrolled, lit, tipBox, slide, afresh, sideColumn, wheelBack, toEnd, redrawn,
   };
 }

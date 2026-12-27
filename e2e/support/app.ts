@@ -198,12 +198,19 @@ export async function press(page: Page, control: Locator): Promise<void> {
   }
 }
 
+/** Bring the wheel back for a press on it, and say what is scrolled then, just before the press: a press on
+ *  the wheel scrolls nothing, so a test can hold the page to this afterwards (window.e2e.scrolled()). */
+const wheelBack = (page: Page): Promise<string> =>
+  page.evaluate(async () => { await window.e2e.wheelBack(); return window.e2e.scrolled(); });
+
 /** A real press on the middle of an arc, where a finger or the pointer would land. When the page was
- *  scrolled down to its list the wheel is brought back first, as a visitor would have to. */
-export async function pressArc(page: Page, selector: string, nth = 0): Promise<void> {
-  await page.evaluate(() => window.e2e.wheelBack());
+ *  scrolled down to its list the wheel is brought back first, as a visitor would have to. Gives what was
+ *  scrolled when the press was made. */
+export async function pressArc(page: Page, selector: string, nth = 0): Promise<string> {
+  const scrolled = await wheelBack(page);
   const { x, y } = await arcPoint(page, selector, nth);
   await pressAt(page, x, y);
+  return scrolled;
 }
 
 /** A real press on a corner of the wheel, where its name is written: near the end of the name that is
@@ -211,9 +218,9 @@ export async function pressArc(page: Page, selector: string, nth = 0): Promise<v
  *  (wheel.css). A corner's box reaches over the wheel, so its middle is no place to press it. The place is
  *  the first along the name, from 6px in, that answers for the corner: once a narrow screen has been
  *  scrolled, a desktop WebKit lays the scrollbar of the stage over the screen's edge, and that takes the
- *  presses on its 15px (a phone's scrollbar takes none). */
-export async function pressCorner(page: Page, place: "tl" | "tr" | "bl" | "br"): Promise<void> {
-  await page.evaluate(() => window.e2e.wheelBack());
+ *  presses on its 15px (a phone's scrollbar takes none). Gives what was scrolled when the press was made. */
+export async function pressCorner(page: Page, place: "tl" | "tr" | "bl" | "br"): Promise<string> {
+  const scrolled = await wheelBack(page);
   const at = await page.evaluate((place) => {
     const box = document.querySelector(`.corner.${place} .corner-name`)!.getBoundingClientRect();
     const y = place[0] === "t" ? box.top + 5 : box.bottom - 5;
@@ -227,6 +234,7 @@ export async function pressCorner(page: Page, place: "tl" | "tr" | "bl" | "br"):
   }, place);
   if (at.answers) throw new Error(`the ${place} corner does not take a press where its name is written (${Math.round(at.x)}, ${Math.round(at.y)}): ${at.answers} answers there`);
   await pressAt(page, at.x, at.y);
+  return scrolled;
 }
 
 /** A click sent straight to an element, wherever it is: for an arc or a row that may be scrolled out of
