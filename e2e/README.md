@@ -130,10 +130,10 @@ little narrower, and WebKit to DejaVu Sans, which is much wider. That makes CI's
 of whether text fits: a check that is green on a Mac can be red there, and the failure is real for anyone
 whose system font is wide. `fontOf()` in `support/app.ts` says which font a run's text is in.
 
-A known finding is excused with the room its text has, and that room is a matter of the font: a score in
-narrower figures leaves the name beside it more. So `cut-text.spec.ts` and `names.spec.ts` keep their
-findings by font (Apple's, Liberation Sans, DejaVu Sans), and a font that is not listed for a
-finding gets no excuse for it.
+A known finding is excused with the room its text has and the width it needs, and both are a matter of
+the font: a score in narrower figures leaves the name beside it more, and the name itself is narrower or
+wider. So `cut-text.spec.ts` and `names.spec.ts` keep their findings by font (Apple's, Liberation Sans,
+DejaVu Sans), and a font that is not listed for a finding gets no excuse for it.
 
 Both CI runs can be rehearsed on any machine that has the fonts as files:
 
@@ -163,8 +163,8 @@ are measured; 9 on four arcs of one slide. The check still catches anything else
 longer finds its fault fails the test, so it cannot outlive the fix. Take the pattern away with the fix.
 
 What a run excused is in its report, as "known finding" annotations on the test. A finding that is pinned
-at a number (the room a cut name has, a corner's square) is in a CI job's log as well, with the number
-that runner measured (`gh run view --log --job <id> | grep 'known finding'`). That log is where the pins
+at a number (the room a cut name has and the width it needs, a corner's square) is in a CI job's log as
+well, with the numbers that runner measured (`gh run view --log --job <id> | grep 'known finding'`). That log is where the pins
 for the runner's two fonts come from: it is the one place its own figures can be read.
 
 1. **A player's road: the opponent's name beside a long score** (`KNOWN.roadFiveSets` and
@@ -181,8 +181,10 @@ for the runner's two fonts come from: it is the one place its own figures can be
    - Chromium on the CI runner (Liberation Sans): 94px in 76px on the 320px screen, and nowhere else. A
      rehearsal with Arimo finds the same.
 
-   Each excuse holds the room the name has there. A name with less is cut worse than this says and is
-   reported; with more, it is still the finding.
+   Each excuse, here and in 2 to 5, holds two numbers: the room the name has there, and the width the
+   name needs in that font. A name with less room is cut worse than this says and is reported, and so is
+   one that needs more in the same room, which shows fewer of its letters; with more room, or needing
+   less, it is still the finding.
 2. **A search suggestion on one line, in a wide font** (`KNOWN.suggestion` in `cut-text.spec.ts`). On a
    screen wider than 560px a suggestion is one line: flag, name, where the player stands. "Alejandro
    Davidovich Fokina" needs 214px in DejaVu Sans and has 208px beside "In the fourth round" (the draw in
@@ -315,7 +317,9 @@ for the runner's two fonts come from: it is the one place its own figures can be
   way round their ring, labels without `dominant-baseline`, labels along a ring begun at the end of their
   path, spoke labels fitted to 20px more than their arc is deep, a wheel with nothing written on it and
   one without its flags, the wheel's check asking only once whether a point is in an arc, labels made fully
-  transparent, labels hidden, labels not displayed, labels written before the arcs in the drawing, the
+  transparent, labels hidden, labels not displayed, labels written before the arcs in the drawing, a name
+  that is known to be cut made to need 44px more in the same room on a player's road, and 22px more on the
+  match card (letters spaced out, on the 320px screen), the
   champion's pill moved up and moved left off the centre, straight labels let grow to twice their size
   (seen on the phone, where they still fit their arcs), two names in five left off the wheel (and two flags
   in five), each arc carrying the name of the arc before it, labels

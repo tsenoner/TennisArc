@@ -13,20 +13,22 @@ import { ALL_SCREENS, SCREENS, onScreen, type ScreenName } from "./support/viewp
 type Place = ScreenName | "tab, narrow card";
 
 /** Findings on the app as it is, each left for a fix of its own (e2e/README.md, "Known findings"): the
- *  message, and the room in pixels the text has where it is found, by font, draw and place. A text with
- *  less room than that is cut worse than the finding says, and is reported like anything new. Nothing here
- *  is a general allowance: a font, a draw or a place that is not listed gets no excuse, and each finding is
- *  handed to the one sweep that finds it. Take each away with its fix.
- *  The rooms under `liberation` are the CI runner's own, read from the log of its Chromium job (README,
- *  "Known findings"). A rehearsal with Arimo, which has Liberation's widths, finds the same rooms, and the
+ *  message, the room in pixels the text has where it is found, by font, draw and place, and the width in
+ *  pixels the text needs, by font. A text with less room than that, or one that needs more, is cut worse
+ *  than the finding says, and is reported like anything new. Nothing here is a general allowance: a font,
+ *  a draw or a place that is not listed gets no excuse, and each finding is handed to the one sweep that
+ *  finds it. Take each away with its fix.
+ *  The numbers under `liberation` are the CI runner's own, read from the log of its Chromium job (README,
+ *  "Known findings"). A rehearsal with Arimo, which has Liberation's widths, finds the same numbers, and the
  *  other findings not at all: the figures are narrower than Apple's, so a name has more room. */
-type Finding = Pinned<Partial<Record<Font, Partial<Record<Draw, Partial<Record<Place, number>>>>>>>;
+type Finding = Pinned<Partial<Record<Font, Partial<Record<Draw, Partial<Record<Place, number>>>>>>, Font>;
 const KNOWN = {
   // A player's road gives the score what it needs and the opponent's name the rest. Beside the longest
   // scores of the finished draw that is less than the name. On the champion's road, "Kecmanović" beside
   // five sets with a tiebreak shows as "Kec…",
   roadFiveSets: {
-    finding: /^CUT span\.road-who: "Kecmanović" \(\d+px in (\d+)px\)$/,
+    finding: /^CUT span\.road-who: "Kecmanović" \((?<most>\d+)px in (?<least>\d+)px\)$/,
+    needs: { apple: 93, liberation: 94, dejavu: 105 },
     room: {
       apple: { done: { se: 52, "tab, narrow card": 64 } },
       liberation: { done: { se: 76 } },
@@ -35,14 +37,16 @@ const KNOWN = {
   },
   // and in a wide font "Zverev 2" beside four sets with one loses its seed.
   roadFourSets: {
-    finding: /^CUT span\.road-who: "Zverev 2" \(\d+px in (\d+)px\)$/,
+    finding: /^CUT span\.road-who: "Zverev 2" \((?<most>\d+)px in (?<least>\d+)px\)$/,
+    needs: { dejavu: 80 },
     room: { dejavu: { done: { se: 72 } } },
   },
   // On the road of the player with the longest name the fourth round is five sets, three of them with a
   // tiebreak: the longest score of the draw. "Auger-Aliassime 3" beside it is down to its first letter on
   // the smallest screen, and is cut on every screen whose card is under about 400px wide.
   roadThreeTiebreaks: {
-    finding: /^CUT span\.road-who: "Auger-Aliassime 3" \(\d+px in (\d+)px\)$/,
+    finding: /^CUT span\.road-who: "Auger-Aliassime 3" \((?<most>\d+)px in (?<least>\d+)px\)$/,
+    needs: { apple: 132, liberation: 129, dejavu: 149 },
     room: {
       apple: { done: { se: 21, small: 61, phone: 91, tab: 115, "tab, narrow card": 33, tabland: 121 } },
       liberation: { done: { se: 44, small: 84, phone: 114 } },
@@ -53,7 +57,8 @@ const KNOWN = {
   // Apple's font, and in a wide one ends it in an ellipsis: beside "In the fourth round" in the draw in
   // play, beside the longer "Out in the fourth round" in the finished one.
   suggestion: {
-    finding: /^CUT span\.nm: "Alejandro Davidovich Fokina" \(\d+px in (\d+)px\)$/,
+    finding: /^CUT span\.nm: "Alejandro Davidovich Fokina" \((?<most>\d+)px in (?<least>\d+)px\)$/,
+    needs: { dejavu: 214 },
     room: { dejavu: { mid: { land: 208, tab: 208, tabland: 208, lap: 208, desk: 208 }, done: { lap: 180, desk: 180 } } },
   },
 } satisfies Record<string, Finding>;
@@ -81,7 +86,7 @@ for (const screen of SWEPT) {
         const sweep = async (state: string, ...may: Finding[]): Promise<void> => {
           const { found, side } = await page.evaluate(() => ({ found: window.e2e.cutText(), side: window.e2e.sideColumn() }));
           const place: Place = screen === "tab" && narrowCard(side) ? "tab, narrow card" : screen;
-          only(found, pinned(may, (room) => room[font]?.[draw]?.[place]), "cut text", state);
+          only(found, pinned(may, font, (room) => room[font]?.[draw]?.[place]), "cut text", state);
         };
 
         await open(page);

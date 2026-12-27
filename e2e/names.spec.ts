@@ -16,23 +16,26 @@ import { ALL_SCREENS, NARROW_SIDE, SCREENS, onScreen, type ScreenName } from "./
 type Place = ScreenName | "tab, narrow card" | "beside the wheel";
 
 /** Findings on the app as it is, each left for a fix of its own (e2e/README.md, "Known findings"): the
- *  message, and the room in pixels the name has where it is found, by font and place. A name with less room
- *  than that is cut worse than the finding says, and is reported like anything new. Nothing here is a
- *  general allowance: a font or a place that is not listed gets no excuse. */
-type Finding = Pinned<Partial<Record<Font, Partial<Record<Place, number>>>>>;
+ *  message, the room in pixels the name has where it is found, by font and place, and the width in pixels
+ *  its last form needs, by font. A name with less room than that, or one that needs more, is cut worse than
+ *  the finding says, and is reported like anything new. Nothing here is a general allowance: a font or a
+ *  place that is not listed gets no excuse. */
+type Finding = Pinned<Partial<Record<Font, Partial<Record<Place, number>>>>, Font>;
 const KNOWN = {
   // The card of a match in play in its third set, with "break point" over the points. "de Minaur" needs
   // 85px in DejaVu Sans and has no shorter form to give way to, so it ends in an ellipsis. It fits in
   // Apple's font and in Liberation Sans.
   thirdSet: {
-    finding: /^SHORT NAME CUT button\.mc-name "de Minaur" \(\d+px in (\d+)px\)$/,
+    finding: /^SHORT NAME CUT button\.mc-name "de Minaur" \((?<most>\d+)px in (?<least>\d+)px\)$/,
+    needs: { dejavu: 85 },
     room: { dejavu: { se: 67, "tab, narrow card": 79 } },
   },
   // The card of the finished draw's longest match: five sets, three of them with a tiebreak. The last form
   // of "Felix Auger-Aliassime" needs 90px in Apple's font and 99px in DejaVu Sans. In Liberation Sans it
   // needs 86px and the score is narrower: it fits (rehearsed with Arimo, which has Liberation's widths).
   fiveSets: {
-    finding: /^SHORT NAME CUT button\.mc-name "A-Aliassime" \(\d+px in (\d+)px\)$/,
+    finding: /^SHORT NAME CUT button\.mc-name "A-Aliassime" \((?<most>\d+)px in (?<least>\d+)px\)$/,
+    needs: { apple: 90, dejavu: 99 },
     room: { apple: { se: 87 }, dejavu: { se: 85, "tab, narrow card": 97, "beside the wheel": 97 } },
   },
 } satisfies Record<string, Finding>;
@@ -52,7 +55,7 @@ async function look(page: Page, here: Here, where: string, rows: keyof typeof RO
   }));
   const place: Place = here.at === "tab" && narrowCard(side) ? "tab, narrow card" : here.at;
   expect.soft(boxes, `name boxes on screen, ${where}`).toBeGreaterThan(0);
-  only(problems, pinned(may, (room) => room[here.font]?.[place]), "name boxes", where);
+  only(problems, pinned(may, here.font, (room) => room[here.font]?.[place]), "name boxes", where);
   // A name can only be seen to run into something that the check found after it. So every name in a row
   // of the kind this place is looked at for has to have been held against something, and on the match
   // card against a set's score: the seed and the tick move with the name, the score is what it runs into.
