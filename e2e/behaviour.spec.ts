@@ -2,7 +2,7 @@
 // with one in play.
 import type { Locator, Page } from "@playwright/test";
 import {
-  PLAYERS, arcPoint, boxOf, expect, firstShown, open, press, pressArc, pressAt, pressCorner, settled, test, type Draw,
+  PLAYERS, arcPoint, boxOf, expect, firstShown, open, press, pressArc, pressAt, pressBare, pressCorner, settled, test, type Draw,
 } from "./support/app";
 import { narrowCard, only, stillWide, type Known } from "./support/known";
 import { ALL_SCREENS, SCREENS, onScreen, type ScreenName } from "./support/viewports";
@@ -36,12 +36,13 @@ const KNOWN = {
  *  The tip is kept on the screen, so above a finger that is close to the upper edge it has less than its
  *  44px. On the one screen that is low and wide, the wheel's outer rings are so near that edge that the tip
  *  has no room above the finger at all and lies under it: per arc, how far the finger is from the top of
- *  the screen there (the finding's first number). With a finger nearer the edge than that it is reported
- *  like anything new. */
-const under = (arc: string, atLeast: number): Known =>
-  ({ finding: new RegExp(`^the tip lies under the finger on ${arc.replaceAll(".", "\\.")} \\(.*\\): the finger is (\\d+)(?:\\.\\d)?px from the top of the screen, and the tip reaches down to [\\d.]+px below it$`), atLeast });
+ *  the screen there (the finding's first number) and how far the tip reaches down below it (its second:
+ *  the same in both engines and in all three fonts, on a Mac and on the CI runner). With a finger nearer
+ *  the edge than that, or a tip that reaches further down, it is reported like anything new. */
+const under = (arc: string, atLeast: number, atMost: number): Known =>
+  ({ finding: new RegExp(`^the tip lies under the finger on ${arc.replaceAll(".", "\\.")} \\(.*\\): the finger is (?<least>\\d+)(?:\\.\\d)?px from the top of the screen, and the tip reaches down to (?<most>[\\d.]+)px below it$`), atLeast, atMost });
 const KNOWN_TIP: Partial<Record<ScreenName, Known[]>> = {
-  land: [under("r.0.0.0.0.0.0.0", 12), under("r.0.0.0.0.0.0", 21), under("r.0.0.0.0.0", 47), under("r.1.1.1.1.1.1.1", 12)],
+  land: [under("r.0.0.0.0.0.0.0", 12, 66.4), under("r.0.0.0.0.0.0", 21, 57.3), under("r.0.0.0.0.0", 47, 31.1), under("r.1.1.1.1.1.1.1", 12, 66.4)],
 };
 
 /** The links that are part of a sentence, and so not measured as controls: the three in the list's foot. */
@@ -71,45 +72,73 @@ const STATE = {
   nation: "with a nation's players",
   menu: "with the draw menu open",
   search: "with the search open and its suggestions",
+  // (these two are the wheel test's own to reach, from the search: the others are walk()'s)
+  found: "with the match of a player found in the search",
+  shut: "with that card put away by its close button",
   help: "with Help open",
 } as const;
 type State = (typeof STATE)[keyof typeof STATE];
 
+/** Press a corner of the full draw and wait for the wheel to show the section that corner names. The page
+ *  says both: the corner where it leads ("Zoom to Sinner's quarter, seed 1"), and the corners of a zoomed
+ *  wheel which section they are round ("Zoomed to Sinner's quarter"). A corner that led to another quarter
+ *  would zoom all the same. Gives what was scrolled when the corner was pressed. */
+async function zoomIn(page: Page, place: "tl" | "tr" | "bl" | "br"): Promise<string> {
+  const says = (await page.locator(`.corner.${place}`).getAttribute("aria-label")) ?? "nothing";
+  const scrolled = await pressCorner(page, place);
+  await zoomedTo(page, says, `a press on the corner that says "${says}"`);
+  return scrolled;
+}
+/** The wheel says it shows the section a corner named: "Zoom to Sinner's quarter, seed 1", "Next: Zverev's quarter". */
+const zoomedTo = (page: Page, says: string, after: string): Promise<void> =>
+  expect(page.locator(".chart nav"), `the section a zoomed wheel says it shows (.chart nav), after ${after}`)
+    .toHaveAttribute("aria-label", `Zoomed to ${says.replace(/^(?:Zoom to|Next:) (.*?)(?:, seed \d+)?(?:, out)?$/, "$1")}`);
+
+/** The lens switch shows the lens that was asked for as the one taken, and no other beside it. */
+const lensIs = (page: Page, dim: "time" | "seed" | "country", after: string): Promise<void> =>
+  expect(page.locator('[data-region="lens"] [aria-pressed="true"]'), `the lens its switch shows as taken, after ${after}`).toHaveAttribute("data-dim", dim);
+
 /** Take one page through every state, one change at a time, and call `at` in each with the controls that
  *  state is about. Every change is made with a real press: a tap where the screen is touched, a click of the
- *  mouse where it is not. `at` may leave the search by picking a player in it. The walk ends with Help open. */
-async function walk(page: Page, screen: ScreenName, draw: Draw, at: (state: State, of: string) => Promise<void>): Promise<void> {
+ *  mouse where it is not; and one with a key, Escape on the match card. `kept` is what was scrolled just
+ *  before the change, in the states that a press on the wheel itself or a key brings: neither scrolls
+ *  anything, so there it has to be the same afterwards. The other states are left out of that, because a
+ *  real press on a control below the fold scrolls to it first, and the app scrolls back up to the wheel
+ *  when a row is picked. `at` may leave the search by picking a player in it. The walk ends with Help open. */
+async function walk(page: Page, screen: ScreenName, draw: Draw, at: (state: State, of: string, kept?: string) => Promise<unknown>): Promise<void> {
   await at(STATE.opened, '[data-region="header"] :is(a, button)');
 
   // Zoomed in comes first, on a page that nothing has scrolled yet. The wheel then shows a part of the draw,
   // and its corners are the ways out: they are measured here, and once a narrow screen has been scrolled
   // down to its list and back, the WebKit this suite runs has the stage's scrollbar over their outer edge
   // (pressCorner in support/app.ts). The way back is the corner that says "Full draw".
-  await pressCorner(page, "tr");
-  await expect(page.locator(".chart nav"), "the corners of a zoomed wheel (.chart nav), after a press on the upper right corner").toHaveCount(1);
+  let kept = await zoomIn(page, "tr");
   await settled(page);
-  await at(STATE.zoomed, ".chart nav .corner");
+  await at(STATE.zoomed, ".chart nav .corner", kept);
   await pressCorner(page, "tl");
   await expect(page.locator(".chart nav"), 'the corners of a zoomed wheel (.chart nav), after a press on "Full draw"').toHaveCount(0);
   await settled(page);
 
-  await pressArc(page, ARC);
+  kept = await pressArc(page, ARC);
   await expect(page.locator(".match-card"), `match cards after a press on ${ARC}`).toHaveCount(1);
-  await at(STATE.match, ".match-card :is(a, button)");
+  await at(STATE.match, ".match-card :is(a, button)", kept);
   if (draw === "mid") {
     // a match in play: its card is written to in place as the points arrive
-    await pressArc(page, LIVE);
+    kept = await pressArc(page, LIVE);
     await expect(page.locator(".match-card .mc-live"), `cards of a match in play (.mc-live) after a press on ${LIVE}`).toHaveCount(1);
     await expect(page.locator('.mc-pts[data-side="p1"]'), "the first player's points on the card of a match in play").toHaveText(/\d/);
-    await at(STATE.live, ".match-card :is(a, button)");
+    await at(STATE.live, ".match-card :is(a, button)", kept);
     // and one that has been played, as every match of the finished draw has: the card with the most on it
-    await pressArc(page, PLAYED);
+    kept = await pressArc(page, PLAYED);
     await expect(page.locator(".match-card .mc-won"), `winners marked on the card (.mc-won) after a press on ${PLAYED}`).toHaveCount(1);
-    await at(STATE.played, ".match-card :is(a, button)");
+    await at(STATE.played, ".match-card :is(a, button)", kept);
   }
-  await press(page, page.locator(".card-close"));
-  await expect(page.locator(".match-card"), "match cards after a press on the card's close button").toHaveCount(0);
-  await at(STATE.closed, '[data-region="list"] button');
+  // A card is put away in two ways. This one goes with Escape; the test of the wheel puts a later one away
+  // with its close button (STATE.shut).
+  kept = await page.evaluate(() => window.e2e.scrolled());
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".match-card"), "match cards after Escape").toHaveCount(0);
+  await at(STATE.closed, '[data-region="list"] button', kept);
 
   // a row of the list picks its player: their card, and on a tall screen the page scrolls back to the wheel
   await press(page, page.locator(".lb-row").first());
@@ -117,12 +146,14 @@ async function walk(page: Page, screen: ScreenName, draw: Draw, at: (state: Stat
   await at(STATE.player, ".player-card button");
   await press(page, page.locator('[data-dim="seed"]'));
   await expect(page.locator(".seed-panel"), 'seed lists after a press on "Seeds" in the lens bar').toHaveCount(1);
+  await lensIs(page, "seed", 'a press on "Seeds" in the lens bar');
   await at(STATE.seeds, ".seed-panel button");
   await press(page, page.locator('[data-sort="elo"]'));
   await expect(page.locator('[data-sort="elo"][aria-pressed="true"]'), "the Elo order taken, after a press on its switch").toHaveCount(1);
   await at(STATE.elo, ".seed-panel button");
   await press(page, page.locator('[data-dim="country"]'));
   await expect(page.locator(".country-panel"), 'nations lists after a press on "Nations" in the lens bar').toHaveCount(1);
+  await lensIs(page, "country", 'a press on "Nations" in the lens bar');
   await at(STATE.nations, ".country-panel button");
   // picking a nation lets the player go: the card closes
   await press(page, page.locator('[data-action="country"]').nth(1));
@@ -142,7 +173,10 @@ async function walk(page: Page, screen: ScreenName, draw: Draw, at: (state: Stat
   else await expect(page.locator(".slam-switch.only-wide"), "the header's bar of slams, on a screen that has no draw menu").toBeVisible();
 
   await press(page, firstShown(page, '[data-action="find-player"]'));
-  await page.locator(".find-input").fill("a");
+  // (15 seconds and words of its own, as a press has: left to itself, fill() waits for its field for the
+  // rest of the test and says only that it did)
+  await expect(page.locator(".find-input"), "the search's field, after a press on the Find button").toBeVisible({ timeout: 15_000 });
+  await page.locator(".find-input").fill("a", { timeout: 15_000 });
   // under a finger, or in a low window, it offers six players and not eight: the keyboard of a phone takes
   // half the screen (controllers/search.ts)
   await expect(page.locator(".find-opt"), 'players the search offers for "a"').toHaveCount(SCREENS[screen].touch || SCREENS[screen].height <= 600 ? 6 : 8);
@@ -235,13 +269,28 @@ for (const screen of ALL_SCREENS) {
         }
 
         // zoomed in, the corners hold the ways out: the same must hold for them
-        await pressCorner(page, "tr");
-        await expect(page.locator(".chart nav"), "the corners of a zoomed wheel (.chart nav), after a press on the upper right corner").toHaveCount(1);
+        await zoomIn(page, "tr");
         const zoomed = await page.evaluate(() => window.e2e.arcs());
         expect(zoomed.probed, "arcs of the zoomed section with their middle on screen").toBe(zoomed.arcs);
         expect(zoomed.arcs, "arcs of the zoomed section").toBeGreaterThan(0);
         expect(zoomed.missed, "zoomed: arcs with something else over their middle").toEqual([]);
         expect(zoomed.cornered, "zoomed: points on an arc that a corner would take the press for").toBe(0);
+
+        // And in the Nations lens, where an arc wears a flag in place of a name: a press on the flag has to
+        // be the arc's. The zoomed section, and then every arc of the full draw. (Asked here and not on the
+        // walk through the states, which gets to this lens with the page scrolled: from then on the
+        // WebKit this suite runs has a scrollbar over the wheel's right rim, as pressCorner says.)
+        await press(page, page.locator('[data-dim="country"]'));
+        await lensIs(page, "country", 'a press on "Nations" in the lens bar');
+        const flagged = await page.evaluate(() => window.e2e.arcs());
+        expect(flagged.probed, "Nations lens, zoomed: arcs with their middle on screen").toBe(zoomed.arcs);
+        expect(flagged.missed, "Nations lens, zoomed: arcs with something else over their middle").toEqual([]);
+        await pressCorner(page, "tl");
+        await expect(page.locator(".chart nav"), 'the corners of a zoomed wheel (.chart nav), after a press on "Full draw"').toHaveCount(0);
+        const flags = await page.evaluate(() => ({ ...window.e2e.arcs(), flags: document.querySelectorAll(".chart image.arc-flag").length }));
+        expect(flags.flags, "flags on the wheel, in the Nations lens").toBeGreaterThan(0);
+        expect(flags.probed, "Nations lens: arcs with their middle on screen").toBe(full.arcs);
+        expect(flags.missed, "Nations lens: arcs with something else over their middle").toEqual([]);
       });
 
       test("the wheel never moves or resizes, and every control is big enough to press, in any state of the page", async ({ page }) => {
@@ -250,12 +299,15 @@ for (const screen of ALL_SCREENS) {
          *  it. What is drawn is the wheel's own size and how far the arcs stop short of the box on each
          *  side: a wheel can keep its box and be drawn smaller in it. */
         const look = (of: string, corners: boolean) => page.evaluate(async ([of, corners]) => {
-          await window.e2e.frames(2); // once the last press is laid out and painted
+          // once the last press is laid out and painted, and a scroll it started has come to rest: what
+          // is on screen to be measured is then the same on every run
+          await window.e2e.rested();
           const chart = document.querySelector(".chart")!, stage = document.querySelector(".stage")!;
           const r = chart.getBoundingClientRect(), { px, scale, short } = window.e2e.drawn();
           const place = [r.x + stage.scrollLeft + scrollX, r.y + stage.scrollTop + scrollY, r.width, r.height].map((n) => Math.round(n * 10) / 10);
           return {
             box: `at ${place[0]}, ${place[1]} on the page, ${place[2]} by ${place[3]}px`,
+            scrolled: window.e2e.scrolled(),
             sides: `${px}px at ${scale} screen pixels a unit, stopping ${short.left}px short of its box on the left, ${short.right}px on the right, ${short.bottom}px below`,
             top: short.top, zoomed: !!chart.querySelector("nav"),
             found: window.e2e.targets(of, corners),
@@ -263,12 +315,24 @@ for (const screen of ALL_SCREENS) {
             // side column (the one that scrolls where it sits beside the wheel), which would then scroll
             // sideways, and no other box that clips or scrolls (the rule of cut-text.spec.ts, without the text).
             wider: window.e2e.wider(),
+            // what the wheel shows of a pick, who the list shows as picked, and whatever of a picked row is
+            // written in the colour of its ground (it inverts its colours, and all of it has to)
+            lit: window.e2e.lit(),
+            picked: [...document.querySelectorAll<HTMLElement>(".row-pinned")].map((row) => row.dataset.player ?? ""),
+            blank: [...document.querySelectorAll(".row-pinned")].flatMap((row) => {
+              const ground = getComputedStyle(row).backgroundColor;
+              return [row, ...row.querySelectorAll("span")].filter((e) => getComputedStyle(e).color === ground).map((e) => `${window.e2e.named(e)} in ${window.e2e.named(row)}`);
+            }),
           };
         }, [of, corners] as const);
         type Look = Awaited<ReturnType<typeof look>>;
         let before: Look;
-        const held = (now: Look, state: State) => {
+        const held = (now: Look, state: State, kept?: string) => {
           expect.soft(now.box, `the wheel's box, ${state}`).toBe(before.box);
+          // On the page, because a real press on the list scrolls it. After a press on the wheel itself, or
+          // a key, nothing is scrolled that was not before: there the wheel is where it was on the screen.
+          if (kept !== undefined)
+            expect.soft(now.scrolled, `what is scrolled, ${state}: a press on the wheel or a key scrolls nothing, so the wheel stays where it is on the screen`).toBe(kept);
           expect.soft(now.sides, `the wheel as it is drawn, ${state}`).toBe(before.sides);
           // The upper side is where the wheel opens for the names of its rounds, so the highest point of
           // its rim is not drawn. How much is missing depends on the rings: the full draw's stay as they
@@ -338,14 +402,31 @@ for (const screen of ALL_SCREENS) {
         // where it was and drawn as it was, and can everything that shows be pressed. The page is taken as
         // the browser left it after each press, which is what a visitor has: nothing here makes it lay the
         // page out again.
-        await walk(page, screen, draw, async (state, of) => {
+        const seen = async (state: State, of: string, kept?: string): Promise<Look> => {
           // the wheel's corners are measured where they are what the state is about: the four quarters of
           // the full draw, and the ways out of a zoomed section
           const corners = state === STATE.opened || state === STATE.zoomed;
+          // Where what is lit is asked, the pointer is taken off the page first, over its upper edge: what
+          // the wheel shows is then the pin's alone. A mouse that stays on the arc or the row it pressed
+          // goes on previewing that player. And where the screen is touched, the desktop WebKit this suite
+          // runs keeps a pointer of its own at the place of the last tap, and tells the page that it has
+          // moved when the page scrolls under it: a phone has no such pointer.
+          const pin = state === STATE.closed || state === STATE.player || state === STATE.nation || state === STATE.found || state === STATE.shut;
+          if (pin) await page.mouse.move(1, -20);
           const now = await look(of, corners);
-          if (state === STATE.opened) before = now; else held(now, state);
+          if (state === STATE.opened) before = now; else held(now, state, kept);
           check(now, state, of, corners);
           expect.soft(now.wider, `what holds something wider than itself, ${state}`).toEqual([]);
+          // What is lit follows what is picked. A card put away, with Escape or with its close button, lets
+          // the player go, and so does a nation picked in the list: nothing is lit, and no arc has stepped
+          // back. A player picked in the list has their path lit.
+          if (state === STATE.closed || state === STATE.shut || state === STATE.nation)
+            expect.soft(now.lit, `the wheel, ${state}: nobody is picked any more`).toEqual(AT_REST);
+          expect.soft(now.blank, `what a picked row has written in the colour of its ground, ${state}`).toEqual([]);
+          if (state === STATE.player) {
+            expect(now.picked.length, `rows the list shows as picked, ${state}`).toBe(1);
+            expect.soft(now.lit, `the wheel, ${state}: the path of the player picked in the list is lit`).toEqual({ tip: null, lit: now.picked, dimmed: true });
+          }
           if (state === STATE.match) {
             await pressed(ARC, "the player on it");
             // the card has a place of its own: beside the wheel or below it
@@ -358,16 +439,38 @@ for (const screen of ALL_SCREENS) {
           }
           if (state === STATE.live) await pressed(LIVE, "both players of its match");
           if (state === STATE.search) {
+            // a press in the field is a press to write there: the search stays open, with what it found
+            const offered = await page.locator(".find-opt").count();
+            await press(page, page.locator(".find-input"));
+            await expect(page.locator(".find-opt"), "players the search offers, after a press in its field").toHaveCount(offered);
+            await expect(page.locator(".find-input"), "the search field, after a press in it").toBeFocused();
             // a press on the search that is not in its field leaves the field the focus, and a phone its keyboard
             await press(page, page.locator(".find-status"));
             await expect(page.locator(".find-input"), "the search field, after a press on the line under the suggestions").toBeFocused();
-            // and a press on a suggestion closes the search and opens that player's latest match
-            const picked = await page.locator(".find-opt").nth(1).getAttribute("data-player");
+            // and a press on a suggestion closes the search and opens that player's latest match, with
+            // the keyboard on the card it brought (showPlayer in src/app.ts)
+            const picked = (await page.locator(".find-opt").nth(1).getAttribute("data-player"))!;
             await press(page, page.locator(".find-opt").nth(1));
             await expect(page.locator(".find"), "the search, after a press on a suggestion").toHaveCount(0);
             await expect(page.locator(`.match-card .mc-name[data-player="${picked}"]`), "the card of the player pressed in the search").toHaveCount(1);
+            await expect(page.locator(".match-card .card-close"), "keyboard focus after a press on a suggestion of the search: on the close button of the card it brought").toBeFocused();
+            // The app scrolls back up to the wheel and the card now, and in WebKit that scroll is lost
+            // some of the time when the match found is being played (README, "What the presses and the
+            // walk do not see"). So the wheel is brought back here, as before a press on it: what is on
+            // screen to be measured is then the card, on every run.
+            await page.evaluate(() => window.e2e.wheelBack());
+            const found = await seen(STATE.found, ".match-card :is(a, button)");
+            expect.soft(found.lit.lit, `whose path is lit, ${STATE.found}`).toContain(picked);
+            expect.soft(found.lit.dimmed, `the other arcs step back, ${STATE.found}`).toBe(true);
+            // This card goes with its close button, where the first went with Escape: the wheel has to be
+            // left alone either way.
+            await press(page, page.locator(".card-close"));
+            await expect(page.locator(".match-card"), "match cards after a press on the card's close button").toHaveCount(0);
+            await seen(STATE.shut, '[data-region="list"] button');
           }
-        });
+          return now;
+        };
+        await walk(page, screen, draw, seen);
         // a section of Help is a control like any other: the first one that is closed opens under a press
         const closed = await page.locator(".help-sec").evaluateAll((all) => all.findIndex((section) => !(section as HTMLDetailsElement).open));
         const section = page.locator(".help-sec").nth(closed);
@@ -375,8 +478,14 @@ for (const screen of ALL_SCREENS) {
         await expect(section, "the section of Help that was pressed, closed until then").toHaveAttribute("open", "");
         await press(page, page.locator(".help-close"));
         await expect(page.locator(".help-sheet"), "Help's sheets after a press on its cross").toHaveCount(0);
-        // no double-tap zoom: two quick presses of a year step are two presses
-        expect(await page.evaluate(() => getComputedStyle(document.body).touchAction), "the page's touch-action").toBe("manipulation");
+        // No double-tap zoom: two quick presses of a year step are two presses. And a finger slid over the
+        // wheel is the wheel's, to read the draw with, where the browser would make a scroll of it:
+        // sideways on every screen, and up and down too where the wheel is beside its list (wheel.css).
+        // Where it is on top of its list it is part of what scrolls, and up and down is the page's (stage.css).
+        const touch = await page.evaluate(() => [document.body, document.querySelector(".chart > svg")!].map((e) => getComputedStyle(e).touchAction));
+        expect(touch[0], "the page's touch-action").toBe("manipulation");
+        const stacked = SCREENS[screen].height > SCREENS[screen].width;
+        expect(touch[1], `the wheel's touch-action, ${stacked ? "on top of its list" : "beside its list"}`).toBe(stacked ? "pan-y pinch-zoom" : "pinch-zoom");
       });
 
       test("the page is laid out as its styles say, after every change", async ({ page, browserName }) => {
@@ -393,6 +502,8 @@ for (const screen of ALL_SCREENS) {
         // region fills and whenever it empties. It is excused where the column is measured as the finding
         // says, before the page is laid out afresh: 640px wide with a card in it, 804px without one. A
         // WebKit that does not leave the column so has nothing to excuse, and anything it reports is new.
+        // And it is a WebKit in which the fault is gone: that fails here too, in words that say which
+        // excuses to take away, because the ones in the two other files only go quiet.
         const stale: Partial<Record<State, Known>> = screen === "tab" && browserName === "webkit"
           ? { [STATE.match]: KNOWN.cardFills, [STATE.closed]: KNOWN.cardEmpties, [STATE.player]: KNOWN.cardFills, [STATE.nation]: KNOWN.cardEmpties }
           : {};
@@ -403,6 +514,10 @@ for (const screen of ALL_SCREENS) {
           });
           const known = stale[state], left = known === KNOWN.cardFills ? narrowCard(side) : stillWide(side);
           only(found, known && left ? [known] : [], "what a fresh layout moves or resizes", state);
+          if (known) expect.soft(left ? "left stale" : `as its styles say, ${side.width}px wide ${side.card ? "with a card in it" : "without a card"}`,
+            `the side column of the tablet held upright, ${state}, where WebKit has left it stale until now (README, Known findings, 7). ` +
+            "Found as its styles say, the fault is fixed: take KNOWN.cardFills and KNOWN.cardEmpties away from this file, " +
+            'the "tab, narrow card" rooms from cut-text.spec.ts and names.spec.ts, and the entry from e2e/README.md').toBe("left stale");
         });
       });
 
@@ -416,7 +531,7 @@ for (const screen of ALL_SCREENS) {
           | "itself" // the control pressed is still there after the redraw: the focus is back on it
           | { on: string; pressed: "gone" | "still there" }; // what the code promises the focus instead
         const WHEEL = '.chart[data-region="chart"]';
-        const held = async (after: string, same: string, lands: Lands) => {
+        const held = async (after: string, same: string, lands: Lands, shows = false) => {
           // once the redraw is laid out and painted
           const now = await page.evaluate(async ([same, landing]) => { await window.e2e.frames(2); return window.e2e.focusAfter(same, landing); },
             [same, lands === "itself" ? null : lands.on] as const);
@@ -426,6 +541,12 @@ for (const screen of ALL_SCREENS) {
             .toBe(lands === "itself" || lands.pressed === "still there");
           const wanted = lands === "itself" ? `the control pressed, ${same}` : lands.on;
           expect((lands === "itself" ? now.back : now.landed) ? wanted : now.on, `keyboard focus after ${after}`).toBe(wanted);
+          // Whoever uses the keyboard has to see where they are: an outline round the control
+          // (:focus-visible in base.css), a double line round the arc the wheel's keys are on (a11y.css).
+          // A browser shows the first only while the keyboard is what is being used, and each engine has
+          // its own idea of when that is once a press has come between: so it is asked (`shows`) where a
+          // step has seen to it that both agree.
+          if (shows) expect(now.ring, `what has the focus shows that it has, after ${after}: an outline (on the wheel, the double line round the arc its keys are on)`).toBe(true);
         };
         /** Press a control and ask where the keyboard is then; `arrived` waits for what the press brings.
          *  With "Enter" the keyboard is put on the control and Enter pressed. With "a press" the control
@@ -434,16 +555,28 @@ for (const screen of ALL_SCREENS) {
          *  handler in src/app.ts), or its redraw would have no focus to hand on. Either way the focus has
          *  to end where the code promises. False when the control is not on this screen. */
         type Arrived = (after: string) => Promise<void>;
-        const act = async (how: "Enter" | "a press", control: Locator, after: string, lands: Lands, arrived?: Arrived): Promise<boolean> => {
+        const act = async (how: "Enter" | "a press", control: Locator, after: string, lands: Lands, arrived?: Arrived, shows = false): Promise<boolean> => {
           if (!(await control.count())) return false;
+          // (`shows`: the Tab key first, until it has put the focus on something. It is how a keyboard
+          // gets to a control, and where it stops on the way is each engine's and each system's own. What
+          // counts here is that a key was the last thing to move the focus: WebKit shows no outline on a
+          // focus the page gives while a press was.)
+          if (shows) {
+            let on = "BODY";
+            for (let i = 0; i < 3 && on === "BODY"; i++) {
+              await page.keyboard.press("Tab");
+              on = await page.evaluate(() => window.e2e.focusAfter("body", null).on);
+            }
+            expect(on, "where the Tab key puts the keyboard, pressed up to three times (BODY: on nothing)").not.toBe("BODY");
+          }
           const same = await control.evaluate((el, focus) => { if (focus) (el as HTMLElement).focus(); return window.e2e.sameAs(el); }, how === "Enter");
           if (how === "Enter") await page.keyboard.press("Enter"); else await press(page, control);
           const by = how === "Enter" ? after : `${after}, with a real press`;
           await arrived?.(by);
-          await held(by, same, lands);
+          await held(by, same, lands, shows);
           return true;
         };
-        const enter = (control: Locator, after: string, lands: Lands, arrived?: Arrived) => act("Enter", control, after, lands, arrived);
+        const enter = (control: Locator, after: string, lands: Lands, arrived?: Arrived, shows = false) => act("Enter", control, after, lands, arrived, shows);
         const real = (control: Locator, after: string, lands: Lands, arrived?: Arrived) => act("a press", control, after, lands, arrived);
         const must = async (pressed: Promise<boolean>, what: string) => expect(await pressed, `${what} is on screen`).toBe(true);
         const count = (selector: string, n: number): Arrived => (after) => expect(page.locator(selector), `how many of ${selector} there are after ${after}`).toHaveCount(n);
@@ -482,8 +615,13 @@ for (const screen of ALL_SCREENS) {
           // A corner is the same control wherever the wheel is zoomed to: its data-key is its place, and
           // zooming changes only what it does (quarters.ts). A quarter's corner becomes "Zoom out", the
           // next section's stays the next section's, "Full draw" becomes a quarter's again.
-          await must(enter(first(".corner.tr"), "zooming in", "itself", count(".chart nav", 1)), "a quarter's corner");
-          await must(enter(first(".corner.br"), "going to the next section", "itself"), "the next section's corner");
+          // and the wheel then shows the section the corner named
+          const named = async (corner: string): Promise<Arrived> => {
+            const says = (await first(corner).getAttribute("aria-label")) ?? "nothing";
+            return (after) => zoomedTo(page, says, `${after} (the corner said "${says}")`);
+          };
+          await must(enter(first(".corner.tr"), "zooming in", "itself", await named(".corner.tr")), "a quarter's corner");
+          await must(enter(first(".corner.br"), "going to the next section", "itself", await named(".corner.br")), "the next section's corner");
           await must(enter(first(".corner.tl"), "zooming out", "itself", count(ARC, 1)), "the way back to the full draw");
         });
 
@@ -523,6 +661,33 @@ for (const screen of ALL_SCREENS) {
           await held("Escape on the match card", same, { on: WHEEL, pressed: "gone" });
         });
 
+        await test.step("the wheel's own keys", async () => {
+          // The wheel is one stop for the keyboard, and it has the focus now. Inside it one arc is the one
+          // the keys are on (controllers/keys.ts): Home goes to the centre, the down arrow one ring out,
+          // to the first finalist's arc, r.0. That arc wears a double line (a11y.css), and Enter presses
+          // it: the card of the match it stands for, which the page's address then names and the wheel
+          // outlines by its two players' arcs. With the final played that is the final, r.0 and r.1;
+          // before the semifinal that fills the arc is played it is that semifinal, r.0.0 and r.0.1.
+          await page.keyboard.press("Home");
+          await page.keyboard.press("ArrowDown");
+          const on = page.locator('.chart path.arc[data-id="r.0"]');
+          const d = (id: string): Promise<string | null> => page.locator(`.chart path.arc[data-id="${id}"]`).getAttribute("d");
+          for (const line of [".arc-focus", ".arc-focus-gap"])
+            await expect(page.locator(`.chart ${line}`), `the arc the keys are on after Home and the down arrow (${line}): the first finalist's, r.0`).toHaveAttribute("d", (await d("r.0"))!);
+          await held("Home and the down arrow on the wheel", WHEEL, "itself", true);
+          const match = (await on.getAttribute("data-match"))!;
+          const sides = draw === "done" ? ["r.0", "r.1"] : ["r.0.0", "r.0.1"];
+          await page.keyboard.press("Enter");
+          await expect(page.locator(".match-card"), "match cards after Enter on the wheel, with its keys on r.0").toHaveCount(1);
+          await expect(page, `the page's address after Enter on the wheel, with its keys on r.0: the match that arc stands for, ${match}`).toHaveURL(new RegExp(`[?&]match=${match}(&|$)`));
+          await expect(page.locator(".chart .arc-sel"), `the match outlined on the wheel after Enter on r.0: by the arcs of its two players, ${sides.join(" and ")}`)
+            .toHaveAttribute("d", `${await d(sides[0])}${await d(sides[1])}`);
+          await held("Enter on the wheel", WHEEL, "itself", true);
+          await page.keyboard.press("Escape");
+          await expect(page.locator(".match-card"), "match cards after Escape, with the keyboard on the wheel").toHaveCount(0);
+          await held("Escape on a card opened from the wheel", WHEEL, "itself", true);
+        });
+
         await test.step("the lists and their switches", async () => {
           // A row is redrawn as the picked one, or its list is redrawn round it, and a switch is redrawn
           // with another choice taken: each is the same control after it (everything it is wired to is
@@ -532,12 +697,19 @@ for (const screen of ALL_SCREENS) {
           // opens beside a list that is not redrawn at all.
           await must(enter(first('[data-region="list"] [data-action="open-match"]'), "opening a match from the top of the list", "itself",
             count(".match-card", 1)), "a match at the top of the list");
-          await must(enter(first('[data-dim="seed"]'), "changing the lens", "itself", count(".seed-panel", 1)), "the lens switch");
+          // (the one place where a control of the page is asked for its outline)
+          await must(enter(first('[data-dim="seed"]'), "changing the lens", "itself", async (after) => {
+            await count(".seed-panel", 1)(after);
+            await lensIs(page, "seed", after);
+          }, true), "the lens switch");
           if (!all) return;
           await must(real(first('[data-sort="elo"]'), "changing the order of the seed list", "itself",
             count('[data-sort="elo"][aria-pressed="true"]', 1)), "the sort switch");
           await must(enter(first(".sp-row"), "picking a player in the seed list", "itself", count(".sp-row.row-pinned", 1)), "a row of the seed list");
-          await must(real(first('[data-dim="country"]'), "changing the lens", "itself", count(".country-panel", 1)), "the lens switch");
+          await must(real(first('[data-dim="country"]'), "changing the lens", "itself", async (after) => {
+            await count(".country-panel", 1)(after);
+            await lensIs(page, "country", after);
+          }), "the lens switch");
           await must(real(page.locator(".ct-row").nth(1), "picking a nation", "itself", count(".ct-expand", 1)), "a row of the nations list");
           await must(enter(first(".ct-pl"), "picking a player of a nation", "itself", count(".player-card", 1)), "a player in a nation's list");
         });
@@ -628,8 +800,8 @@ for (const screen of ALL_SCREENS) {
             await settled(page);
           }), "another slam of the year");
           // and the other tour: the same button, now the one taken
-          await must(real(first('[data-tour="WTA"]'), "changing the tour", "itself", async () => {
-            await page.waitForURL("**/wta/**");
+          await must(real(first('[data-tour="WTA"]'), "changing the tour", "itself", async (after) => {
+            await expect(page, `the page's address after ${after}`).toHaveURL(/\/wta\//, { timeout: 15_000 });
             await expect(page.locator(".chart > svg"), "wheels drawn after changing the tour").toHaveCount(1);
             await settled(page);
           }), "the tour switch");
@@ -651,17 +823,19 @@ for (const screen of ALL_SCREENS) {
             `pixels ${end.scroller} jumped (${end.before} to ${moved.after}, of ${moved.max}), ${state}`).toBeLessThanOrEqual(2);
           return true;
         };
-        /** A picked row inverts ink and ground: nothing in it may end up written in the ground's colour. */
+        /** A picked row, or the choice taken in a switch, inverts ink and ground: nothing in it may end up
+         *  written in the ground's colour, the row's own text or any part of it. */
         const readable = async (row: Locator, which: string) => {
           await expect(row, `picked rows on the page, ${which}`).toHaveCount(1);
           const unreadable = await row.evaluate((row) => {
             const ground = getComputedStyle(row).backgroundColor;
-            return [...row.querySelectorAll("span")].filter((e) => getComputedStyle(e).color === ground).map((e) => e.className);
+            return [row, ...row.querySelectorAll("span")].filter((e) => getComputedStyle(e).color === ground).map((e) => window.e2e.named(e));
           });
-          expect(unreadable, `parts of the picked row in the colour of its ground, ${which}`).toEqual([]);
+          expect(unreadable, `what is written in the colour of its ground, ${which}`).toEqual([]);
         };
 
         await press(page, page.locator('[data-dim="seed"]'));
+        await lensIs(page, "seed", 'a press on "Seeds" in the lens bar');
         await expect(page.locator(".sp-row.on").first(), "the first player of the seed list who is still in").toBeVisible();
         const wheel = await page.locator(".chart > svg").elementHandle();
         await press(page, page.locator(".sp-row.on").first());
@@ -681,8 +855,36 @@ for (const screen of ALL_SCREENS) {
         // its list scrolls, so it can be pressed at the end of the list.
         await pressArc(page, draw === "mid" ? LIVE : 'path.arc[data-id="r.0"]');
         await expect(page.locator(".match-card"), "match cards after a press on an arc").toHaveCount(1);
-        await stays('[data-dim="time"]', "changing the lens with a card open");
-        await stays('[data-dim="seed"]', "changing the lens back with a card open");
+        expect(await stays('[data-dim="time"]', "changing the lens with a card open"), "the seed list scrolls, with a card open").toBe(true);
+        await lensIs(page, "time", 'a press on "Court time" at the end of the seed list');
+        // (on the largest screen the court-time list and the card fit, and there is nothing to press at the
+        // end of: the report says so, where it happens)
+        if (await stays('[data-dim="seed"]', "changing the lens back with a card open")) await lensIs(page, "seed", 'a press on "Seeds" at the end of the court-time list');
+        else test.info().annotations.push({ type: "not asked", description: "changing the lens back with a card open: nothing scrolls on this screen with the court-time list" });
+
+        // A nation picked at the end of its list: its players are listed under it, and the list stays
+        // where it is. The card is put away first: a nation picked with a card open closes it, and where
+        // the card is above the list the page gets shorter by it, which is not the jump asked about here.
+        // It is put away with a press on a part of the wheel where nothing is drawn, the third way there
+        // is: that lets go of the card and of whoever is picked, like the two others.
+        await pressBare(page);
+        await expect(page.locator(".match-card"), "match cards after a press on a part of the wheel where nothing is drawn").toHaveCount(0);
+        expect(await page.evaluate(() => window.e2e.lit()), "the wheel after a press on a part of it where nothing is drawn").toEqual(AT_REST);
+        await press(page, page.locator('[data-dim="country"]'));
+        await lensIs(page, "country", 'a press on "Nations" in the lens bar');
+        expect(await stays('[data-action="country"]', "picking a nation at the end of its list"), "the nations list scrolls").toBe(true);
+        // and a player of that nation: with the rows of the court-time list (asked on the walk through
+        // the states) and of the seed list, that is every kind of row that can be picked
+        await press(page, page.locator(".ct-pl").first());
+        await readable(page.locator(".ct-pl.row-pinned"), "a player in a nation's list");
+        await readable(page.locator('[data-region="lens"] .ctrl.active'), "the lens taken, in its switch");
+
+        // The other theme has an ink and a ground of its own for what is picked (base.css): the same row
+        // and the same switch again, once the theme switch has been pressed.
+        await press(page, firstShown(page, '[data-action="theme"]'));
+        await expect(page.locator("html"), "the page's theme after a press on the theme switch").toHaveAttribute("data-theme", "light");
+        await readable(page.locator(".ct-pl.row-pinned"), "a player in a nation's list, in the light theme");
+        await readable(page.locator('[data-region="lens"] .ctrl.active'), "the lens taken, in its switch, in the light theme");
       });
     });
   }

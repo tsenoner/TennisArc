@@ -86,11 +86,15 @@ export interface FocusReport {
   there: boolean; back: boolean;
   /** Whether the focus is on the landing place that was asked about. */
   landed: boolean;
+  /** Whether what has the focus shows that it has: an outline of its own, or for the wheel the double
+   *  line on the arc its keys are on. */
+  ring: boolean;
 }
 export interface LitReport {
   /** What the tip says, or null when it is not showing. */
   tip: string | null;
-  /** The players whose path through the wheel is lit, by id, and whether every other arc has stepped back. */
+  /** The players whose path through the wheel is lit, by id, and whether every other arc has stepped back:
+   *  is drawn fainter than any arc that is lit (than full strength, when none is). */
   lit: string[]; dimmed: boolean;
 }
 export interface FingerReport {
@@ -160,6 +164,14 @@ export interface Probes {
    *  promised to something else, a selector for that landing place. */
   focusAfter(same: string, landing: string | null): FocusReport;
   frames(n: number): Promise<void>;
+  /** Wait for the page to come to rest after a press: laid out and painted, and a scroll the app has
+   *  started over (back up to the wheel when a row is picked), which it is once everything that scrolls has
+   *  been in one place for three frames. It is given 15 seconds; a page still on its way then is an error
+   *  that says where it had got to. */
+  rested(): Promise<void>;
+  /** How far the stage and the page are scrolled, in words. With the wheel's box on the page, that is
+   *  where the wheel is on the screen. */
+  scrolled(): string;
   /** What the wheel shows of the pointer or the pin: the tip, and the lit path. */
   lit(): LitReport;
   /** Where the tip is; null when none shows. */
@@ -411,7 +423,7 @@ export function installProbes(): void {
       if (!onScreen(x, y) || !inSight(e, x, y)) return [];
       if (!own(x, y)) {
         const hit = document.elementFromPoint(x, y)!, control = hit.closest(CONTROLS);
-        return overPage(control ?? hit, e) ? [] : [`${label(e)} takes no press at its middle: ${control ? label(control) : named(hit)} answers there`];
+        return overPage(control ?? hit, e, y) ? [] : [`${label(e)} takes no press at its middle: ${control ? label(control) : named(hit)} answers there`];
       }
       const reach = least / 2 - 2;
       for (const [dx, dy] of [[-reach, 0], [reach, 0], [0, -reach], [0, reach]]) {
@@ -422,7 +434,7 @@ export function installProbes(): void {
         const hit = document.elementFromPoint(x + dx, y + dy);
         if (!hit || e.contains(hit)) continue;
         const control = hit.closest(CONTROLS), other = control ?? hit;
-        if (overPage(other, e)) continue;
+        if (overPage(other, e, y + dy)) continue;
         // how much of it does answer, pixel by pixel along that line through its middle
         const from = Math.round(dx ? r.left : r.top), to = Math.round(dx ? r.right : r.bottom);
         let can = 0;
@@ -828,20 +840,29 @@ export function installProbes(): void {
   const focusAfter: Probes["focusAfter"] = (same, landing) => {
     const el = document.activeElement;
     const pressable = (e: Element): boolean => shown(e) && !e.hasAttribute("disabled");
+    const outlined = (e: Element): boolean => getComputedStyle(e).outlineStyle !== "none" && parseFloat(getComputedStyle(e).outlineWidth) > 0;
     return {
       on: focus(),
       there: [...document.querySelectorAll(same)].some(pressable),
       back: !!el && el.matches(same) && pressable(el),
       landed: !!el && !!landing && el.matches(landing) && shown(el),
+      ring: !el ? false : el.matches(".chart")
+        ? [...el.querySelectorAll(".arc-focus, .arc-focus-gap")].filter((line) => getComputedStyle(line).display !== "none" && !!line.getAttribute("d")).length === 2
+        : outlined(el),
     };
   };
 
   const lit: Probes["lit"] = () => {
     const tip = document.querySelector<HTMLElement>(".tip");
+    const arcs = [...document.querySelectorAll<SVGElement>(".chart path.arc")];
+    const on = arcs.filter((arc) => arc.classList.contains("arc-hl")), off = arcs.filter((arc) => !on.includes(arc));
+    // Stepped back is what is drawn, not what the app calls it: every arc that is not lit is fainter than
+    // any that is. At rest every arc is at full strength (wheel.css), so there nothing has stepped back.
+    const strength = (arc: Element): number => Number(getComputedStyle(arc).opacity);
     return {
       tip: tip && !tip.hidden && shown(tip) ? seen(tip) : null,
-      lit: [...new Set([...document.querySelectorAll<SVGElement>(".chart path.arc.arc-hl")].map((arc) => arc.dataset.occupant ?? ""))].sort(),
-      dimmed: !!document.querySelector(".sunburst.arc-dim-mode"),
+      lit: [...new Set(on.map((arc) => arc.dataset.occupant ?? ""))].sort(),
+      dimmed: off.length > 0 && Math.max(...off.map(strength)) < Math.min(1, ...on.map(strength)),
     };
   };
 
@@ -890,6 +911,29 @@ export function installProbes(): void {
     }
   };
 
+  /** Everything a press can leave scrolling: the stage, the page, the side column. */
+  const scrollers = (): Element[] => [document.querySelector(".stage")!, document.documentElement, document.querySelector(".side")!];
+
+  const rested: Probes["rested"] = async () => {
+    const place = (): string => scrollers().map((e) => `${e.scrollLeft}, ${e.scrollTop}`).join("; ");
+    const until = performance.now() + 15_000;
+    // Three frames, not two: WebKit holds a scroll where it is for a frame before it begins to move it, so
+    // two frames in one place are also how a scroll starts. (And by then the press is laid out and painted.)
+    for (let last = place(), still = 0; still < 3;) {
+      await frame();
+      const now = place();
+      still = now === last ? still + 1 : 0;
+      last = now;
+      if (still < 3 && performance.now() > until)
+        throw new Error(`the page never came to rest: 15 seconds after the last press it was still scrolling (the stage, the page and the side column were at ${now})`);
+    }
+  };
+
+  const scrolled: Probes["scrolled"] = () => {
+    const stage = document.querySelector(".stage")!;
+    return `the stage at ${stage.scrollLeft}, ${stage.scrollTop} and the page at ${scrollX}, ${scrollY}`;
+  };
+
   /** What the app itself scrolls, and takes its time over: the stage, or the page in a window too small to
    *  lock (stage.css), back up to the wheel when a player is picked in the list (showWheel in src/app.ts). */
   const scrolledByApp = (): Element[] => [document.querySelector(".stage")!, document.documentElement].filter((e) => e.scrollTop > 0);
@@ -918,15 +962,26 @@ export function installProbes(): void {
     return true;
   };
 
-  /** Whether one element lies over another on purpose: it is in one of the things the app lays over the
-   *  page, and the other is not in there with it. They are named, each with what it is placed by: the lens
-   *  bar, which stays put while its list scrolls under it (sticky); the draw menu (a z-index of its own);
-   *  the search and Help, each with the scrim behind it (fixed). Anything else that lies over a control is
-   *  reported, however it is placed: one that is meant to has to be added here. */
+  /** Whether one element lies over another on purpose, at a height `y` of the screen: it is in one of the
+   *  things the app lays over the page, and the other is not in there with it. They are named, each with
+   *  what it is placed by: the lens bar, which stays put while its list scrolls under it (sticky); the draw
+   *  menu (a z-index of its own); the search and Help, each with the scrim behind it (fixed). Anything else
+   *  that lies over a control is reported, however it is placed: one that is meant to has to be added here.
+   *  The lens bar is over the page only as far as its list has been scrolled under it. Its own place among
+   *  what scrolls is at the top of what the side column holds (or under whatever stands before it there),
+   *  and there nothing else may be: so it is let through from the foot of that place down, and with nothing
+   *  scrolled that is nowhere. */
   const OVERLAYS = ".lens, .dd-pop, .find, .find-scrim, .help-sheet, .help-scrim";
-  const overPage = (over: Element, under: Element): boolean => {
+  const overPage = (over: Element, under: Element, y: number): boolean => {
     const layer = over.closest(OVERLAYS);
-    return !!layer && !layer.contains(under);
+    if (!layer || layer.contains(under)) return false;
+    if (!layer.matches(".lens")) return true;
+    const holder = layer.parentElement!, before = layer.previousElementSibling;
+    // (the side column scrolls where it is beside the wheel; where it is under the wheel it moves with the stage)
+    const top = before ? before.getBoundingClientRect().bottom
+      : holder.getBoundingClientRect().top + holder.clientTop + parseFloat(getComputedStyle(holder).paddingTop) - holder.scrollTop;
+    // (half a pixel: where the bar stops and where its list starts are the same place, give or take a rounding)
+    return y >= top + layer.getBoundingClientRect().height - 0.5;
   };
 
   /** The side, in whole pixels, of the largest square in which every point answers for a control: what
@@ -1080,6 +1135,6 @@ export function installProbes(): void {
 
   window.e2e = {
     named, label, arcMiddle, arcs, targets, names, forms, cutText, wider, lineWidth, wheel, drawn,
-    sameAs, focusAfter, frames, lit, tipBox, slide, afresh, sideColumn, wheelBack, toEnd, redrawn,
+    sameAs, focusAfter, frames, rested, scrolled, lit, tipBox, slide, afresh, sideColumn, wheelBack, toEnd, redrawn,
   };
 }
