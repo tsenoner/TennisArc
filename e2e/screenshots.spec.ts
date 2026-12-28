@@ -1,6 +1,9 @@
 // Pictures of the page in the states worth looking at, in both engines. They are not compared with anything:
 // CI uploads them (and the contact sheets made from them, support/contact-sheets.ts) for a person to look at.
 // A measurement only proves what it measures; some faults have only ever been seen in a picture.
+// The states are reached with clicks sent straight to the element (click in support/app.ts), not with real
+// presses: a picture is of the state alone, and a real press on a mouse screen would leave the pointer's tip
+// and its hover in it. That every one of these controls can be pressed is behaviour.spec.ts's to show.
 import type { Page } from "@playwright/test";
 import { DRAW_PATH, arcPoint, click, expect, open, painted, shoot, test, type Draw } from "./support/app";
 import { ALL_SCREENS, SCREENS, onScreen, type ScreenName } from "./support/viewports";

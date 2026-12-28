@@ -44,7 +44,7 @@ jobs:
     runs-on: ubuntu-24.04
     # Above the suite's own limits (the step's below, and globalTimeout in playwright.config.ts), so a run
     # that hangs ends as failed with its report uploaded, never as cancelled with nothing.
-    timeout-minutes: 25
+    timeout-minutes: 35
     strategy:
       # one engine's failure says nothing about the other: let both finish
       fail-fast: false
@@ -65,7 +65,7 @@ jobs:
       # Builds the app itself (playwright.config.ts: webServer) and serves it with `vite preview`.
       - run: pnpm e2e --project=${{ matrix.engine }}
         id: suite
-        timeout-minutes: 18
+        timeout-minutes: 30
       # What the suite saw, for a person to look at: never compared against a stored picture. Kept on a
       # failed run too, when it matters most, but not when the suite never started. The folder's name
       # starts with a dot, which the upload leaves out unless told otherwise.
