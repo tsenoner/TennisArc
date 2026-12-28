@@ -687,7 +687,7 @@ export function installProbes(): void {
     /** Letters filled with nothing: no fill, a fill-opacity of 0, or a colour with no strength at all. */
     const noFill = (text: SVGTextElement): boolean => {
       const { fill, fillOpacity } = getComputedStyle(text);
-      return fill === "none" || fill === "transparent" || Number(fillOpacity) === 0 || /(,|\/)\s*0\)$/.test(fill);
+      return fill === "none" || fill === "transparent" || Number(fillOpacity) === 0 || /^rgba\([^)]*,\s*0\)$|\/\s*0\)$/.test(fill);
     };
     const gone = new Set<Element>();
     for (const e of [...texts, ...svg.querySelectorAll("image.arc-flag")]) {
@@ -1009,12 +1009,21 @@ export function installProbes(): void {
     // (the side column scrolls where it is beside the wheel; where it is under the wheel it moves with the stage)
     const top = before ? before.getBoundingClientRect().bottom
       : holder.getBoundingClientRect().top + holder.clientTop + parseFloat(getComputedStyle(holder).paddingTop) - holder.scrollTop;
-    // And only as far as something has been scrolled: a bar that stands lower than its place with nothing
-    // scrolled (moved there, not stuck there) lies over the top of its list at rest.
+    // And only where the bar can be: at its place in the flow, or stuck at the top of what scrolls it once
+    // that place has been scrolled past (stage.css), and nowhere lower. One that is lower was moved there,
+    // and lies over the top of its list whatever has been scrolled. What scrolls it is the nearest box
+    // round it that scrolls, or the page.
     const bar = layer.getBoundingClientRect();
-    let scrolledBy = scrollY;
-    for (let up: Element | null = holder; up && up !== document.documentElement; up = up.parentElement) scrolledBy += up.scrollTop;
-    if (bar.top - top > scrolledBy + 1) return false;
+    const isPage = (e: Element): boolean => e === document.body || e === document.documentElement;
+    let port: Element | null = holder;
+    for (; port && !isPage(port); port = port.parentElement) {
+      const { display, overflowY } = getComputedStyle(port);
+      if (display !== "contents" && overflowY !== "visible" && overflowY !== "clip") break;
+    }
+    // (it sticks inside the padding of what scrolls it)
+    const stuck = (port && !isPage(port) ? port.getBoundingClientRect().top + port.clientTop + parseFloat(getComputedStyle(port).paddingTop) : 0)
+      + (parseFloat(getComputedStyle(layer).top) || 0);
+    if (bar.top > Math.max(top, stuck) + 1) return false;
     // (half a pixel: where the bar stops and where its list starts are the same place, give or take a rounding)
     return y >= top + bar.height - 0.5;
   };
