@@ -84,6 +84,8 @@ type State = (typeof STATE)[keyof typeof STATE];
  *  wheel which section they are round ("Zoomed to Sinner's quarter"). A corner that led to another quarter
  *  would zoom all the same. Gives what was scrolled when the corner was pressed. */
 async function zoomIn(page: Page, place: "tl" | "tr" | "bl" | "br"): Promise<string> {
+  // (in words and in 15 seconds: left to itself, reading the corner's name waits for the corner for the rest of the test)
+  await expect(page.locator(`.corner.${place}`), `the wheel's ${place} corner, which is to be pressed`).toBeVisible();
   const says = (await page.locator(`.corner.${place}`).getAttribute("aria-label")) ?? "nothing";
   const scrolled = await pressCorner(page, place);
   await zoomedTo(page, says, `a press on the corner that says "${says}"`);
@@ -176,6 +178,7 @@ async function walk(page: Page, screen: ScreenName, draw: Draw, at: (state: Stat
   // (15 seconds and words of its own, as a press has: left to itself, fill() waits for its field for the
   // rest of the test and says only that it did)
   await expect(page.locator(".find-input"), "the search's field, after a press on the Find button").toBeVisible();
+  await expect(page.locator(".find-input"), "the search's field can be written in").toBeEditable();
   await page.locator(".find-input").fill("a", { timeout: 15_000 });
   // under a finger, or in a low window, it offers six players and not eight: the keyboard of a phone takes
   // half the screen (controllers/search.ts)
@@ -405,9 +408,8 @@ for (const screen of ALL_SCREENS) {
           const corners = state === STATE.opened || state === STATE.zoomed;
           // Where what is lit is asked, the pointer is taken off the page first, over its upper edge: what
           // the wheel shows is then the pin's alone. A mouse that stays on the arc or the row it pressed
-          // goes on previewing that player. And where the screen is touched, the desktop WebKit this suite
-          // runs keeps a pointer of its own at the place of the last tap, and tells the page that it has
-          // moved when the page scrolls under it: a phone has no such pointer.
+          // goes on previewing that player: without this the screen with a mouse fails. Where the screen
+          // is touched it changes nothing as the suite stands (README, "A press is a finger's").
           const pin = state === STATE.closed || state === STATE.player || state === STATE.nation || state === STATE.found || state === STATE.shut;
           if (pin) await page.mouse.move(1, -20);
           const now = await look(of, corners);
@@ -524,18 +526,33 @@ for (const screen of ALL_SCREENS) {
         const stale: Partial<Record<State, Known>> = screen === "tab" && browserName === "webkit"
           ? { [STATE.match]: KNOWN.cardFills, [STATE.closed]: KNOWN.cardEmpties, [STATE.player]: KNOWN.cardFills, [STATE.nation]: KNOWN.cardEmpties }
           : {};
-        await walk(page, screen, draw, async (state) => {
+        /** Lay the page out afresh in a state, and hold what that moves against the finding known there.
+         *  `demanded`: whether the finding has to be found, or is only excused where it is. */
+        const afresh = async (state: State, known = stale[state], demanded = true) => {
           const { side, found } = await page.evaluate(() => {
             const side = window.e2e.sideColumn();
             return { side, found: window.e2e.afresh() };
           });
-          const known = stale[state], left = known === KNOWN.cardFills ? narrowCard(side) : stillWide(side);
+          const left = known === KNOWN.cardFills ? narrowCard(side) : stillWide(side);
           only(found, known && left ? [known] : [], "what a fresh layout moves or resizes", state);
-          if (known) expect.soft(left ? "left stale" : `as its styles say, ${side.width}px wide ${side.card ? "with a card in it" : "without a card"}`,
+          if (known && demanded) expect.soft(left ? "left stale" : `as its styles say, ${side.width}px wide ${side.card ? "with a card in it" : "without a card"}`,
             `the side column of the tablet held upright, ${state}, where WebKit has left it stale until now (README, Known findings, 7). ` +
             "Found as its styles say, the fault is fixed: take KNOWN.cardFills and KNOWN.cardEmpties away from this file, " +
             'the "tab, narrow card" rooms from cut-text.spec.ts and names.spec.ts, and the entry from e2e/README.md').toBe("left stale");
-        });
+        };
+        await walk(page, screen, draw, (state) => afresh(state));
+        // The walk puts its card away with Escape. Its close button is the other way, and what that leaves
+        // is laid out afresh here, once Help is closed: a card is opened for it, the page is put right
+        // (that state is the walk's), and the one change is the press on the button. The known finding is
+        // excused there where it is found, and not demanded: the four states above are where it is held.
+        await press(page, page.locator(".help-close"));
+        await expect(page.locator(".help-sheet"), "Help's sheets after a press on its cross").toHaveCount(0);
+        await pressArc(page, ARC);
+        await expect(page.locator(".match-card"), `match cards after a press on ${ARC}`).toHaveCount(1);
+        await page.evaluate(() => { window.e2e.afresh(); });
+        await press(page, page.locator(".match-card .card-close"));
+        await expect(page.locator(".match-card"), "match cards after a press on the card's close button").toHaveCount(0);
+        await afresh(STATE.shut, stale[STATE.closed], false);
       });
 
       test("the keyboard never loses its place, and Help gives it back", async ({ page }) => {
@@ -636,7 +653,8 @@ for (const screen of ALL_SCREENS) {
           // next section's stays the next section's, "Full draw" becomes a quarter's again.
           // and the wheel then shows the section the corner named
           const named = async (corner: string): Promise<Arrived> => {
-            const says = (await first(corner).getAttribute("aria-label")) ?? "nothing";
+            // (a corner that is not there is said by the step that presses it, at once: its name is not waited for)
+            const says = (await first(corner).count()) ? (await first(corner).getAttribute("aria-label")) ?? "nothing" : "nothing";
             return (after) => zoomedTo(page, says, `${after} (the corner said "${says}")`);
           };
           await must(enter(first(".corner.tr"), "zooming in", "itself", await named(".corner.tr")), "a quarter's corner");

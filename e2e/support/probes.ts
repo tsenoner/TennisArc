@@ -1009,8 +1009,14 @@ export function installProbes(): void {
     // (the side column scrolls where it is beside the wheel; where it is under the wheel it moves with the stage)
     const top = before ? before.getBoundingClientRect().bottom
       : holder.getBoundingClientRect().top + holder.clientTop + parseFloat(getComputedStyle(holder).paddingTop) - holder.scrollTop;
+    // And only as far as something has been scrolled: a bar that stands lower than its place with nothing
+    // scrolled (moved there, not stuck there) lies over the top of its list at rest.
+    const bar = layer.getBoundingClientRect();
+    let scrolledBy = scrollY;
+    for (let up: Element | null = holder; up && up !== document.documentElement; up = up.parentElement) scrolledBy += up.scrollTop;
+    if (bar.top - top > scrolledBy + 1) return false;
     // (half a pixel: where the bar stops and where its list starts are the same place, give or take a rounding)
-    return y >= top + layer.getBoundingClientRect().height - 0.5;
+    return y >= top + bar.height - 0.5;
   };
 
   /** The side, in whole pixels, of the largest square in which every point answers for a control: what
