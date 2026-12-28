@@ -4,19 +4,19 @@ import { expect, test } from "@playwright/test";
 
 /** One known finding, in the words of the check that finds it, pinned by the numbers its message carries so
  *  that it cannot get worse unseen. `atLeast` is for a number that is worse when it is smaller, which
- *  `finding` has to read as its first group (or as a group named `least`): for a text that is cut the room
- *  it was found with ("... in (\d+)px"); for a corner of the wheel the square it takes a press in; for a tip
+ *  `finding` has to read as a group named `least`: for a text that is cut the room it was found with
+ *  ("... in (?<least>\d+)px"); for a corner of the wheel the square it takes a press in; for a tip
  *  under a finger how far the finger is from the screen's edge. `atMost` is for one that is worse when it is
  *  larger, read as the group named `most`: the width a cut text needs, how far a tip reaches under the
  *  finger. A finding with a number on the wrong side of its pin is worse than the finding says, and it is
- *  reported like anything new. */
+ *  reported like anything new. So is one whose pattern has no group for its pin: it excuses nothing. */
 export interface Known { finding: RegExp; atLeast?: number; atMost?: number }
 
 /** A text that is known to be cut, with the two numbers it is pinned at: the room it has wherever it is
  *  known (`room`, a table by font, draw and place, as the file that keeps it needs) and the width it needs
  *  on one line (`needs`, by font: the same text is as wide on every screen). `finding` has to read the
  *  first as a group named `least` and the second as one named `most`: "(?<most>\d+)px in (?<least>\d+)px". */
-export interface Pinned<Where, Font extends string = string> { finding: RegExp; room: Where; needs: Partial<Record<Font, number>> }
+export interface Pinned<Where, Font extends string> { finding: RegExp; room: Where; needs: Partial<Record<Font, number>> }
 
 /** The findings that are known where a run is. `at` reads a finding's table for this run's font, draw and
  *  place, and gives the room it is pinned at there. Where the table has nothing, there is no excuse. Where
@@ -34,7 +34,7 @@ export const pinned = <Where, Font extends string>(may: Pinned<Where, Font>[], f
  *  findings, 7): 640px wide with a card in it, where its styles give it the screen's 804px, and 804px wide
  *  once the card has gone, where they give 640px. Asked of `window.e2e.sideColumn()`, before anything lays
  *  the page out again. */
-type Side = { width: number; card: boolean };
+export type Side = { width: number; card: boolean };
 export const narrowCard = (side: Side): boolean => side.card && side.width === 640;
 export const stillWide = (side: Side): boolean => !side.card && side.width === 804;
 
@@ -47,7 +47,7 @@ export const stillWide = (side: Side): boolean => !side.card && side.width === 8
 export function only(found: string[], known: Known[], what: string, state: string): void {
   const excuse = (line: string): Known | undefined => known.find(({ finding, atLeast, atMost }) => {
     const m = finding.exec(line);
-    return !!m && (atLeast === undefined || Number(m.groups?.least ?? m[1]) >= atLeast)
+    return !!m && (atLeast === undefined || Number(m.groups?.least) >= atLeast)
       && (atMost === undefined || Number(m.groups?.most) <= atMost);
   });
   const { annotations } = test.info();

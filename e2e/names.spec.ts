@@ -85,7 +85,7 @@ async function look(page: Page, here: Here, where: string, rows: keyof typeof RO
 async function choose(page: Page, control: string, what: string, nth = 0): Promise<void> {
   await click(page, control, nth);
   const says = control === NATION ? "aria-expanded" : "aria-pressed";
-  await expect(page.locator(control).nth(nth), `${what}, once it is pressed`).toHaveAttribute(says, "true", { timeout: 15_000 });
+  await expect(page.locator(control).nth(nth), `${what}, once it is pressed`).toHaveAttribute(says, "true");
 }
 
 /** Open the card of an arc and wait until it is that match's, not the one before. */

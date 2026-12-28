@@ -29,7 +29,7 @@ const KNOWN = {
   // A corner of the wheel takes a press in what the wheel's rim leaves of its box (wheel.css). On the 320px
   // screen that box is 122px a side, and the largest square in it that answers for the corner is 42 or
   // 43px: a pixel or two under the 44px a finger needs.
-  corner: { finding: /^button\.corner\.[\w.-]+ ".*" takes a press in a square of (\d+)px at most \(its box is 122x122, cut along the wheel's rim\)$/, atLeast: 42 },
+  corner: { finding: /^button\.corner\.[\w.-]+ ".*" takes a press in a square of (?<least>\d+)px at most \(its box is 122x122, cut along the wheel's rim\)$/, atLeast: 42 },
 } satisfies Record<string, Known>;
 
 /** Where the tip stands while a finger is on the wheel, near the top of a screen (README, "Known findings").
@@ -175,7 +175,7 @@ async function walk(page: Page, screen: ScreenName, draw: Draw, at: (state: Stat
   await press(page, firstShown(page, '[data-action="find-player"]'));
   // (15 seconds and words of its own, as a press has: left to itself, fill() waits for its field for the
   // rest of the test and says only that it did)
-  await expect(page.locator(".find-input"), "the search's field, after a press on the Find button").toBeVisible({ timeout: 15_000 });
+  await expect(page.locator(".find-input"), "the search's field, after a press on the Find button").toBeVisible();
   await page.locator(".find-input").fill("a", { timeout: 15_000 });
   // under a finger, or in a low window, it offers six players and not eight: the keyboard of a phone takes
   // half the screen (controllers/search.ts)
@@ -319,10 +319,7 @@ for (const screen of ALL_SCREENS) {
             // written in the colour of its ground (it inverts its colours, and all of it has to)
             lit: window.e2e.lit(),
             picked: [...document.querySelectorAll<HTMLElement>(".row-pinned")].map((row) => row.dataset.player ?? ""),
-            blank: [...document.querySelectorAll(".row-pinned")].flatMap((row) => {
-              const ground = getComputedStyle(row).backgroundColor;
-              return [row, ...row.querySelectorAll("span")].filter((e) => getComputedStyle(e).color === ground).map((e) => `${window.e2e.named(e)} in ${window.e2e.named(row)}`);
-            }),
+            blank: [...document.querySelectorAll(".row-pinned")].flatMap((row) => window.e2e.inGround(row).map((part) => `${part} in ${window.e2e.named(row)}`)),
           };
         }, [of, corners] as const);
         type Look = Awaited<ReturnType<typeof look>>;
@@ -457,8 +454,20 @@ for (const screen of ALL_SCREENS) {
             // The app scrolls back up to the wheel and the card now, and in WebKit that scroll is lost
             // some of the time when the match found is being played (README, "What the presses and the
             // walk do not see"). So the wheel is brought back here, as before a press on it: what is on
-            // screen to be measured is then the card, on every run.
-            await page.evaluate(() => window.e2e.wheelBack());
+            // screen to be measured is then the card, on every run. A run in which the app's own scroll
+            // did not come says so in its report, and on CI in the job's log: it is not pinned, and this
+            // is the one place its rate can be read.
+            const lost = await page.evaluate(async () => {
+              await window.e2e.rested();
+              const left = window.e2e.scrolled();
+              await window.e2e.wheelBack();
+              return left === window.e2e.scrolled() ? null : left;
+            });
+            if (lost) {
+              const seenIt = `${STATE.found}: the app's scroll back up to the wheel did not come (it left ${lost})`;
+              test.info().annotations.push({ type: "seen, not pinned", description: seenIt });
+              if (process.env.CI) console.log(`seen, not pinned, ${seenIt}`);
+            }
             const found = await seen(STATE.found, ".match-card :is(a, button)");
             expect.soft(found.lit.lit, `whose path is lit, ${STATE.found}`).toContain(picked);
             expect.soft(found.lit.dimmed, `the other arcs step back, ${STATE.found}`).toBe(true);
@@ -482,10 +491,18 @@ for (const screen of ALL_SCREENS) {
         // wheel is the wheel's, to read the draw with, where the browser would make a scroll of it:
         // sideways on every screen, and up and down too where the wheel is beside its list (wheel.css).
         // Where it is on top of its list it is part of what scrolls, and up and down is the page's (stage.css).
-        const touch = await page.evaluate(() => [document.body, document.querySelector(".chart > svg")!].map((e) => getComputedStyle(e).touchAction));
-        expect(touch[0], "the page's touch-action").toBe("manipulation");
-        const stacked = SCREENS[screen].height > SCREENS[screen].width;
-        expect(touch[1], `the wheel's touch-action, ${stacked ? "on top of its list" : "beside its list"}`).toBe(stacked ? "pan-y pinch-zoom" : "pinch-zoom");
+        // Which of the two it is is measured, not taken from the screen's shape: the side column starts
+        // where the wheel's box ends, or beside it. (The nine screens are stacked when held upright.)
+        const touch = await page.evaluate(() => {
+          const wheel = document.querySelector(".chart")!.getBoundingClientRect(), side = document.querySelector(".side")!.getBoundingClientRect();
+          return {
+            page: getComputedStyle(document.body).touchAction, wheel: getComputedStyle(document.querySelector(".chart > svg")!).touchAction,
+            stacked: side.top >= wheel.bottom - 1,
+          };
+        });
+        expect(touch.page, "the page's touch-action").toBe("manipulation");
+        expect(touch.stacked, "the wheel is on top of its list, not beside it").toBe(SCREENS[screen].height > SCREENS[screen].width);
+        expect(touch.wheel, `the wheel's touch-action, ${touch.stacked ? "on top of its list" : "beside its list"}`).toBe(touch.stacked ? "pan-y pinch-zoom" : "pinch-zoom");
       });
 
       test("the page is laid out as its styles say, after every change", async ({ page, browserName }) => {
@@ -580,6 +597,8 @@ for (const screen of ALL_SCREENS) {
         const real = (control: Locator, after: string, lands: Lands, arrived?: Arrived) => act("a press", control, after, lands, arrived);
         const must = async (pressed: Promise<boolean>, what: string) => expect(await pressed, `${what} is on screen`).toBe(true);
         const count = (selector: string, n: number): Arrived => (after) => expect(page.locator(selector), `how many of ${selector} there are after ${after}`).toHaveCount(n);
+        /** A change of lens has arrived: its list is up, and the switch shows that lens as the one taken. */
+        const lens = (dim: "seed" | "country", panel: string): Arrived => async (after) => { await count(panel, 1)(after); await lensIs(page, dim, after); };
         const first = (selector: string): Locator => firstShown(page, selector);
 
         // What every draw is put through is what a keyboard does. The real presses, and the controls that
@@ -698,18 +717,12 @@ for (const screen of ALL_SCREENS) {
           await must(enter(first('[data-region="list"] [data-action="open-match"]'), "opening a match from the top of the list", "itself",
             count(".match-card", 1)), "a match at the top of the list");
           // (the one place where a control of the page is asked for its outline)
-          await must(enter(first('[data-dim="seed"]'), "changing the lens", "itself", async (after) => {
-            await count(".seed-panel", 1)(after);
-            await lensIs(page, "seed", after);
-          }, true), "the lens switch");
+          await must(enter(first('[data-dim="seed"]'), "changing the lens", "itself", lens("seed", ".seed-panel"), true), "the lens switch");
           if (!all) return;
           await must(real(first('[data-sort="elo"]'), "changing the order of the seed list", "itself",
             count('[data-sort="elo"][aria-pressed="true"]', 1)), "the sort switch");
           await must(enter(first(".sp-row"), "picking a player in the seed list", "itself", count(".sp-row.row-pinned", 1)), "a row of the seed list");
-          await must(real(first('[data-dim="country"]'), "changing the lens", "itself", async (after) => {
-            await count(".country-panel", 1)(after);
-            await lensIs(page, "country", after);
-          }), "the lens switch");
+          await must(real(first('[data-dim="country"]'), "changing the lens", "itself", lens("country", ".country-panel")), "the lens switch");
           await must(real(page.locator(".ct-row").nth(1), "picking a nation", "itself", count(".ct-expand", 1)), "a row of the nations list");
           await must(enter(first(".ct-pl"), "picking a player of a nation", "itself", count(".player-card", 1)), "a player in a nation's list");
         });
@@ -801,7 +814,7 @@ for (const screen of ALL_SCREENS) {
           }), "another slam of the year");
           // and the other tour: the same button, now the one taken
           await must(real(first('[data-tour="WTA"]'), "changing the tour", "itself", async (after) => {
-            await expect(page, `the page's address after ${after}`).toHaveURL(/\/wta\//, { timeout: 15_000 });
+            await expect(page, `the page's address after ${after}`).toHaveURL(/\/wta\//);
             await expect(page.locator(".chart > svg"), "wheels drawn after changing the tour").toHaveCount(1);
             await settled(page);
           }), "the tour switch");
@@ -827,10 +840,7 @@ for (const screen of ALL_SCREENS) {
          *  written in the ground's colour, the row's own text or any part of it. */
         const readable = async (row: Locator, which: string) => {
           await expect(row, `picked rows on the page, ${which}`).toHaveCount(1);
-          const unreadable = await row.evaluate((row) => {
-            const ground = getComputedStyle(row).backgroundColor;
-            return [row, ...row.querySelectorAll("span")].filter((e) => getComputedStyle(e).color === ground).map((e) => window.e2e.named(e));
-          });
+          const unreadable = await row.evaluate((row) => window.e2e.inGround(row));
           expect(unreadable, `what is written in the colour of its ground, ${which}`).toEqual([]);
         };
 

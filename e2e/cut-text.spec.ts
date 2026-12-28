@@ -3,7 +3,7 @@
 // in: the lenses, the cards, the search, a zoomed section, Help.
 // The draws carry the longest names of the tour (Auger-Aliassime, Davidovich Fokina), on purpose.
 import { PLAYERS, click, expect, firstShown, fontOf, open, press, test, type Draw, type Font } from "./support/app";
-import { narrowCard, only, pinned, type Pinned } from "./support/known";
+import { narrowCard, only, pinned, type Pinned, type Side } from "./support/known";
 import { ALL_SCREENS, SCREENS, onScreen, type ScreenName } from "./support/viewports";
 
 /** Where a finding is: on a screen. The tablet held upright is two places. While its side column is left
@@ -83,7 +83,7 @@ for (const screen of SWEPT) {
         /** What one sweep found, judged. `may` are the findings that are known in this state of the page:
          *  one of them is excused where its table says it is, and there it has to be found, or the excuse
          *  has outlived its fault and would hide the next one. */
-        const judge = (state: string, { found, side }: { found: string[]; side: Parameters<typeof narrowCard>[0] }, may: Finding[]): void => {
+        const judge = (state: string, { found, side }: { found: string[]; side: Side }, may: Finding[]): void => {
           const place: Place = screen === "tab" && narrowCard(side) ? "tab, narrow card" : screen;
           only(found, pinned(may, font, (room) => room[font]?.[draw]?.[place]), "cut text", state);
         };
@@ -156,11 +156,11 @@ for (const screen of SWEPT) {
         // one is waited for by what makes it that state, or the state before it would be swept twice)
         await expect(page.locator(".match-card"), "match cards, before an arc of the zoomed section is pressed").toHaveCount(0);
         await click(page, "path.arc", 3);
-        await expect(page.locator(".match-card"), "the card of the match whose arc was pressed in the zoomed section").toHaveCount(1, { timeout: 15_000 });
+        await expect(page.locator(".match-card"), "the card of the match whose arc was pressed in the zoomed section").toHaveCount(1);
         await sweep("an arc pressed in the zoomed section");
 
         await click(page, '[data-dim="seed"]');
-        await expect(page.locator(".sp-row"), "rows of the seed list, once its lens is chosen").not.toHaveCount(0, { timeout: 15_000 });
+        await expect(page.locator(".sp-row"), "rows of the seed list, once its lens is chosen").not.toHaveCount(0);
         await sweep("the seed list");
         // The top line of a player's card holds the name alone, and the champion's is a short one. The
         // longest name of the draw is a seed's, so its row in this list opens the card that has to hold it.
@@ -170,11 +170,11 @@ for (const screen of SWEPT) {
         await page.keyboard.press("Escape");
         await expect(page.locator(".player-card")).toHaveCount(0);
         await click(page, '[data-sort="elo"]');
-        await expect(page.locator('[data-sort="elo"]'), "the switch to the Elo order of the seed list, once it is pressed").toHaveAttribute("aria-pressed", "true", { timeout: 15_000 });
+        await expect(page.locator('[data-sort="elo"]'), "the switch to the Elo order of the seed list, once it is pressed").toHaveAttribute("aria-pressed", "true");
         await sweep("the Elo list");
         await click(page, '[data-dim="country"]');
         await click(page, '[data-action="country"]', 1);
-        await expect(page.locator(".ct-expand"), "lists of a nation's players, once the second nation is pressed").toHaveCount(1, { timeout: 15_000 });
+        await expect(page.locator(".ct-expand"), "lists of a nation's players, once the second nation is pressed").toHaveCount(1);
         await sweep("a nation's players");
 
         await press(page, firstShown(page, '[data-action="toggle-help"]'));

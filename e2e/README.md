@@ -14,7 +14,7 @@ pnpm e2e:prod                                  # smoke.spec.ts alone, against ht
 ```
 
 CI runs it on every pull request, one job per engine: `e2e (chromium)` and `e2e (webkit)` in
-`.github/workflows/ci.yml`. There a run ends itself after 40 failed tests or 15 minutes, so that even a
+`.github/workflows/ci.yml`. There a run ends itself after 40 failed tests or 25 minutes, so that even a
 badly broken build leaves a report.
 
 The preview is served on a port worked out from the checkout's path, so two checkouts on one machine (git
@@ -132,8 +132,9 @@ three frames), so what is on screen to be measured is the same on every run. It 
 a page still on its way then fails in words: "the page never came to rest: 15 seconds after the last
 press it was still scrolling (the stage, the page and the side column were at 0, 31; 0, 0; 0, 0)". After
 a press, "laid out and painted" is two frames (`frames(2)`), not a length of time. Every wait says in its
-failure what the press should have brought ("match cards after a press on the card's close button"). A
-`press` gives its control 15 seconds to answer, not the rest of the test, and so do the two waits that
+failure what the press should have brought ("match cards after a press on the card's close button"), and
+is given 15 seconds for it, not Playwright's five (`expect.timeout` in `playwright.config.ts`): a busy
+runner is slow, not wrong. A `press` gives its control 15 seconds to answer, not the rest of the test, and so do the two waits that
 would otherwise take that long and say nothing: for the search's field to write in ("the search's field,
 after a press on the Find button") and for the address of the other tour ("the page's address after
 changing the tour"). Do not add a sleep; find what changes.

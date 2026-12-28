@@ -71,7 +71,7 @@ export interface WheelReport {
    *  the arc's is not asked. */
   unseen: string[];
   /** Labels that are no form of the name of the player whose arc they are on: '"Kecmanović" is on an arc
-   *  of Nuno Borges (r.0.1.0)'. Asked only where the names were given. */
+   *  of Nuno Borges, and is no form of that name'. Asked only where the names were given. */
   misnamed: string[];
   /** The largest label of each kind, in pixels on screen; 0 where the wheel has none of that kind. */
   largest: { spokes: number; rings: number };
@@ -174,6 +174,9 @@ export interface Probes {
   scrolled(): string;
   /** What the wheel shows of the pointer or the pin: the tip, and the lit path. */
   lit(): LitReport;
+  /** What a picked row, or the choice taken in a switch, has written in the colour of its own ground:
+   *  itself or a span in it, by name. It inverts ink and ground, and all of it has to. */
+  inGround(row: Element): string[];
   /** Where the tip is; null when none shows. */
   tipBox(): TipBox | null;
   /** Slide a finger across the wheel: down on the first of these arcs, over each of them in turn, and then
@@ -214,6 +217,11 @@ export function installProbes(): void {
   const frames = async (n: number): Promise<void> => { for (let i = 0; i < n; i++) await frame(); };
   const onScreen = (x: number, y: number): boolean => x >= 0 && y >= 0 && x < innerWidth && y < innerHeight;
   const tenth = (n: number): number => Math.round(n * 10) / 10;
+  /** Whether an overflow cuts off what does not fit (the other values that are not "visible" scroll). */
+  const clips = (overflow: string): boolean => overflow === "hidden" || overflow === "clip";
+  /** A list of findings that one fault in a rule for every row or label would fill: its first twelve say
+   *  what the fault is. */
+  const firstFew = (all: string[]): string[] => (all.length > 12 ? [...all.slice(0, 12), `and ${all.length - 12} more`] : all);
   const named: Probes["named"] = (e) =>
     `${e.tagName.toLowerCase()}${(e.getAttribute("class") ?? "").trim().split(/\s+/).filter(Boolean).map((c) => `.${c}`).join("")}`;
   const label: Probes["label"] = (e) => `${named(e)} "${(e.getAttribute("aria-label") || e.textContent!.trim()).slice(0, 24)}"`;
@@ -286,8 +294,6 @@ export function installProbes(): void {
       }
       return f;
     };
-    /** Whether an overflow cuts off what does not fit (the other values that are not "visible" scroll). */
-    const clips = (overflow: string): boolean => overflow === "hidden" || overflow === "clip";
     const page = document.documentElement;
     return (place, holder, own, right) => {
       const over: string[] = [];
@@ -303,6 +309,8 @@ export function installProbes(): void {
         if (box !== holder && ((via === "fixed" && !f.placesFixed) || (via === "absolute" && !f.places))) continue;
         via = f.position;
         if (box === holder && !own) continue;
+        // (a box that neither cuts nor scrolls what is still asked about has no edge to hold the text against)
+        if ((!across || f.x === "visible") && (!down || f.y === "visible")) continue;
         const r = box.getBoundingClientRect(), left = r.left + box.clientLeft, top = r.top + box.clientTop;
         if (across && f.x !== "visible") {
           if (clips(f.x)) {
@@ -543,7 +551,7 @@ export function installProbes(): void {
     // belongs to the nearest box round it that is a box of its own: a letter in bold or a seed is part of
     // its line, and what holds the line is judged, whatever else it holds (a flag, a seed, an icon). Text
     // for a screen reader alone is no text here, and the wheel's drawing is wheel.spec.ts's.
-    const lines = new Map<Element, { left: number; top: number; right: number; bottom: number }>();
+    const lines = new Map<Element, Place>();
     const range = document.createRange(), walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
     for (let node = walk.nextNode(); node; node = walk.nextNode()) {
       let box = node.parentElement!;
@@ -558,8 +566,7 @@ export function installProbes(): void {
         ? { left: Math.min(had.left, r.left), top: Math.min(had.top, r.top), right: Math.max(had.right, r.right), bottom: Math.max(had.bottom, r.bottom) }
         : { left: r.left, top: r.top, right: r.right, bottom: r.bottom });
     }
-    /** Whether a box cuts off sideways what does not fit (the other overflows that are not "visible" scroll). */
-    const clipsX = (style: CSSStyleDeclaration): boolean => style.overflowX === "hidden" || style.overflowX === "clip";
+    const clipsX = (style: CSSStyleDeclaration): boolean => clips(style.overflowX);
     // the boxes that cut their own text by design, each by what a finding calls it: the name boxes, and
     // the draw's title
     const cutByDesign = new Map<Element, string>(), typeHigh = new Map<string, number>();
@@ -816,8 +823,7 @@ export function installProbes(): void {
       named: new Set([...svg.querySelectorAll<SVGElement>("text.arc-label[data-occupant]:not(.arc-sched)")].map((t) => t.dataset.occupant)).size,
       minFont: Math.min(...texts.map((t) => parseFloat(getComputedStyle(t).fontSize) * scale)),
       spilled, turned, misnamed, largest,
-      // (a fault in the rule for every label is one fault: its first labels say what it is)
-      unseen: unseen.length > 12 ? [...unseen.slice(0, 12), `and ${unseen.length - 12} more`] : unseen,
+      unseen: firstFew(unseen),
       pill: pill && pillBox ? {
         says: seen(pill),
         off: tenth(Math.hypot(pillBox.left + pillBox.width / 2 - (chartBox.left + chartBox.width / 2), pillBox.top + pillBox.height / 2 - (chartBox.top + chartBox.height / 2))),
@@ -852,22 +858,32 @@ export function installProbes(): void {
     };
   };
 
-  const lit: Probes["lit"] = () => {
+  /** What the tip says, or null when it is not showing. */
+  const tipSays = (): string | null => {
     const tip = document.querySelector<HTMLElement>(".tip");
+    return tip && !tip.hidden && shown(tip) ? seen(tip) : null;
+  };
+
+  const lit: Probes["lit"] = () => {
     const arcs = [...document.querySelectorAll<SVGElement>(".chart path.arc")];
     const on = arcs.filter((arc) => arc.classList.contains("arc-hl")), off = arcs.filter((arc) => !on.includes(arc));
     // Stepped back is what is drawn, not what the app calls it: every arc that is not lit is fainter than
     // any that is. At rest every arc is at full strength (wheel.css), so there nothing has stepped back.
     const strength = (arc: Element): number => Number(getComputedStyle(arc).opacity);
     return {
-      tip: tip && !tip.hidden && shown(tip) ? seen(tip) : null,
+      tip: tipSays(),
       lit: [...new Set(on.map((arc) => arc.dataset.occupant ?? ""))].sort(),
       dimmed: off.length > 0 && Math.max(...off.map(strength)) < Math.min(1, ...on.map(strength)),
     };
   };
 
+  const inGround: Probes["inGround"] = (row) => {
+    const ground = getComputedStyle(row).backgroundColor;
+    return [row, ...row.querySelectorAll("span")].filter((e) => getComputedStyle(e).color === ground).map(named);
+  };
+
   const tipBox: Probes["tipBox"] = () => {
-    if (lit().tip === null) return null;
+    if (tipSays() === null) return null;
     const { left, top, right, bottom, height } = document.querySelector(".tip")!.getBoundingClientRect();
     return { left, top, right, bottom, height, inside: left >= 0 && top >= 0 && right <= innerWidth && bottom <= innerHeight };
   };
@@ -1080,8 +1096,7 @@ export function installProbes(): void {
       for (let up = e.parentElement; up; up = up.parentElement) if (changed.has(up)) return [];
       return [`${called(e)} is ${wide(before[i])}${at(before[i])}, and ${wide(after[i])} once laid out afresh${at(after[i])}`];
     });
-    // a fault in a rule for every row of a list is one fault: its first rows say what it is
-    return outermost.length > 12 ? [...outermost.slice(0, 12), `and ${outermost.length - 12} more`] : outermost;
+    return firstFew(outermost);
   };
 
   /** What a press at the end of a list is waited for: the scroller, and the redraw the press brings. */
@@ -1117,7 +1132,7 @@ export function installProbes(): void {
     const redraw = new Promise<void>((done, fail) => {
       const watch = new MutationObserver(() => { watch.disconnect(); done(); });
       watch.observe(document.querySelector("#app")!, { childList: true, subtree: true });
-      setTimeout(() => { watch.disconnect(); fail(new Error(`pressing ${selector} redrew nothing`)); }, 5000);
+      setTimeout(() => { watch.disconnect(); fail(new Error(`pressing ${selector} redrew nothing`)); }, 15_000);
     });
     redraw.catch(() => undefined); // told to whoever asks redrawn(), not to the page as an error nobody caught
     ended = { scroller, redraw };
@@ -1135,6 +1150,6 @@ export function installProbes(): void {
 
   window.e2e = {
     named, label, arcMiddle, arcs, targets, names, forms, cutText, wider, lineWidth, wheel, drawn,
-    sameAs, focusAfter, frames, rested, scrolled, lit, tipBox, slide, afresh, sideColumn, wheelBack, toEnd, redrawn,
+    sameAs, focusAfter, frames, rested, scrolled, lit, inGround, tipBox, slide, afresh, sideColumn, wheelBack, toEnd, redrawn,
   };
 }

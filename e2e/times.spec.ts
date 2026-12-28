@@ -42,9 +42,9 @@ for (const zone of ["Europe/London", "Pacific/Chatham"]) {
       const card = page.locator(".match-card");
       for (const { id, start, card: label } of TO_COME) {
         await click(page, `path.arc[data-match="${id}"]`);
-        await expect(card, `the card that a press on the arc of match ${id} brings`).toHaveAttribute("aria-label", label, { timeout: 15_000 });
+        await expect(card, `the card that a press on the arc of match ${id} brings`).toHaveAttribute("aria-label", label);
         await expect(card.locator(".mc-state"), `when the card says the match starts (${label}; ${new Date(start).toISOString()}), to a visitor in ${zone}`)
-          .toHaveText(said(start, zone), { timeout: 15_000 });
+          .toHaveText(said(start, zone));
       }
     });
   });
