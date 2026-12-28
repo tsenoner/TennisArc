@@ -65,8 +65,9 @@ export interface WheelReport {
   /** Labels that cannot be read where they are: written upside down, or from right to left. */
   turned: string[];
   /** What is written on the wheel and cannot be seen there: '"Sinner" is not painted: it is not displayed,
-   *  or hidden, or fully transparent, or something it is in is', '"Sinner" is painted under the arcs: it
-   *  comes before them in the drawing, and what comes later is painted over it'. The rounds' names, the
+   *  or hidden, or fully transparent, or something it is in is', '"Sinner" is not painted: its letters
+   *  have no fill, or a fully transparent one', '"Sinner" is painted under the arcs: it comes before them
+   *  in the drawing, and what comes later is painted over it'. The rounds' names, the
    *  flags and the pill at the centre are asked as the labels are. Whether its colour can be told from
    *  the arc's is not asked. */
   unseen: string[];
@@ -505,6 +506,9 @@ export function installProbes(): void {
       if (needs > has + 1) problems.push(`SHORT NAME CUT ${where} "${form}" ${room(needs, has)}`);
       // That was its width, which its own box cuts by design. Nothing round that box may cut the name: at
       // the left, from above, from below, or at the right short of where the form on show ends.
+      // (in its height its own box is asked too: one lower than its letters cuts them from above and below)
+      const high = lettersHigh(box, typeHigh);
+      if (b.height < high - 1) problems.push(`NAME CUT ${where} "${whole ? full.textContent : form}" is ${high.toFixed(1)}px high, in a box of its own ${b.height.toFixed(1)}px high`);
       const at = nameAt(box, typeHigh);
       at.right = at.left + Math.min(b.width, whole ? f.width : needs);
       for (const edge of reaches(at, box, false, () => true)) problems.push(`NAME CUT ${where} "${whole ? full.textContent : form}" ${edge}`);
@@ -680,10 +684,16 @@ export function installProbes(): void {
     // fully transparent keeps both. And it has to be painted over the arcs. A drawing has no layers but
     // the order it is written in, so a label has to come after the last of them.
     const lastArc = [...svg.querySelectorAll("path.arc, path.arc-hatch")].at(-1);
+    /** Letters filled with nothing: no fill, a fill-opacity of 0, or a colour with no strength at all. */
+    const noFill = (text: SVGTextElement): boolean => {
+      const { fill, fillOpacity } = getComputedStyle(text);
+      return fill === "none" || fill === "transparent" || Number(fillOpacity) === 0 || /(,|\/)\s*0\)$/.test(fill);
+    };
     const gone = new Set<Element>();
     for (const e of [...texts, ...svg.querySelectorAll("image.arc-flag")]) {
       const said = e instanceof SVGTextElement ? `"${e.textContent}"` : "a flag";
       if (!shown(e)) { gone.add(e); unseen.push(`${said} is not painted: it is not displayed, or hidden, or fully transparent, or something it is in is`); }
+      else if (e instanceof SVGTextElement && noFill(e)) unseen.push(`${said} is not painted: its letters have no fill, or a fully transparent one`);
       else if (lastArc && !(lastArc.compareDocumentPosition(e) & Node.DOCUMENT_POSITION_FOLLOWING))
         unseen.push(`${said} is painted under the arcs: it comes before them in the drawing, and what comes later is painted over it`);
     }
@@ -754,15 +764,18 @@ export function installProbes(): void {
         const middle = path.getPointAtLength(room / 2), { arc, under } = arcUnder(middle.x, middle.y);
         if (!arc) { spilled.push(`${said} along its ring is not over its arc, but over ${under ? named(under) : "nothing"}`); continue; }
         // The letters stand half above and half below their line, as those of a straight label do. The line
-        // is a piece of a circle round the middle of the wheel, so the middle of each letter's box has to be
-        // as far from there as the line is, within the pixel a straight label has. That is measured where
-        // the browser places a letter's box by where the letter stands. WebKit gives the same boxes for a
-        // label on a curve wherever its letters stand, 5 to 6px off the line in the app as it is: there the
-        // style that sets them on it is asked, which is all that can be.
+        // is a piece of a circle round the middle of the wheel. Every letter begins on it, within the pixel
+        // a straight label has, in both engines: a shift written on the label itself (a `dy`) moves that.
+        // And the middle of each letter's box has to be as far from the middle of the wheel as the line is,
+        // where the browser places a letter's box by where the letter stands. WebKit's boxes do not follow
+        // `dominant-baseline` (they are 4 to 6px off the line in the app as it is): there the style that
+        // sets the letters on their line is asked.
         const start = path.getPointAtLength(0), radius = Math.hypot(start.x, start.y);
-        const astray = placed
-          ? Math.max(...drawn.map((i) => { const b = text.getExtentOfChar(i); return Math.abs(Math.hypot(b.x + b.width / 2, b.y + b.height / 2) - radius); }))
-          : 0;
+        const fromLine = (x: number, y: number): number => Math.abs(Math.hypot(x, y) - radius);
+        const astray = Math.max(
+          ...drawn.map((i) => { const p = text.getStartPositionOfChar(i); return fromLine(p.x, p.y); }),
+          ...(placed ? drawn.map((i) => { const b = text.getExtentOfChar(i); return fromLine(b.x + b.width / 2, b.y + b.height / 2); }) : []),
+        );
         if (astray > 1) spilled.push(`${said} along its ring is ${astray.toFixed(1)}px off the line it is set on (${arc.dataset.id})`);
         const baseline = getComputedStyle(text).dominantBaseline;
         if (!placed && baseline !== "central")
