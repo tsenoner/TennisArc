@@ -82,10 +82,15 @@ success pings the check URL, and failure depends on how many cycles in a row hav
 - **the 3rd and every later one** ping `<url>/fail`: alert at once, no grace-period wait.
 
 The count lives in `~/Library/Application Support/TennisArc/failure-streak` and a clean cycle sets it
-back to 0. A cycle that dies before `publish-data.sh` starts (no network for `git fetch`) sends no
-ping and is not counted; the grace period covers those. Ping failures never fail the run.
+back to 0. Any failure counts once GitHub has answered, a failed `pnpm install` included. A cycle that
+cannot reach GitHub at all sends no ping and is not counted: that is a laptop awake without a network.
+Ping failures never fail the run.
 
-Setup: create a check (schedule: every 30 min; grace 2 days, so a sleeping laptop does not alert),
+So a Mac that is awake, online and broken is reported by the count, and the check's grace period is
+only for a schedule that stopped altogether. healthchecks.io cannot tell that from a Mac that is
+asleep, which is normal here, so the grace is long on purpose: 30 days.
+
+Setup: create a check (schedule: every 30 min; grace 30 days, so a sleeping laptop does not alert),
 pick where its alerts go (the GitHub integration opens a new issue per alert and never closes one, so
 close it by hand once the refresh has recovered) and put its ping URL in **one** of:
 

@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -25,7 +25,7 @@ beforeEach(async () => {
   git("commit", "-q", "-m", "origin");
 
   await mkdir(join(dir, "bin"));
-  await exe(join(dir, "bin", "pnpm"), "exit 0");
+  await exe(join(dir, "bin", "pnpm"), 'exit "${PNPM_STATUS:-0}"');
   // records the URL (curl's last argument); exits like curl does when the host can't be resolved
   await exe(join(dir, "bin", "curl"), 'for a; do :; done; echo "$a" >> "$PINGS"; exit "${CURL_STATUS:-0}"');
 });
@@ -88,6 +88,22 @@ describe("refresh-runner.sh healthcheck ping", () => {
     await writeFile(join(dir, "app", "failure-streak"), "garbage\n");
     for (let i = 0; i < 3; i++) cycle(1);
     expect(await pings()).toEqual(["ok", "log", "log", "fail"]);
+  });
+
+  it("counts a cycle that dies before the publish step", async () => {
+    const statuses = [1, 2, 3].map(() => cycle(0, { PNPM_STATUS: "7" }).status);
+    expect(statuses).toEqual([7, 7, 7]);
+    expect(await pings()).toEqual(["log", "log", "fail"]);
+  });
+
+  // A laptop waking without Wi-Fi does this many times in a row; it says nothing about the pipeline.
+  it("neither pings nor counts a cycle that cannot reach GitHub", async () => {
+    cycle(1);
+    await rename(join(dir, "origin"), join(dir, "unreachable"));
+    for (let i = 0; i < 3; i++) expect(cycle(0).status).not.toBe(0);
+    await rename(join(dir, "unreachable"), join(dir, "origin"));
+    cycle(1);
+    expect(await pings()).toEqual(["log", "log"]);
   });
 
   it("exits with the publish status whether or not it alerts", () => {

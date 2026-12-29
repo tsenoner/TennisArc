@@ -21,6 +21,41 @@ cd "$CLONE"
 # Run exactly what's on origin/main: discard local drift and leftovers from a killed run
 # (clean skips gitignored files, so node_modules stays put).
 git fetch origin main
+
+# Dead-man ping (optional). A wedged or dying schedule is invisible from the outside — the data
+# branch just quietly stops moving (it once froze for 3 days). If a healthchecks.io-style URL is
+# configured, report each cycle: success pings the bare URL; a failure pings <url>/log, which records
+# it without alerting, until ALERT_AFTER cycles in a row have failed, and <url>/fail from then on,
+# which alerts at once. One failed cycle is nearly always the laptop's network dropping out, and the
+# next tick heals it.
+# Armed only here, once GitHub has answered: from now on every way out is reported, a failed install
+# included, while a laptop that woke up without a network (often many ticks in a row) counts for nothing.
+# The URL is semi-secret (anyone holding it can silence the alarm), so it lives OUTSIDE the repo: env
+# var wins, else a one-line file next to the runner's clone. Ping problems never fail the run itself.
+ALERT_AFTER=3
+STATUS=1   # until publish-data.sh has said otherwise, leaving early is a failure
+report() {
+  local streak=0 ping url file
+  file="$(dirname "$CLONE")/failure-streak"        # outside the clone: it must survive the reset below
+  if [ "$STATUS" -ne 0 ]; then
+    streak="$(cat "$file" 2>/dev/null || true)"
+    [[ "$streak" =~ ^[0-9]+$ ]] || streak=0        # missing or damaged: start counting afresh
+    streak=$((10#$streak + 1))
+  fi
+  echo "$streak" > "$file" || true
+
+  url="${TENNISARC_HEALTHCHECK_URL:-}"
+  file="$(dirname "$CLONE")/healthcheck-url"
+  if [ -z "$url" ] && [ -f "$file" ]; then url="$(head -n1 "$file" | tr -d '[:space:]')"; fi
+  [ -n "$url" ] || return 0
+  if   [ "$streak" -eq 0 ];              then ping="$url"
+  elif [ "$streak" -lt "$ALERT_AFTER" ]; then ping="$url/log"
+  else                                        ping="$url/fail"
+  fi
+  curl -fsS -m 10 --retry 3 "$ping" >/dev/null || true
+}
+trap report EXIT
+
 git reset --hard origin/main
 git clean -fdq
 
@@ -59,8 +94,8 @@ JOB=$!
 ) &
 WATCHDOG=$!
 
-STATUS=0
-wait "$JOB" || STATUS=$?         # `|| ...` stops `set -e` bailing before we reap the watchdog
+# (in an `if`, so `set -e` can't bail before we reap the watchdog)
+if wait "$JOB"; then STATUS=0; else STATUS=$?; fi
 # Cancel the timer by killing ONLY the watchdog's `sleep` child — never the subshell itself, or we'd
 # abort an in-flight TERM→KILL escalation and strand the very orphans it was reaping. If the watchdog
 # already fired, this just shortens its grace; the `wait` then lets its SIGKILL pass run to the end
@@ -68,33 +103,4 @@ wait "$JOB" || STATUS=$?         # `|| ...` stops `set -e` bailing before we rea
 pkill -P "$WATCHDOG" 2>/dev/null || true
 wait "$WATCHDOG" 2>/dev/null || true
 
-# Dead-man ping (optional). A wedged or dying schedule is invisible from the outside — the data
-# branch just quietly stops moving (it once froze for 3 days). If a healthchecks.io-style URL is
-# configured, report each cycle: success pings the bare URL; a failure pings <url>/log, which records
-# it without alerting, until ALERT_AFTER cycles in a row have failed, and <url>/fail from then on,
-# which alerts at once. One failed cycle is nearly always the laptop's network dropping out, and the
-# next tick heals it. The check's own grace period still catches a schedule that stops altogether.
-# The URL is semi-secret (anyone holding it can silence the alarm), so it lives OUTSIDE the repo: env
-# var wins, else a one-line file next to the runner's clone. Ping problems never fail the run itself.
-ALERT_AFTER=3
-STREAK_FILE="$(dirname "$CLONE")/failure-streak"   # outside the clone: it must survive the reset above
-if [ "$STATUS" -eq 0 ]; then
-  STREAK=0
-else
-  STREAK="$(cat "$STREAK_FILE" 2>/dev/null || true)"
-  [[ "$STREAK" =~ ^[0-9]+$ ]] || STREAK=0          # missing or damaged: start counting afresh
-  STREAK=$((10#$STREAK + 1))
-fi
-echo "$STREAK" > "$STREAK_FILE" || true
-
-HC_URL="${TENNISARC_HEALTHCHECK_URL:-}"
-HC_FILE="$(dirname "$CLONE")/healthcheck-url"
-if [ -z "$HC_URL" ] && [ -f "$HC_FILE" ]; then HC_URL="$(head -n1 "$HC_FILE" | tr -d '[:space:]')"; fi
-if [ -n "$HC_URL" ]; then
-  if   [ "$STREAK" -eq 0 ];              then PING="$HC_URL"
-  elif [ "$STREAK" -lt "$ALERT_AFTER" ]; then PING="$HC_URL/log"
-  else                                       PING="$HC_URL/fail"
-  fi
-  curl -fsS -m 10 --retry 3 "$PING" >/dev/null || true
-fi
 exit "$STATUS"
