@@ -70,18 +70,31 @@ wait "$WATCHDOG" 2>/dev/null || true
 
 # Dead-man ping (optional). A wedged or dying schedule is invisible from the outside — the data
 # branch just quietly stops moving (it once froze for 3 days). If a healthchecks.io-style URL is
-# configured, report each cycle: success pings the bare URL, failure pings <url>/fail so the alert
-# fires immediately instead of waiting out the missed-ping grace period. The URL is semi-secret
-# (anyone holding it can silence the alarm), so it lives OUTSIDE the repo: env var wins, else a
-# one-line file next to the runner's clone. Ping problems never fail the run itself.
+# configured, report each cycle: success pings the bare URL; a failure pings <url>/log, which records
+# it without alerting, until ALERT_AFTER cycles in a row have failed, and <url>/fail from then on,
+# which alerts at once. One failed cycle is nearly always the laptop's network dropping out, and the
+# next tick heals it. The check's own grace period still catches a schedule that stops altogether.
+# The URL is semi-secret (anyone holding it can silence the alarm), so it lives OUTSIDE the repo: env
+# var wins, else a one-line file next to the runner's clone. Ping problems never fail the run itself.
+ALERT_AFTER=3
+STREAK_FILE="$(dirname "$CLONE")/failure-streak"   # outside the clone: it must survive the reset above
+if [ "$STATUS" -eq 0 ]; then
+  STREAK=0
+else
+  STREAK="$(cat "$STREAK_FILE" 2>/dev/null || true)"
+  [[ "$STREAK" =~ ^[0-9]+$ ]] || STREAK=0          # missing or damaged: start counting afresh
+  STREAK=$((10#$STREAK + 1))
+fi
+echo "$STREAK" > "$STREAK_FILE" || true
+
 HC_URL="${TENNISARC_HEALTHCHECK_URL:-}"
 HC_FILE="$(dirname "$CLONE")/healthcheck-url"
 if [ -z "$HC_URL" ] && [ -f "$HC_FILE" ]; then HC_URL="$(head -n1 "$HC_FILE" | tr -d '[:space:]')"; fi
 if [ -n "$HC_URL" ]; then
-  if [ "$STATUS" -eq 0 ]; then
-    curl -fsS -m 10 --retry 3 "$HC_URL" >/dev/null || true
-  else
-    curl -fsS -m 10 --retry 3 "$HC_URL/fail" >/dev/null || true
+  if   [ "$STREAK" -eq 0 ];              then PING="$HC_URL"
+  elif [ "$STREAK" -lt "$ALERT_AFTER" ]; then PING="$HC_URL/log"
+  else                                       PING="$HC_URL/fail"
   fi
+  curl -fsS -m 10 --retry 3 "$PING" >/dev/null || true
 fi
 exit "$STATUS"

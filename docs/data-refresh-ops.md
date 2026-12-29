@@ -75,11 +75,19 @@ as-is on the Pi too.)
 The watchdog bounds a *single* stuck run, but a schedule that stops entirely (agent unloaded,
 laptop asleep for days, repeated failures) is invisible unless someone looks. The runner therefore
 reports each cycle to a [healthchecks.io](https://healthchecks.io) check when one is configured:
-success pings the check URL, failure pings `<url>/fail` (immediate alert, no grace-period wait).
-Ping failures never fail the run.
+success pings the check URL, and failure depends on how many cycles in a row have failed:
 
-Setup: create a check (schedule: every 30 min, grace ≥ 45 min — a full slam-day ingest can run
-long) and put its ping URL in **one** of:
+- **the 1st and 2nd** ping `<url>/log`: recorded in the check's event list, no alert. A single failed
+  cycle is nearly always the laptop's network dropping out, and the next tick heals it;
+- **the 3rd and every later one** ping `<url>/fail`: alert at once, no grace-period wait.
+
+The count lives in `~/Library/Application Support/TennisArc/failure-streak` and a clean cycle sets it
+back to 0. A cycle that dies before `publish-data.sh` starts (no network for `git fetch`) sends no
+ping and is not counted; the grace period covers those. Ping failures never fail the run.
+
+Setup: create a check (schedule: every 30 min; grace 2 days, so a sleeping laptop does not alert),
+pick where its alerts go (the GitHub integration opens a new issue per alert and never closes one, so
+close it by hand once the refresh has recovered) and put its ping URL in **one** of:
 
 - the file `~/Library/Application Support/TennisArc/healthcheck-url` (one line; preferred — the
   URL is semi-secret and must stay out of the repo), or
@@ -88,7 +96,7 @@ long) and put its ping URL in **one** of:
 No URL configured → the runner behaves exactly as before. Remember the runner executes as a
 **snapshot** — re-copy after changing `scripts/refresh-runner.sh` (see below).
 
-What does and does not fail the ping (`ingest/index.ts`): a cycle between tournaments is a no-op
+What does and does not count as a failed cycle (`ingest/index.ts`): a cycle between tournaments is a no-op
 and pings success, and so does a cycle inside an open window where the edition isn't up yet — either
 SofaScore has no season for it at all, or the bracket skeleton is there unpopulated. The windows in
 `ingest/config.ts` open days ahead of the draw release on purpose, so those cycles are the system
@@ -97,8 +105,8 @@ working (`drawGap`'s benign case, `ingest/draw-ready.ts`).
 That grace has two ends, and either one closes it:
 
 - **the bracket's own schedule** — the moment a round-1 slot's scheduled start has passed (or any
-  match carries a result), an unpopulated draw is a regression and pings `/fail`. This is what stops
-  a degraded mid-slam payload, which comes back with the results stripped and would otherwise look
+  match carries a result), an unpopulated draw is a regression and counts as a failed cycle. This is
+  what stops a degraded mid-slam payload, which comes back with the results stripped and would otherwise look
   exactly like a pre-draw cycle, from hiding behind the benign path;
 - **the calendar** — each slam's `drawBy` in `ingest/config.ts`, ~3 days after the latest start that
   slam has ever had. Past it the edition is overdue and a missing season or an empty bracket fails
