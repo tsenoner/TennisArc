@@ -105,6 +105,12 @@ export function eventWindow(slam: string, year: number): { from: number; to: num
   return { from: utc(year, cfg.from), to: utc(year, cfg.to) };
 }
 
+/** Is `now` inside the edition's event window `[from, to)`? False for an unknown slam. */
+export function inEventWindow(slam: string, year: number, now: Date): boolean {
+  const w = eventWindow(slam, year);
+  return w !== null && w.from <= now.getTime() && now.getTime() < w.to;
+}
+
 /**
  * When this edition's draw is DUE, as a UTC ms timestamp — the boundary between "the window opened
  * ahead of the draw, as designed" and "the edition should exist upstream and doesn't". Every caller
@@ -148,12 +154,8 @@ export function slamConfig(slam: string, year: number): SlamConfig {
 export function activeSlam(now: Date = new Date(), override = process.env.SLAM): SlamEdition | null {
   const year = now.getUTCFullYear();
   if (override && isSlam(override)) return { slam: override, year };
-  const ts = now.getTime();
-  for (const slam of Object.keys(SLAMS)) {
-    const w = eventWindow(slam, year)!; // the key came from SLAMS, so never null
-    if (w.from <= ts && ts < w.to) return { slam, year };
-  }
-  return null;
+  const slam = Object.keys(SLAMS).find((s) => inEventWindow(s, year, now));
+  return slam ? { slam, year } : null;
 }
 
 /**

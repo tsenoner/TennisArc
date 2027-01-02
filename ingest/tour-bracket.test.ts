@@ -155,7 +155,7 @@ describe("buildBracket", () => {
     const one = lostRow.map((r) => ({ ...r, drawSize: null }));
     expect(Object.values(buildBracket(event(one)).snapshot.matches).filter((m) => m.status === "bye")).toEqual([]);
     // and more lost rows than an accident explains is a file not ready to be read
-    const many = EIGHT.filter((r) => r.round !== "QF" || r.winner.id === "s1").map((r) => ({ ...r, drawSize: 8 }));
+    const many = [...EIGHT, row("R16", p("s1", 1), p("x1")), row("R16", p("s2", 2), p("x2"))].map((r) => ({ ...r, drawSize: 15 }));
     expect(() => buildBracket(event(many))).toThrowError(/too many rows are missing/);
   });
 
