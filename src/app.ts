@@ -315,22 +315,22 @@ export function createApp(root: HTMLElement): () => void {
     }
     if (tick) {
       // Too thin to tell from its neighbours, let alone to hit the right one: go two rounds closer, with
-      // this player's path lit and their card open. The arc that opens a match is one tap away there.
+      // this player's path lit and their card open (one nobody has won yet has no player: it only goes
+      // closer). The arc that opens a match is one tap away there.
       // The zoom goes into history before the card does, so Back closes them in turn, one step each.
       state.selected = undefined; state.pinnedId = undefined;
       nav.setFocus(ancestorId(id, (nodeAt(shown!.tree, state.focusId ?? "")?.depth ?? 0) + 2));
     }
+    // An arc nobody has won yet is drawn for the ratings' favourite, and a guess is nobody to pick, on any
+    // lens: the card opens on the match, and neither a path nor a nation lights as if its player were there.
+    const picked = nodeAt(shown!.tree, id)?.projected ? undefined : occupant || undefined;
     if (state.colorDim === "country") {
       // The Nations lens lights a nation instead of one player's path. A player with no known country
       // selects their "—" row.
-      const p = shown?.snap.players[occupant ?? ""];
+      const p = shown?.snap.players[picked ?? ""];
       if (p) state.selectedCountry = nationOf(p.country);
       state.pinnedId = undefined;
-    } else {
-      // An arc nobody has won yet is drawn for the ratings' favourite, and a guess is nobody to pick: the
-      // card opens on the match, and no path lights as if its player were already there.
-      state.pinnedId = (!nodeAt(shown!.tree, id)?.projected && occupant) || undefined;
-    }
+    } else state.pinnedId = picked;
     if (tick) draw();
     else select({ matchId: match, nodeId: id });
   }

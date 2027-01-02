@@ -39,19 +39,26 @@ function realParticipant(p: SofaParticipant | undefined): SofaParticipant | unde
   return p && !PLACEHOLDER_TEAM_NAME.test(p.team.name) ? p : undefined;
 }
 
-/** Whether a block's `order`-th side (1 = home, 2 = away) is resolved to a real player. */
-function realSide(b: SofaBlock, order: number): boolean {
-  return !!realParticipant(b.participants.find((p) => p.order === order));
+/** The W a winner-of team's code starts with ("WQF3", "WSF1"). Such a team is nobody, as every placeholder
+ *  is, but the match it stands in is a semifinal or the final, and SofaScore gives those a real
+ *  provisional time and court a week out (derive/schedule.ts trusts them at any distance). */
+const WINNER_OF_TEAM = /^W/i;
+
+/** Whether a block's `order`-th side (1 = home, 2 = away) leaves the block's slot worth asking for: it is
+ *  a real player, or a winner-of team. A team with a bare code ("R32P17", "Qf1") does not. */
+function sideWithSlot(b: SofaBlock, order: number): boolean {
+  const p = b.participants.find((p) => p.order === order);
+  return !!p && (!!realParticipant(p) || WINNER_OF_TEAM.test(p.team.name));
 }
 
 /**
  * The SofaScore event ids whose per-event detail is worth fetching: every finished or in-progress
- * match, PLUS every scheduled match whose BOTH sides are already real players — an imminent match
- * whose per-event detail we still want (court, the freshest order-of-play time, live score/stats)
- * — the coarse time for every round now comes from the blocks' seriesStartDateTimestamp. A
- * scheduled block still fed by a "winner-of" placeholder (name like "R32P17") is a far-future slot
- * that only carries a nominal round-day placeholder time, so its event is skipped to avoid a
- * pointless network round-trip.
+ * match, PLUS every scheduled match whose slot is published — an imminent match with BOTH sides real
+ * players, or a semifinal or final still waiting for them behind winner-of teams — whose per-event
+ * detail we still want (court, the freshest order-of-play time, live score/stats) — the coarse time for
+ * every round now comes from the blocks' seriesStartDateTimestamp. A scheduled block still fed by a
+ * bare slot code (name like "R32P17") is a far-future slot that only carries a nominal round-day
+ * placeholder time, so its event is skipped to avoid a pointless network round-trip.
  */
 export function collectEventIds(cup: SofaCuptrees): number[] {
   const ids: number[] = [];
@@ -60,8 +67,8 @@ export function collectEventIds(cup: SofaCuptrees): number[] {
       for (const b of round.blocks ?? []) {
         if (!Array.isArray(b.events) || b.events.length === 0) continue;
         const played = b.finished || b.eventInProgress;
-        const scheduledReal = !played && realSide(b, 1) && realSide(b, 2);
-        if (played || scheduledReal) ids.push(...b.events);
+        const published = !played && sideWithSlot(b, 1) && sideWithSlot(b, 2);
+        if (played || published) ids.push(...b.events);
       }
   return [...new Set(ids)];
 }

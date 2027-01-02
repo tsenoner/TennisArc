@@ -422,9 +422,48 @@ describe("a match still to be played", () => {
     expect(card.querySelector(".mc-score button, .mc-score img, .mc-score .seed, .mc-tick")).toBeNull(); // nobody to open, flag or seed
     expect(card.textContent).not.toMatch(/R\d+|🏳/u);
     expect(litArcs(root).length).toBe(0);
+    // a mouse is still on the arc it pressed: that must not bring the ratings' favourite back
+    const final = root.querySelector<HTMLElement>('.sunburst path.arc[data-match="2-0"]')!;
+    expect(final.dataset.occupant).toBeTruthy();
+    hover(final);
+    expect(litArcs(root).length).toBe(0);
     expect(pinnedRows(root).length).toBe(0);
     expect(root.querySelector(".player-card")).toBeNull();
     expect(urlPlayer()).toBeNull();
+  });
+
+  it("with one player known lights that player, who is in it, and still picks nobody", async () => {
+    const s = makeSyntheticSnapshot({ tour: "ATP", drawSize: 8, seed: 3, completedRounds: 1 });
+    const semi = s.matches["1-0"], final = s.matches["2-0"];
+    Object.assign(semi, { status: "finished", winner: "p1", score: [{ p1: 6, p2: 4 }, { p1: 6, p2: 4 }] });
+    final.p1 = semi.p1;                                           // the other semifinal is still to be played
+    expect(final.p2).toBeNull();
+    installFetchStub({ snap: () => s });
+    const root = await mountApp();
+    click(root.querySelector<HTMLElement>('.sunburst path.arc[data-id="r"]')!);
+    expect(root.querySelector(".match-card h2")!.textContent).toBe("Final");
+    expect(litOccs(root)).toEqual(new Set([final.p1]));
+    expect(pinnedRows(root).length).toBe(0);
+    expect(urlPlayer()).toBeNull();
+  });
+
+  it("in the Nations lens picks no nation for the one the ratings favour, and lights no path over the nations", async () => {
+    const s = makeSyntheticSnapshot({ tour: "ATP", drawSize: 8, seed: 3, completedRounds: 1 });
+    installFetchStub({ snap: () => s });
+    const root = await mountApp();
+    setLens(root, "country");
+    click(root.querySelector<HTMLElement>('.sunburst path.arc[data-match="1-0"]')!);
+    expect(root.querySelector(".match-card h2")!.textContent).toBe("Semifinal");
+    expect(root.querySelector(".ct-row.on")).toBeNull();        // a guess is no nation's either
+    expect(litArcs(root).length).toBe(0);                       // the lens lights nations, not paths
+    // a nation picked before stays picked, and is not dimmed behind two players' paths
+    click(root.querySelector<HTMLElement>(".card-close")!);
+    click(root.querySelector<HTMLElement>(".ct-row")!);
+    expect(root.querySelector(".ct-row.on")).not.toBeNull();
+    click(root.querySelector<HTMLElement>('.sunburst path.arc[data-match="1-0"]')!);
+    expect(root.querySelector(".ct-row.on")).not.toBeNull();
+    expect(litArcs(root).length).toBe(0);
+    expect(root.querySelector(".sunburst")!.classList.contains("arc-dim-mode")).toBe(false);
   });
 
   it("opened from a player's road keeps that player's path, as picking them did", async () => {

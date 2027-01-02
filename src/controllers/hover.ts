@@ -4,7 +4,7 @@ import type { Match } from "../model";
 import { isInProgress, winnerId } from "../model";
 import { renderTip, type CardModel } from "../render/readout";
 
-/** A player id ("" = nobody), or both contenders of an in-play match. */
+/** A player id ("" = nobody), or the contenders of a match nobody has won yet. */
 type PathTarget = string | readonly string[];
 const idsOf = (t: PathTarget): readonly string[] => (typeof t === "string" ? (t ? [t] : []) : t);
 
@@ -69,16 +69,18 @@ export function createHover(root: HTMLElement, signal: AbortSignal): Hover {
   // ---- the pin ----
   // What stays lit when nothing is hovered. Normally the pinned player alone — but while the SELECTED
   // match is still being contested its arc's occupant is only the ELO-projected favourite, so both
-  // contenders light together and `pair` names the match. So do the two of a match still to be played,
-  // opened from its arc (which pins nobody: app.ts); one opened from a player keeps that player's path.
+  // contenders light together and `pair` names the match. So do those of a match still to be played,
+  // opened from its arc (which pins nobody: app.ts): both, the one who is known so far, or nobody yet.
+  // One opened from a player keeps that player's path, and in the Nations lens it lights nobody: two
+  // paths would dim the nations the lens is there to show (an arc press pins nobody there).
   // A decided match keeps the single path: the loser's run is over (hover still previews it).
   let pin: PathTarget = "";
   let pair: Match | null = null;
 
   /** What a hover should light: the hovered player's own path — EXCEPT over the selected pair's own
-   *  arcs (a list row has a data-match or a data-occupant, never both, so none can pass for one), which keep both contenders
-   *  lit: the pointer sits on that exact arc right after the selecting tap, so previewing its occupant
-   *  would instantly collapse the pair to the favourite alone. Off-target, the pin stays lit. */
+   *  arcs (a list row has a data-match or a data-occupant, never both, so none can pass for one), which keep its contenders
+   *  lit, however many are known: the pointer sits on that exact arc right after the selecting tap, so
+   *  previewing its occupant would instantly bring back the favourite alone. Off-target, the pin stays lit. */
   const hoverTarget = (el: HTMLElement | null): PathTarget => {
     const occupant = el?.dataset.occupant;
     if (!el || !occupant) return pin;
@@ -112,8 +114,10 @@ export function createHover(root: HTMLElement, signal: AbortSignal): Hover {
       if (tipArc) { if (model && tipArc.isConnected) fillTip(tipArc); else hideTip(); }
       if (under && !under.isConnected) under = null;
       const m = next?.match;
-      pair = m && m.p1 && m.p2 && winnerId(m) === null && (isInProgress(m.status) || !next?.pinned) ? m : null;
-      pin = pair ? [pair.p1!, pair.p2!] : next?.pinned ?? "";
+      const theirs = m && winnerId(m) === null &&
+        (isInProgress(m.status) ? !!(m.p1 && m.p2) : !next.pinned && next.lens !== "country");
+      pair = theirs ? m : null;
+      pin = pair ? [pair.p1, pair.p2].filter((id) => id !== null) : next?.pinned ?? "";
       light(hoverTarget(under)); // a score arriving mid-hover leaves the hovered path lit
       const sides = (next?.outline ?? []).map((id) =>
         sunburst.querySelector(`path.arc[data-id="${CSS.escape(id)}"]`)?.getAttribute("d") ?? "");

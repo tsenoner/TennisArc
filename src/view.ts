@@ -58,7 +58,7 @@ export function renderView(state: AppState, snap: Snapshot, nowMs: number, wheel
         renderLegend(state.colorDim, state.seedSort, arcs.some(color.pending), snap.tour) + lensList(state, snap, time, pinned),
       foot: renderFooter(state, snap, nowMs),
     },
-    card: { snap, tree, nowSec, pinned, match, outline: outlineOf(tree, match) },
+    card: { snap, tree, nowSec, pinned, match, lens: state.colorDim, outline: outlineOf(tree, match) },
   };
 }
 

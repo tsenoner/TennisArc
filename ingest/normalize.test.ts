@@ -1,6 +1,8 @@
 import { describe, it, expect } from "vitest";
 import { normalizeCuptrees, collectEventIds } from "./normalize";
+import { enrichMatch } from "./enrich";
 import { cuptreesSample } from "./fixtures/cuptrees-sample";
+import { scheduledEventSample } from "./fixtures/event-sample";
 
 const meta = {
   tour: "ATP" as const, slam: "roland-garros", name: "Roland Garros", year: 2026,
@@ -120,8 +122,19 @@ describe("normalizeCuptrees — winner-of slots (\"WSF1 — WSF2\")", () => {
     expect(s.matches["0-1"]).toMatchObject({ p1: "302", p2: null, status: "scheduled" });
   });
 
-  it("asks for no detail of a match a winner-of team is still in", () => {
-    expect(collectEventIds(cup as never)).toEqual([1]);
+  it("still asks for the detail of a match a winner-of team is in: its slot is published, a week out", () => {
+    // A semifinal or the final has a real provisional time and court long before its players (schedule.ts
+    // trusts them at any distance), and they come with the event. A team that is nobody does not unpublish them.
+    expect(collectEventIds(cup as never)).toEqual([1, 2, 3]);
+  });
+
+  it("gives the final its published time and court while nobody is in it", () => {
+    const final = enrichMatch(s.matches["1-0"], scheduledEventSample, null, s.players, 0);
+    expect(final).toMatchObject({
+      p1: null, p2: null, status: "scheduled", winner: null,
+      scheduledStart: scheduledEventSample.startTimestamp, scheduledPrecise: true, scheduledCourt: "Court 2",
+    });
+    expect(Object.keys(s.players).sort()).toEqual(["300", "301", "302"]); // and the event names nobody either
   });
 
   it("keeps a person whose name only starts like a code", () => {
