@@ -34,7 +34,7 @@ export interface UnjoinedRecord {
   away: string;
   /** `unknown-player`: a side answers to nobody in the draw. `no-pairing`: both sides are in the
    *  draw but no match holds the two (a snapshot older than the round, typically). `ambiguous`:
-   *  more than one match, or both orientations of one, fit equally well — joined to none. */
+   *  more than one match, or both orientations of one, fit — joined to none. */
   reason: "unknown-player" | "no-pairing" | "ambiguous";
 }
 
@@ -47,11 +47,14 @@ export interface LiveJoin {
  * Join Flashscore live records onto snapshot matches. A match is two players, so the join is made on
  * the PAIR: each side of a record is graded against every player of the draw (flashNameMatch — it
  * tolerates two initials, compound surnames, particles, and a player known by a later given name),
- * and a record lands on the match whose two players answer to its two names. Where several matches
- * fit, or one match fits both ways round, the best-graded fit wins only if it is alone at that
- * grade; otherwise the record is joined to NOTHING and reported `ambiguous` — a live score on the
- * wrong arc is worse than a stale one. Namesakes are therefore safe: "Zverev A." against two Zverevs
- * is settled by who is across the net, or not at all.
+ * a name stands for the players at its BEST grade, and a record lands on the match whose two players
+ * answer to its two names. Where several matches fit, or one match fits both ways round, the record
+ * is joined to NOTHING and reported `ambiguous` — a live score on the wrong arc is worse than a stale
+ * one. Namesakes are settled by who is across the net, or not at all.
+ *
+ * The snapshot can be a round behind the feed, so the match a record belongs to may not be paired
+ * yet. That is why a weaker reading of a name never stands in for a better one: the player it
+ * really names is in the draw, just not across that net yet, and the record belongs nowhere.
  *
  * Returns the patch (matchId → Partial<Match>) for LIVE (stage 2) and stage-3 records, the latter
  * splitting into FINISHED and — where the record is flagged `interrupted` — SUSPENDED (paused
@@ -67,17 +70,19 @@ export function joinLive(
 ): LiveJoin {
   const names = Object.values(snap.players).filter((p) => !isPlaceholderPlayer(p))
     .map((p) => [p.id, parseFullName(p.name)] as const);
-  /** playerId → grade, for the players who could be this Flashscore name. A player is in the feed
+  /** The players a Flashscore name could be: everyone at its best grade. A player is in the feed
    *  once per round played, so a name is graded against the draw once. */
-  const graded = new Map<string, Map<string, number>>();
-  const candidates = (raw: string): Map<string, number> => {
-    let out = graded.get(raw);
+  const read = new Map<string, Set<string>>();
+  const candidates = (raw: string): Set<string> => {
+    let out = read.get(raw);
     if (out) return out;
-    graded.set(raw, out = new Map());
+    read.set(raw, out = new Set());
     const flash = parseFlashName(raw);
+    let top = 0;
     if (flash) for (const [id, full] of names) {
       const g = flashNameMatch(flash, full);
-      if (g) out.set(id, g);
+      if (g > top) { top = g; out.clear(); }
+      if (g && g === top) out.add(id);
     }
     return out;
   };
@@ -94,17 +99,10 @@ export function joinLive(
     const H = candidates(r.home), A = candidates(r.away);
     if (!H.size || !A.size) { miss("unknown-player"); continue; }
 
-    let top = 0;
-    let fits: Array<{ m: Match; homeIsP1: boolean }> = [];
-    const offer = (m: Match, homeIsP1: boolean, grade: number): void => {
-      if (grade > top) { top = grade; fits = []; }
-      if (grade === top) fits.push({ m, homeIsP1 });
-    };
+    const fits: Array<{ m: Match; homeIsP1: boolean }> = [];
     for (const m of pairs) {
-      const h1 = H.get(m.p1!), a2 = A.get(m.p2!);
-      if (h1 && a2) offer(m, true, h1 + a2);
-      const h2 = H.get(m.p2!), a1 = A.get(m.p1!);
-      if (h2 && a1) offer(m, false, h2 + a1);
+      if (H.has(m.p1!) && A.has(m.p2!)) fits.push({ m, homeIsP1: true });
+      if (H.has(m.p2!) && A.has(m.p1!)) fits.push({ m, homeIsP1: false });
     }
     if (fits.length !== 1) { miss(fits.length ? "ambiguous" : "no-pairing"); continue; }
     const { m, homeIsP1 } = fits[0];

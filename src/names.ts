@@ -57,9 +57,8 @@ export const PARTICLES: ReadonlySet<string> = new Set([
 export const SUFFIXES: ReadonlySet<string> = new Set(["jr", "sr", "ii", "iii"]);
 
 const withoutSuffixes = (tokens: string[]): string[] => tokens.filter((t) => !SUFFIXES.has(t));
-/** The tokens that can identify a name: particles dropped, unless that leaves nothing. So a surname
- *  is never matched on "de" alone, and the given names left once a surname is taken out of a full
- *  name are "alex" for "Alex de Minaur" but "di" for "Di Wu". */
+/** The tokens that can identify a surname: particles dropped, unless that leaves nothing, so a
+ *  surname is never matched on "de" alone. */
 const significant = (tokens: readonly string[]): readonly string[] => {
   if (!tokens.some((t) => PARTICLES.has(t))) return tokens;
   const s = tokens.filter((t) => !PARTICLES.has(t));
@@ -93,16 +92,30 @@ export function parseFlashName(raw: string): FlashName | null {
   return surname.length ? { surname, given } : null;
 }
 
-/** A full name as flashNameMatch compares it: folded tokens without a generational suffix, and the
- *  same run together. Read once per player — a draw is graded against every name of a feed. */
+/** A full name as flashNameMatch compares it. Read once per player — a draw is graded against every
+ *  name of a feed. */
 export interface FullName {
+  /** Folded tokens, without a generational suffix. */
   tokens: string[];
+  /** The tokens run together. */
   whole: string;
+  /** Per token: a particle that belongs to a surname, so never one of the given names an
+   *  abbreviation pairs with ("Alex de Minaur" has no "D."). Only a word of its own past the first
+   *  is one: a particle that opens the name, or is hyphenated into a given name, IS a given name
+   *  ("Di Wu", "Da-Yeon Back", "Kim Da-Bin"). */
+  particle: boolean[];
 }
 
 export function parseFullName(name: string): FullName {
-  const tokens = withoutSuffixes(nameTokens(name));
-  return { tokens, whole: tokens.join("") };
+  const tokens: string[] = [], particle: boolean[] = [];
+  for (const word of name.split(/\s+/)) {
+    const parts = withoutSuffixes(nameTokens(word)); // more than one part: a hyphenated word
+    for (const t of parts) {
+      particle.push(parts.length === 1 && tokens.length > 0 && PARTICLES.has(t));
+      tokens.push(t);
+    }
+  }
+  return { tokens, whole: tokens.join(""), particle };
 }
 
 /** An abbreviation fits a given name when either is a prefix of the other ("st" ↔ "stefanos", and
@@ -132,10 +145,12 @@ const anyPair = (given: readonly string[], rest: readonly string[]): boolean =>
  * Surnames compare folded and joined, so case, diacritics, hyphens, spaces and leading particles do
  * not matter ("O Connell" ↔ "O'Connell", "Auger Aliassime" ↔ "Auger-Aliassime", "Minaur" ↔ "de
  * Minaur"). A grade is a CANDIDATE, not a verdict: namesakes grade alike, and the caller settles
- * them with the other side of the match (see joinLive).
+ * them with the other side of the match. It is also only worth something next to the other grades
+ * of the same short name: a weaker reading counts when nobody reads better (see joinLive).
  */
-export function flashNameMatch(flash: FlashName, { tokens: T, whole }: FullName): 0 | 1 | 2 | 3 {
-  if (!T.length) return 0;
+export function flashNameMatch(flash: FlashName, { tokens: T, whole, particle }: FullName): 0 | 1 | 2 | 3 {
+  const n = T.length;
+  if (!n) return 0;
   const { surname: S, given: G } = flash;
   const sig = significant(S);
   // Every reading below needs a significant surname token somewhere in the folded name: most of a
@@ -144,19 +159,20 @@ export function flashNameMatch(flash: FlashName, { tokens: T, whole }: FullName)
   const targets = [S.join(""), sig.join("")];
 
   let best: 0 | 1 | 2 | 3 = 0;
-  /** One reading: `rest` is what the name has left once the surname is taken out, `full` the grade
-   *  the reading is worth when every abbreviation pairs. */
-  const grade = (rest: readonly string[], full: 1 | 2 | 3): void => {
-    const R = significant(rest);
+  /** One reading: `isRest` picks what the name has left once the surname is taken out, `full` is
+   *  the grade the reading is worth when every abbreviation pairs. The given names are the rest
+   *  without the surname's particles, unless that leaves nothing ("Wu Di" minus "wu"). */
+  const grade = (isRest: (i: number) => boolean, full: 1 | 2 | 3): void => {
+    const names = T.filter((_, i) => isRest(i) && !particle[i]);
+    const R = names.length ? names : T.filter((_, i) => isRest(i));
     const g = G.length === 0 ? 1 : allPair(G, R) ? full : anyPair(G, R) ? 1 : 0;
     if (g > best) best = g;
   };
-  for (let k = 1; k <= T.length; k++) {
-    if (targets.includes(T.slice(T.length - k).join(""))) grade(T.slice(0, T.length - k), 3);
-    if (targets.includes(T.slice(0, k).join(""))) grade(T.slice(k), 2);
+  for (let k = 1; k <= n; k++) {
+    if (targets.includes(T.slice(n - k).join(""))) grade((i) => i < n - k, 3);
+    if (targets.includes(T.slice(0, k).join(""))) grade((i) => i >= k, 2);
   }
   // the surnames only share a token
-  const rest = T.filter((t) => !sig.includes(t));
-  if (G.length && rest.length < T.length) grade(rest, 1);
+  if (G.length && T.some((t) => sig.includes(t))) grade((i) => !sig.includes(T[i]), 1);
   return best;
 }

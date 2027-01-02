@@ -166,6 +166,28 @@ describe("joinLive", () => {
     expect(unjoined).toEqual([]);
     expect(Object.keys(patch)).toEqual(["0-0"]);
   });
+  it("a snapshot behind the feed: a weaker reading of a name does not take the record for another match", () => {
+    // Gauff has played Maria Timofeeva and now plays Tatjana Maria, a pairing this snapshot does not
+    // hold yet. "Maria T." IS Tatjana Maria; read surname-first it could be Timofeeva too, and her
+    // match with Gauff would be the only one holding both names.
+    const opens = snap("WTA",
+      [player("a", "Tatjana Maria"), player("b", "Maria Timofeeva"), player("c", "Coco Gauff")],
+      [match("0-0", "c", "b"), match("1-0", "c", null as unknown as string)]);
+    expect(joinLive(opens, [rec({ id: "r2", home: "Maria T.", away: "Gauff C.", stage: 2, sets: [[3, 2]] })])).toEqual({
+      patch: {}, unjoined: [{ id: "r2", stage: 2, home: "Maria T.", away: "Gauff C.", reason: "no-pairing" }],
+    });
+    // the same with a surname that only shares a token: "Martin A." is Andrej Martin, not Alberto Martin Lopez
+    const shares = snap("ATP",
+      [player("a", "Andrej Martin"), player("b", "Alberto Martin Lopez"), player("c", "Casper Ruud")],
+      [match("0-0", "c", "b"), match("1-0", "c", null as unknown as string)]);
+    expect(joinLive(shares, [rec({ id: "r2", home: "Ruud C.", away: "Martin A.", stage: 3, setsWon: [3, 0] })])).toEqual({
+      patch: {}, unjoined: [{ id: "r2", stage: 3, home: "Ruud C.", away: "Martin A.", reason: "no-pairing" }],
+    });
+    // with nobody better in the draw, the weaker reading is the player
+    const alone = snap("ATP", [player("b", "Alberto Martin Lopez"), player("c", "Casper Ruud")], [match("0-0", "c", "b")]);
+    expect(joinLive(alone, [rec({ id: "r1", home: "Ruud C.", away: "Martin A.", stage: 2 })]).patch["0-0"]!.flash)
+      .toEqual({ id: "r1", homeIsP1: true });
+  });
   it("reports why a live record found no match: a player the draw does not hold, or a pairing it does not hold", () => {
     const s = snap("ATP",
       [player("a", "Taylor Fritz"), player("b", "Alexander Zverev"), player("c", "Holger Rune"), player("d", "Casper Ruud")],

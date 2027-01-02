@@ -98,6 +98,20 @@ describe("flashNameMatch", () => {
     expect(grade("Pliskova Ka.", "K. Pliskova")).toBe(3);
     expect(grade("Garcia-Lopez G.", "G. García-López")).toBe(3);
   });
+  it("a particle is a given name when it opens the name or is hyphenated into one", () => {
+    expect(grade("Back D.", "Da-Yeon Back")).toBe(3);
+    expect(grade("Back D-Y.", "Da-Yeon Back")).toBe(3);
+    expect(grade("Kim Y-D.", "Young-Da Kim")).toBe(3);
+    expect(grade("Kim D.", "Kim Da-Bin")).toBe(2);
+    expect(grade("Back D.", "Da Yeon Back")).toBe(3);
+    expect(grade("Wu D.", "Di Wu")).toBe(3);
+    expect(grade("Wu D.", "Wu Di")).toBe(2);
+    // and still part of the surname as a word of its own further in: no sibling "D." of these
+    expect(grade("Minaur D.", "Alex de Minaur")).toBe(0);
+    expect(grade("Del Potro D.", "Juan Martín del Potro")).toBe(0);
+    expect(grade("Martin D.", "Juan de la Cruz Martin")).toBe(0);
+    expect(grade("Maria D.", "Maria de Souza")).toBe(0);
+  });
   it("reads a name held surname-first, one grade lower", () => {
     expect(grade("Lu Y-H.", "Lu Yen-Hsun")).toBe(2);
     expect(grade("Glatch A.", "Glatch A.")).toBe(2);
