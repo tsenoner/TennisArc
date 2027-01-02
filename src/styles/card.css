@@ -86,7 +86,11 @@ button.mc-name { align-self: stretch; }
 .road-rd { color: var(--dim); }
 .road-who { font-weight: 600; }
 .road-who.open { padding: 3px 0; color: var(--dim); font-weight: 500; white-space: normal; }
-.road-score { color: var(--dim); font-variant-numeric: tabular-nums; }
+/* how it went: the score, and under it how long it took. One above the other at every width: side by side
+   a five-set score would leave the rival's name no room, and the row has the height for both anyway. */
+.road-end { display: grid; justify-items: end; font-variant-numeric: tabular-nums; }
+.road-score { color: var(--dim); }
+.road-time { color: var(--dim); font-size: var(--fs-xs); }
 /* a win is ink and weight, a loss neither (and the row says which in words, for a screen reader) */
 .road.won .road-score { color: var(--text); font-weight: 600; }
 
