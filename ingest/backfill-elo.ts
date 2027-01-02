@@ -1,7 +1,7 @@
 import type { Tour } from "../src/model";
 import { runMain } from "./main-guard";
 import { TOURNEY } from "../src/names";
-import { applyHistoricalElo, computeRatingsAsOfSorted } from "./historical-elo";
+import { applyHistoricalElo, computeRatingsAsOfSorted, replayMeta } from "./historical-elo";
 import { loadEloRows, type EloMatchRow } from "./elo-rows";
 import { ELO_CONFIG } from "./elo-config";
 import { DATA_DIR, listSnapshots, readSnapshot, writeSnapshot, yearArgs } from "./snapshots";
@@ -68,6 +68,7 @@ async function main(): Promise<void> {
       console.log(`${file}: matched=${matched}/${matched + unmatched.length} (no change — skipped)`);
       continue;
     }
+    snap.tournament.eloMeta = replayMeta(cutoff);
     await writeSnapshot(file, snap);
     console.log(`${file}: cutoff=${cutoff} matched=${matched}/${matched + unmatched.length}`);
   }

@@ -1,6 +1,10 @@
 import type { Snapshot } from "../src/model";
 import { isUpcoming } from "../src/model";
 
+/** Has any match of the draw begun — is one in play, paused or over? */
+export const anyMatchBegun = (snap: Snapshot): boolean =>
+  Object.values(snap.matches).some((m) => !isUpcoming(m.status));
+
 /** The real draw entrants: every player id sitting in a round-0 slot, plus the subset whose
  *  first-round match hasn't been played yet. SofaScore fills later rounds with synthetic
  *  future-slot teams, so round 0 is the only round that names actual entrants. */
@@ -81,7 +85,7 @@ export const isOverdue = ({ nowSec, drawDueSec }: WindowClock): boolean => nowSe
  *     first two both go quiet and the guard would otherwise fall back to "benign" by default.
  */
 function underWay(snap: Snapshot, { nowSec, drawDueSec }: WindowClock): boolean {
-  if (Object.values(snap.matches).some((m) => !isUpcoming(m.status))) return true;
+  if (anyMatchBegun(snap)) return true;
   for (const id of snap.rounds[0]?.matchIds ?? []) {
     const t = snap.matches[id]?.scheduledStart;
     if (typeof t === "number" && t <= nowSec) return true;
