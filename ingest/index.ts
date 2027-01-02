@@ -5,6 +5,7 @@ import { openContext, fetchTournament, resolveSeasonId, fetchTeamCountry } from 
 import { normalizeCuptrees } from "./normalize";
 import { enrichMatch, carryForwardCountries, carryForwardSuspended, fillMissingCountries } from "./enrich";
 import { fetchElo, freezeElo } from "./elo";
+import { liveReplay } from "./elo-live";
 import { fetchPlayers, applyBirthdates } from "./players";
 import { writeManifest } from "./reindex";
 import { readSnapshot, writeSnapshot } from "./snapshots";
@@ -84,16 +85,33 @@ async function ingestTour(cfg: SlamConfig, tour: Tour, now: Date): Promise<Snaps
   }
 }
 
-/** Give the snapshot its ratings: the ones already published, and Tennis Abstract's board where
- *  `freezeElo` still lets it in. The board is *current* ratings only, so it is offered to an edition only
+/** Give the snapshot its ratings: the ones already published, then our own replay of the match history
+ *  (elo-live.ts) before the first ball, and Tennis Abstract's board only where `freezeElo` still lets it in
+ *  as the last resort. Replay and board are *current* ratings, so they are offered to an edition only
  *  while `now` is inside that edition's own window — the calendar year is not enough, since a backfill of
  *  January's slam in September would be stamped with September's ratings. */
 async function attachElo(snap: Snapshot, prior: Snapshot | null, label: string, now: Date): Promise<void> {
   const window = eventWindow(snap.tournament.slam, snap.tournament.year);
   const inWindow = window !== null && window.from <= now.getTime() && now.getTime() < window.to;
-  const { carried, board, reason, matched, unmatched } =
-    await freezeElo(snap, prior, { now, inWindow, loadBoard: () => fetchElo(snap.tour) });
+  const { carried, board, reason, matched, unmatched, replay, replayReason, replayMatched } = await freezeElo(snap, prior, {
+    now,
+    inWindow,
+    loadBoard: () => fetchElo(snap.tour),
+    loadReplay: (cutoff) => liveReplay(snap, now, cutoff),
+  });
   const kept = `${carried} rating(s) kept from the last snapshot`;
+  const meta = snap.tournament.eloMeta;
+  if (replay === "applied" || replay === "filled") {
+    console.log(`${label}: ELO ${replay} ${replayMatched} from our own replay as of ${meta?.asOf} — ${kept}`);
+    return;
+  }
+  if (replay === "fresh") { console.log(`${label}: ELO already replayed today (as of ${meta?.asOf}) — ${kept}`); return; }
+  // One warning that says why there is no replay and what stands in for it; the line after it is the
+  // fallback's own account, as it was before there was a replay.
+  if (replay === "unusable") {
+    const fallback = board === "applied" || board === "filled" ? "Tennis Abstract's board" : "the ratings already published";
+    console.warn(`${label}: ELO replay not used (${replayReason}) — falling back to ${fallback}`);
+  }
   if (board === "rejected") console.warn(`${label}: ELO board not used (${reason}) — ${kept}`);
   else if (board === "skipped") console.log(`${label}: ELO board not read (${reason}) — ${kept}`);
   else console.log(`${label}: ELO ${board} ${matched}/${matched + unmatched} from the board (${unmatched} unmatched) — ${kept}`);

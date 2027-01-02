@@ -82,10 +82,17 @@ export interface PlayerElo {
   grass: number | null;
 }
 
-/** Where a snapshot's ratings come from and the day they are from. `ta-board` is Tennis Abstract's weekly
- *  board, frozen once the first match began; `replay` is our own replay of the match history, stopped
- *  before the tournament. `asOf` is an ISO date ("YYYY-MM-DD"), null when it isn't known. */
-export interface EloMeta { source: "ta-board" | "replay"; asOf: string | null }
+/** Where a snapshot's ratings come from and the day they are from. `replay` is our own replay of the match
+ *  history, stopped before the tournament: every past edition, and since 2027 the one in play. `ta-board`
+ *  is Tennis Abstract's weekly board, frozen once the first match began: the live source until 2027, now
+ *  only the last resort. `asOf` is an ISO date ("YYYY-MM-DD"), null when it isn't known. */
+export interface EloMeta {
+  source: "ta-board" | "replay";
+  asOf: string | null;
+  /** The day (UTC) the ingest last replayed the ratings of a tournament that has not begun; it replays
+   *  them once a day until the first match, so the last results before it are in. Absent on a backfill. */
+  computed?: string;
+}
 
 export interface Player {
   id: string;
