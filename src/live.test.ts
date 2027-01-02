@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { overlayLive, applyLivePatch, fetchLive, fetchPbp, samePatch } from "./live";
+import { joinLive, overlayLive, applyLivePatch, fetchLive, fetchPbp, samePatch } from "./live";
 import { match as entityMatch, player as entity } from "./fixtures/entities";
 import type { LiveRecord, Match, Player, Snapshot } from "./model";
 
@@ -95,6 +95,88 @@ describe("overlayLive", () => {
       [player("a", "Taylor Fritz"), player("b", "Alexander Zverev"), player("c", "Tommy Fritz"), player("d", "Andrey Zverev")],
       [match("0-0", "a", "b"), match("0-1", "c", "d")]);
     expect(overlayLive(s, [rec({ home: "Fritz T.", away: "Zverev A.", stage: 2, setsWon: [1, 0], sets: [[6, 0]] })])).toEqual({});
+  });
+  it("joins the name shapes of #185 — two initials, a later given name, a longer Flashscore surname", () => {
+    const s = snap("ATP",
+      [player("a", "Tomas Martin Etcheverry"), player("b", "Jacob Fearnley"), player("c", "Juan Manuel Cerundolo"),
+        player("d", "Daniel Merida"), player("e", "Adolfo Daniel Vallejo"), player("f", "Roberto Bautista Agut")],
+      [match("0-0", "a", "b"), match("0-1", "c", "d"), match("0-2", "e", "f")]);
+    const { patch, unjoined } = joinLive(s, [
+      rec({ id: "l6aGFapo", home: "Etcheverry T. M.", away: "Fearnley J.", stage: 2, setsWon: [1, 0], sets: [[6, 3], [4, 2]], srv: 1 }),
+      rec({ id: "y", home: "Merida Aguilar D.", away: "Cerundolo J. M.", stage: 2, sets: [[1, 2]] }),
+      rec({ id: "z", home: "Bautista Agut R.", away: "Vallejo D.", stage: 3, setsWon: [3, 0], sets: [[6, 1], [6, 1], [6, 1]] }),
+    ]);
+    expect(unjoined).toEqual([]);
+    expect(patch["0-0"]).toEqual({
+      status: "live", score: [{ p1: 6, p2: 3 }, { p1: 4, p2: 2 }], flash: { id: "l6aGFapo", homeIsP1: true }, serving: "p1",
+    });
+    expect(patch["0-1"]).toMatchObject({ status: "live", score: [{ p1: 2, p2: 1 }], flash: { id: "y", homeIsP1: false } });
+    expect(patch["0-2"]).toMatchObject({ status: "finished", winner: "p2" });
+  });
+  it("tells siblings apart by their initial, each onto their own match and the right way round", () => {
+    const s = snap("ATP",
+      [player("a", "Francisco Cerundolo"), player("b", "Juan Manuel Cerundolo"), player("c", "Casper Ruud"), player("d", "Holger Rune")],
+      [match("0-0", "a", "c"), match("0-1", "d", "b"), match("1-0", "a", "b")]);
+    const { patch, unjoined } = joinLive(s, [
+      rec({ id: "f", home: "Ruud C.", away: "Cerundolo F.", stage: 2 }),
+      rec({ id: "jm", home: "Cerundolo J. M.", away: "Rune H.", stage: 2 }),
+      rec({ id: "bros", home: "Cerundolo J. M.", away: "Cerundolo F.", stage: 2 }),
+    ]);
+    expect(unjoined).toEqual([]);
+    expect(patch["0-0"]!.flash).toEqual({ id: "f", homeIsP1: false });
+    expect(patch["0-1"]!.flash).toEqual({ id: "jm", homeIsP1: false });
+    expect(patch["1-0"]!.flash).toEqual({ id: "bros", homeIsP1: false });
+  });
+  it("settles a namesake by who is across the net", () => {
+    // two players answer to "Zverev A."; only one of them is playing a Fritz
+    const s = snap("ATP",
+      [player("a", "Taylor Fritz"), player("b", "Alexander Zverev"), player("c", "Holger Rune"), player("d", "Andrey Zverev")],
+      [match("0-0", "a", "b"), match("0-1", "c", "d")]);
+    const { patch, unjoined } = joinLive(s, [
+      rec({ id: "x", home: "Fritz T.", away: "Zverev A.", stage: 2 }),
+      rec({ id: "y", home: "Zverev A.", away: "Rune H.", stage: 2 }),
+    ]);
+    expect(unjoined).toEqual([]);
+    expect(patch["0-0"]!.flash).toEqual({ id: "x", homeIsP1: true });
+    expect(patch["0-1"]!.flash).toEqual({ id: "y", homeIsP1: false });
+  });
+  it("joins NOTHING when the pair cannot settle it, and says so", () => {
+    // both sides have a namesake, and the namesakes are playing each other too
+    const twins = snap("ATP",
+      [player("a", "Taylor Fritz"), player("b", "Alexander Zverev"), player("c", "Tommy Fritz"), player("d", "Andrey Zverev")],
+      [match("0-0", "a", "b"), match("0-1", "c", "d")]);
+    expect(joinLive(twins, [rec({ id: "x", home: "Fritz T.", away: "Zverev A.", stage: 2 })])).toEqual({
+      patch: {}, unjoined: [{ id: "x", stage: 2, home: "Fritz T.", away: "Zverev A.", reason: "ambiguous" }],
+    });
+    // namesakes meeting each other: the match is certain, which side is home is not
+    const mirror = snap("ATP", [player("a", "Alexander Zverev"), player("b", "Andrey Zverev")], [match("0-0", "a", "b")]);
+    expect(joinLive(mirror, [rec({ id: "y", home: "Zverev A.", away: "Zverev A.", stage: 2 })])).toEqual({
+      patch: {}, unjoined: [{ id: "y", stage: 2, home: "Zverev A.", away: "Zverev A.", reason: "ambiguous" }],
+    });
+  });
+  it("prefers the full reading over a weaker one before calling a record ambiguous", () => {
+    // "Martin A." reads fully as Andrej Martin, and only weakly (a shared token) as nobody else here
+    const s = snap("ATP",
+      [player("a", "Andrej Martin"), player("b", "Casper Ruud"), player("c", "Alberto Martin Lopez"), player("d", "Christian Ruud")],
+      [match("0-0", "a", "b"), match("0-1", "c", "d")]);
+    const { patch, unjoined } = joinLive(s, [rec({ id: "x", home: "Martin A.", away: "Ruud C.", stage: 2 })]);
+    expect(unjoined).toEqual([]);
+    expect(Object.keys(patch)).toEqual(["0-0"]);
+  });
+  it("reports why a live record found no match: a player the draw does not hold, or a pairing it does not hold", () => {
+    const s = snap("ATP",
+      [player("a", "Taylor Fritz"), player("b", "Alexander Zverev"), player("c", "Holger Rune"), player("d", "Casper Ruud")],
+      [match("0-0", "a", "b"), match("0-1", "c", "d"), match("1-0", "a", null as unknown as string)]);
+    const { patch, unjoined } = joinLive(s, [
+      rec({ id: "q", home: "Nobody X.", away: "Fritz T.", stage: 2 }),
+      rec({ id: "r", home: "Fritz T.", away: "Rune H.", stage: 3 }), // the next round, which this snapshot has not paired yet
+      rec({ id: "s", home: "Ruud C.", away: "Rune H.", stage: 1 }),   // scheduled: not in play, so not a miss
+    ]);
+    expect(patch).toEqual({});
+    expect(unjoined).toEqual([
+      { id: "q", stage: 2, home: "Nobody X.", away: "Fritz T.", reason: "unknown-player" },
+      { id: "r", stage: 3, home: "Fritz T.", away: "Rune H.", reason: "no-pairing" },
+    ]);
   });
   it("stamps flash/orientation/serving on a live patch", () => {
     // reuse the Alcaraz/Sinner snapshot (home = p1's short name), adding srv

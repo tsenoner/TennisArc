@@ -1,6 +1,6 @@
 // Everything the app fetches on its own clock: the manifest, the snapshot on screen, the live overlay.
 import { fetchIndex, fetchSnapshot } from "../api";
-import { fetchLive, overlayLive, samePatch } from "../live";
+import { fetchLive, joinLive, samePatch, type UnjoinedRecord } from "../live";
 import { otherTour, type LiveRecord, type Snapshot } from "../model";
 import { pickSlam, statusFor } from "../slams";
 import { currentSnap, drawKey, isLiveView, type AppState, type DrawRef } from "./state";
@@ -98,12 +98,30 @@ export function createDataLoop(
     return p;
   };
 
+  /** A feed match that is in play or over and found no match in the draw is a live score the card
+   *  never gets (#185), so it is said out loud — the count and the names, once per change and not
+   *  once per poll. A `no-pairing` miss is routine for a few minutes (the feed is ahead of a
+   *  30-minute snapshot); an `unknown-player` or `ambiguous` one is a name the join cannot read. */
+  const reported = new Map<string, string>();
+  const reportUnjoined = (key: string, unjoined: UnjoinedRecord[]): void => {
+    const sig = unjoined.map((u) => `${u.id}:${u.reason}`).sort().join(",");
+    if (sig === (reported.get(key) ?? "")) return;
+    reported.set(key, sig);
+    if (!unjoined.length) return;
+    const live = unjoined.filter((u) => u.stage === 2).length;
+    console.warn(
+      `[live] ${unjoined.length} feed match(es) found no match in the ${key} draw (${live} in play): ` +
+        unjoined.map((u) => `${u.home} – ${u.away} [${u.reason}]`).join("; "),
+    );
+  };
+
   /** Join live records onto the draw they were fetched for. Returns whether the screen has to change:
    *  records that land after a view switch are dropped. */
   const storeOverlay = (key: string, records: LiveRecord[]): boolean => {
     const snap = state.snapshots[key];
     if (!snap || key !== drawKey(state)) return false;
-    const patch = overlayLive(snap, records, Math.floor(Date.now() / 1000));
+    const { patch, unjoined } = joinLive(snap, records, Math.floor(Date.now() / 1000));
+    reportUnjoined(key, unjoined);
     if (samePatch(state.livePatch[key] ?? {}, patch)) return false;
     state.livePatch[key] = patch;
     return true;
