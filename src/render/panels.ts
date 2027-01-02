@@ -104,7 +104,7 @@ export function renderChampionLine(s: Snapshot): string {
 }
 
 /** The attributes that make a button a player row: a press pins them, hovering lights their path. */
-const playerRow = (id: string, cls: string, pinned: string | null): string =>
+export const playerRow = (id: string, cls: string, pinned: string | null): string =>
   `class="${cls}${pinned === id ? " row-pinned" : ""}" data-action="player" data-player="${escapeHtml(id)}" ` +
   `data-occupant="${escapeHtml(id)}" aria-pressed="${pinned === id}"`;
 

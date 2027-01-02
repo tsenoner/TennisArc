@@ -5,8 +5,11 @@ export type EntryType = "Q" | "WC" | "LL" | "PR" | "SE" | "ALT" | null;
 export const ENTRY_WORDS: Record<NonNullable<EntryType>, string> = {
   Q: "qualifier", WC: "wild card", LL: "lucky loser", PR: "protected ranking", SE: "special exempt", ALT: "alternate",
 };
+/** A `bye` is a first-round slot with one player and nobody to play: a small draw sits on the sheet of the
+ *  next power of two (28 players on a sheet of 32), and the seeds with no opponent go through unplayed. It
+ *  is decided (its `winner` is the player it holds) but nothing happened: no score, no time, no loser. */
 export type MatchStatus =
-  | "notstarted" | "scheduled" | "live" | "suspended" | "finished" | "retired" | "walkover";
+  | "notstarted" | "scheduled" | "live" | "suspended" | "finished" | "retired" | "walkover" | "bye";
 
 /** The in-progress statuses: a match being played, or one paused mid-play (rain/bad light/curfew).
  *  Both accrue provisional time and read as "in progress" to the time leaderboard and the slam-status
@@ -230,6 +233,25 @@ export interface LiveRecord {
  *  by api/_flashscore.ts, fetched through /api/pbp by src/live.ts, rendered verbatim. */
 export interface CurrentGame { home: string; away: string }
 
+/** How much a tournament counts, highest first. Absent on a snapshot or a manifest entry written before the
+ *  tour's other events were ingested, where it can only be a Grand Slam: read it through `tierOf`. */
+export type Tier = "slam" | "finals" | "1000" | "500" | "250";
+export const TIERS: readonly Tier[] = ["slam", "finals", "1000", "500", "250"];
+export const tierOf = (t: { tier?: Tier }): Tier => t.tier ?? "slam";
+
+/** One match of the qualifying competition that fed a main draw. Its players are written out, not
+ *  referenced: most of them never reach the main draw, so they are not in `players`. `id` is set for the
+ *  ones who did (the qualifiers and lucky losers), and is then their key in `players`. */
+export interface QualifyingSide { id: string | null; name: string; country: string; seed: number | null }
+export interface QualifyingMatch {
+  round: number;               // 1 = first qualifying round … `rounds` = the final round, whose winner qualifies
+  rounds: number;              // how many qualifying rounds this event played
+  winner: QualifyingSide; loser: QualifyingSide;
+  status: "finished" | "retired" | "walkover";
+  score: SetScore[] | null;    // from the WINNER's side: p1 is the winner
+  durationSec: number | null;
+}
+
 export interface Round {
   index: number;
   name: string;               // "Round of 128" … "Final"
@@ -244,9 +266,22 @@ export interface Snapshot {
   tournament: {
     slam: string; name: string; year: number; surface: string;
     sofaUniqueTournamentId: number; sofaSeasonId: number; drawSize: number;
+    /** The event's tier; absent on a Grand Slam snapshot written before the other tiers existed (`tierOf`). */
+    tier?: Tier;
+    /** Sets a match is played over; absent = 5 for the men at a Grand Slam, 3 everywhere else (`bestOfSets`). */
+    bestOf?: 3 | 5;
+    /** The first and last day of play, ISO "YYYY-MM-DD"; absent where the source doesn't say. */
+    start?: string; end?: string;
+    indoor?: boolean;
+    /** Where the order of the lines on the sheet came from. "rebuilt": the source lists results but not
+     *  draw positions, so who met whom in every round is exact and the top-to-bottom order is a
+     *  reconstruction (seeds placed where the rules put them). Absent = the order is the real draw sheet's. */
+    drawOrder?: "rebuilt";
     /** Absent on snapshots written before it existed: read a stored snapshot's through `eloProvenance`. */
     eloMeta?: EloMeta;
   };
+  /** The qualifying competition, where the source has it; absent otherwise (never an empty list). */
+  qualifying?: QualifyingMatch[];
   players: Record<string, Player>;
   matches: Record<string, Match>;
   rounds: Round[];
@@ -263,6 +298,13 @@ export interface AvailableSlam {
   status: SlamStatus;
   generatedAt: string;
   drawSize: number;
+  /** Absent on a manifest written before the other tiers existed: a Grand Slam (`tierOf`). */
+  tier?: Tier;
+  /** The first and last day of play, ISO "YYYY-MM-DD": what orders a season's events. Absent on a manifest
+   *  entry for a Grand Slam written before they existed. */
+  start?: string; end?: string;
+  /** The winner's full name once the final is decided: what a list of past editions shows. */
+  champion?: string;
 }
 
 export interface SlamIndex {
@@ -278,6 +320,10 @@ export const roundNames = (rounds: Round[]): Round[] => rounds.map((r, i) => {
   const players = 2 ** (rounds.length - i);
   return { ...r, name: ROUND_NAME[players] ?? `Round of ${players}` };
 });
+
+/** Sets a match of this draw is played over. */
+export const bestOfSets = (s: Pick<Snapshot, "tour" | "tournament">): 3 | 5 =>
+  s.tournament.bestOf ?? (s.tour === "ATP" && tierOf(s.tournament) === "slam" ? 5 : 3);
 
 /** Canonical per-slam snapshot path under the data root, shared by ingest (writer) and app (reader). */
 export function snapshotPath(tour: Tour, year: number, slam: string): string {

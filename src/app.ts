@@ -211,6 +211,10 @@ export function createApp(root: HTMLElement): () => void {
       state.selectedCountry = state.selectedCountry === country ? undefined : country;
       closeCard(); // one player's lit path would dim the nation just picked
     },
+    "toggle-qualifying"() {
+      state.qualifyingOpen = !state.qualifyingOpen;
+      draw();
+    },
     theme() {
       state.theme = nextTheme(state.theme);
       applyTheme(state.theme); saveTheme(state.theme);
