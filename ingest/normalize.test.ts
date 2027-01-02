@@ -144,6 +144,21 @@ describe("normalizeCuptrees — winner-of slots (\"WSF1 — WSF2\")", () => {
   });
 });
 
+describe("normalizeCuptrees — round names", () => {
+  it("writes the one set of names, whatever the feed called the rounds that season", () => {
+    const eras = [
+      ["R128", "1/32", "1/16", "1/8", "Quarterfinals", "Semifinals", "Final"],
+      ["R128", "R64", "R32", "R16", "Quarterfinals", "Semifinals", "Final"],
+      ["Round of 128", "Round of 64", "Round of 32", "Round of 16", "Quarterfinal", "Semifinal", "Final"],
+    ];
+    for (const era of eras) {
+      const cup = { cupTrees: [{ rounds: era.map((description) => ({ description, blocks: [] })) }] };
+      expect(normalizeCuptrees(cup as never, meta).rounds.map((r) => r.name))
+        .toEqual(["Round of 128", "Round of 64", "Round of 32", "Round of 16", "Quarterfinal", "Semifinal", "Final"]);
+    }
+  });
+});
+
 describe("collectEventIds", () => {
   const side = (id: number, name: string) => ({ order: id % 2 === 0 ? 2 : 1, winner: false, team: { id, name, slug: name.toLowerCase() } });
   // one block per case, all in a single round

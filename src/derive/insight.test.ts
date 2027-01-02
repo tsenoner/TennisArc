@@ -162,3 +162,82 @@ describe("a slot nobody holds yet", () => {
     expect(knownPlayer(s, "nobody")).toBeNull();
   });
 });
+
+describe("matchInsight — time on court in the whole draw", () => {
+  // every expectation is read off the fixture: its durations come from one seeded stream
+  const s = makeSyntheticSnapshot({ tour: "ATP", drawSize: 8, seed: 3 });
+  const sec = (id: string) => s.matches[id].durationSec!;
+  const court = (id: string, over: object = {}, snap = s) =>
+    matchInsight(snap, { ...snap.matches[id], ...over }, 0).courtTime;
+  /** The match a side of `id` came through in the round before. */
+  const feeder = (id: string, side: "p1" | "p2") =>
+    Object.values(s.matches).find((m) => m.nextMatchId === id && (m.p1 === s.matches[id][side] || m.p2 === s.matches[id][side]))!;
+
+  it("a played match: each side's time through it, its own length included", () => {
+    expect(court("0-0")).toEqual({ before: false, p1: { sec: sec("0-0"), provisional: false }, p2: { sec: sec("0-0"), provisional: false } });
+    const [a, b] = [feeder("1-0", "p1"), feeder("1-0", "p2")];
+    expect(court("1-0")).toEqual({
+      before: false,
+      p1: { sec: a.durationSec! + sec("1-0"), provisional: false }, p2: { sec: b.durationSec! + sec("1-0"), provisional: false },
+    });
+  });
+  it("a match still to come: each side's time before it", () => {
+    const [a, b] = [feeder("1-0", "p1"), feeder("1-0", "p2")];
+    expect(court("1-0", { status: "scheduled", winner: null, score: null, durationSec: null })).toEqual({
+      before: true, p1: { sec: a.durationSec!, provisional: false }, p2: { sec: b.durationSec!, provisional: false },
+    });
+  });
+  it("a first-round match still to come has nothing to say: nobody has played", () => {
+    expect(court("0-0", { status: "scheduled", winner: null, score: null, durationSec: null })).toBeNull();
+    expect(court("0-0", { status: "notstarted", winner: null, score: null, durationSec: null })).toBeNull();
+  });
+  it("a walkover adds nothing, whatever a feed sent along: no set minutes on its card, no time on anyone's line", () => {
+    const walked = structuredClone(s), a = feeder("1-0", "p1"), b = feeder("1-0", "p2");
+    // the feeder of one side, recorded as a walkover with a length and set minutes still on it
+    walked.matches[a.id] = { ...walked.matches[a.id], status: "walkover", durationSec: 5000, setSec: [2500, 2500], wasSuspended: false };
+    const own = matchInsight(walked, walked.matches[a.id], 0);
+    expect(own).toMatchObject({ status: "walkover", score: null, durationSec: null, setSec: null, courtTime: null });
+    // the next match's line counts the time that was played and nothing of the walkover
+    expect(court("1-0", {}, walked)).toEqual({
+      before: false, p1: { sec: sec("1-0"), provisional: false }, p2: { sec: b.durationSec! + sec("1-0"), provisional: false },
+    });
+    // a retirement with the same on it was played: its minutes stand
+    walked.matches[a.id] = { ...walked.matches[a.id], status: "retired" };
+    expect(matchInsight(walked, walked.matches[a.id], 0)).toMatchObject({ durationSec: 5000, setSec: walked.matches[a.id].score!.length === 2 ? [2500, 2500] : null });
+    expect(court("1-0", {}, walked)!.p1).toEqual({ sec: 5000 + sec("1-0"), provisional: false });
+  });
+  it("leaves out a side with no time: one who came through on a walkover, or a slot nobody holds", () => {
+    const upcoming = { status: "scheduled", winner: null, score: null, durationSec: null } as const;
+    const walked = structuredClone(s), a = feeder("1-0", "p1");
+    walked.matches[a.id] = { ...walked.matches[a.id], status: "walkover", durationSec: null, score: null };
+    const got = court("1-0", upcoming, walked)!;
+    expect(got.p1).toBeNull();
+    expect(got.p2).toEqual({ sec: feeder("1-0", "p2").durationSec!, provisional: false });
+    expect(court("1-0", { ...upcoming, p1: null })!.p1).toBeNull();
+    // both on a walkover: no line at all
+    const b = feeder("1-0", "p2");
+    walked.matches[b.id] = { ...walked.matches[b.id], status: "walkover", durationSec: null, score: null };
+    expect(court("1-0", upcoming, walked)).toBeNull();
+  });
+  it("marks a sum provisional from the round of the estimate on, and not before it", () => {
+    const est = structuredClone(s), a = feeder("1-0", "p1");
+    est.matches[a.id] = { ...est.matches[a.id], durationProvisional: true };
+    expect(court("1-0", {}, est)).toMatchObject({ p1: { provisional: true }, p2: { provisional: false } });
+    const late = structuredClone(s);
+    late.matches["1-0"] = { ...late.matches["1-0"], durationProvisional: true };
+    expect(court(a.id, {}, late)).toMatchObject({ p1: { provisional: false }, p2: { provisional: false } });
+    expect(court("1-0", {}, late)).toMatchObject({ p1: { provisional: true }, p2: { provisional: true } });
+  });
+  it("a match in play counts as it stands, and is provisional", () => {
+    const live = structuredClone(s), a = feeder("1-0", "p1");
+    live.matches["1-0"] = { ...live.matches["1-0"], status: "live", winner: null, durationSec: 1800, durationProvisional: true };
+    expect(court("1-0", {}, live)).toMatchObject({ before: false, p1: { sec: a.durationSec! + 1800, provisional: true } });
+  });
+  it("says nothing of a side whose sum would undercount: a played match of theirs has no time on record", () => {
+    const gap = structuredClone(s), a = feeder("1-0", "p1");
+    gap.matches[a.id] = { ...gap.matches[a.id], durationSec: null };
+    const got = court("1-0", {}, gap)!;
+    expect(got.p1).toBeNull();
+    expect(got.p2).not.toBeNull();
+  });
+});

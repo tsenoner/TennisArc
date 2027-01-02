@@ -34,6 +34,39 @@ describe("enrichMatch", () => {
     expect(pl["101"].country).toBe("FRA");
   });
 
+  it("keeps each set's seconds for a match that is over and cleanly timed, in set order", () => {
+    const m = enrichMatch(baseMatch(), eventSample, null, players(), 0);
+    expect(m.setSec).toEqual([1822, 2463, 3450]);
+    expect(m.setSec!.reduce((a, b) => a + b, 0)).toBe(m.durationSec); // the total is still their plain sum
+    // a retirement stopped inside its last set: the feed still timed what was played of it
+    const retired = { ...eventSample, status: { code: 92, description: "Retired", type: "finished" } };
+    expect(enrichMatch(baseMatch(), retired, null, players(), 0).setSec).toEqual([1822, 2463, 3450]);
+  });
+
+  it("keeps no set times where a stoppage sits inside one: the healed total is an estimate of the whole", () => {
+    const ev = { ...eventSample, time: { period1: 2546, period2: 3217, period3: 65336 } };
+    const m = enrichMatch(baseMatch(), ev, null, players(), 0);
+    expect(m.durationSec).not.toBeNull();
+    expect(m.setSec).toBeUndefined();
+    expect(JSON.parse(JSON.stringify(m))).not.toHaveProperty("setSec"); // and the snapshot has no such key
+  });
+
+  it("keeps no set times with a hole in them: a set the feed did not time, or timed as nothing", () => {
+    const sets = (time: Record<string, number>) => enrichMatch(baseMatch(), { ...eventSample, time }, null, players(), 0).setSec;
+    expect(sets({ period1: 1822, period3: 3450 })).toBeUndefined();            // the second set is missing
+    expect(sets({ period1: 1822, period2: 0, period3: 3450 })).toBeUndefined(); // timed as nothing
+    expect(sets({ period1: 1822, period2: 2463 })).toBeUndefined();            // three sets played, two timed
+    expect(sets({})).toBeUndefined();
+    // every set over the single-set ceiling: the total is not trusted, so neither are its parts
+    expect(sets({ period1: 12000, period2: 11760, period3: 11000 })).toBeUndefined();
+  });
+
+  it("keeps no set times while a match is not over", () => {
+    const nowSec = liveEventSample.startTimestamp + 1800;
+    const live = { ...liveEventSample, time: { period1: 1700 } };
+    expect(enrichMatch(baseMatch({ status: "live", winner: null }), live, null, players(), nowSec).setSec).toBeUndefined();
+  });
+
   it("recovers a finished duration from the un-suspended sets instead of nulling the whole match", () => {
     // set 3 spanned an overnight curfew suspension (65 336s ≈ 18h); sets 1–2 are normal. The healed
     // duration estimates set 3 as the mean of the clean sets — so the finished match shows real time.

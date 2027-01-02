@@ -18,7 +18,7 @@ const TO_COME: Match | undefined = Object.values(MID.matches).find((m) => m.stat
 const WALKOVER = "3-2";
 function walkedOver(): Snapshot {
   const s = seed();
-  Object.assign(s.matches[WALKOVER], { status: "walkover", score: [{ p1: 0, p2: 0 }], durationSec: 5400, durationProvisional: false, stats: null });
+  Object.assign(s.matches[WALKOVER], { status: "walkover", score: [{ p1: 0, p2: 0 }], durationSec: 5400, durationProvisional: false, setSec: [5400], stats: null });
   return s;
 }
 
@@ -84,7 +84,11 @@ for (const screen of ["se", "lap"] as const) {
       await expect(end).toHaveText("w/o");
       await expect(end).toHaveAttribute("aria-label", "walkover");
       await expect(card.locator(".mc-stats"), "counts of a match with no play").toHaveCount(0);
-      expect(await card.innerText(), "the card of a walkover: no length of play").not.toMatch(/\d+h|\d+m\b/);
+      await expect(card.locator(".mc-times"), "minutes of sets that were not played").toHaveCount(0);
+      // no length of its own: the one line with times on it is each player's time in the rounds before
+      // (that the walkover adds nothing to it is src/derive/insight.test.ts's to show)
+      const said = await card.evaluate((el) => [...el.children].filter((c) => !c.matches(".mc-court")).map((c) => (c as HTMLElement).innerText).join("\n"));
+      expect(said, "the card of a walkover, its on-court line aside: no length of play").not.toMatch(/\d+h|\d+m\b/);
       // the road of the player who withdrew says it too, and gives no score
       await card.locator(`.mc-name[data-player="${lost}"]`).click();
       await settled(page);

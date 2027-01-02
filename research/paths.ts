@@ -1,11 +1,12 @@
 import { resolve } from "node:path";
+import { eloCacheDir } from "../ingest/elo-rows";
 
 // Where the offline Elo and ranking-points research keeps its data. Scripts run from the repo root.
 const at = (path: string): string => resolve(process.cwd(), path);
 
-/** Season CSVs, 1968 to today. Never delete them: Sackmann's repos went 404 in July 2026, so the WTA files
- *  can't be downloaded again. */
-export const CSV_CACHE = at("ingest/.cache/elo");
+/** Season CSVs, 1968 to today: the cache the shipped engine reads too, so ELO_CACHE_DIR moves both. Never
+ *  delete them: Sackmann's repos went 404 in July 2026, so the WTA files can't be downloaded again. */
+export const CSV_CACHE = eloCacheDir();
 
 /** Archived Tennis Abstract pages: the monthly set unpacked from the committed tarball, and the dense set. */
 export const WAYBACK_TARBALL = at("data/wayback/ta-elo-boards-2016-2026.tar.gz");

@@ -55,7 +55,19 @@ strength is the whole point.
   of the un-captured 2025-03-17 → 2025-05-26 window), *not* by match date — the recompute was retroactive. This
   one finding lifted ATP W/L-exact from 65% to **95%** across all years and reconciles the earlier full-board
   note ("RET/WO not counted", derived from 2016–2024 data) with the 2026 boards.
+- **WTA tour level includes Sackmann's level `W`.** The WTA 250/500 events he tags `W` (Eastbourne,
+  Strasbourg, Bad Homburg, Cleveland…) are tour level, so their qualifying counts. With `W` missing from the
+  tour-level set, that qualifying was dropped and ~180 board players came out wrong (among them a top-100
+  cluster: Giorgi, Putintseva, Tomljanovic). Adding it lifts WTA W/L-exact **66.9% → 68.3%** with no board
+  regressing. Counting ITF ≥ $50K qualifying, counting walkovers, or dropping the Olympics each make it worse
+  (grid-tested), so the rule is otherwise at its optimum. It lives in `yeloScope` in
+  `research/elo/yelo-fit.ts`.
 - **NOT counted:** Challenger/ITF *qualifying* (except WTA-125 qual), pure walkovers, sub-$50K ITF, Olympics.
+- **This qualifying rule is the yElo fit's alone; the shipped career-Elo engine does not apply it** (#34).
+  Its corpus (`keepForEloScope` in `ingest/elo-rows.ts`) keeps every qualifying round, ATP Challenger and
+  WTA ITF qualifying included. The rule above was fitted against the yElo boards' W/L columns, which shows
+  what the *season* board counts; it has not been tested against the career boards, and applying it there
+  would change every published rating. Until someone tests it, the two scopes differ on purpose.
 - A season is attributed by a tournament's **end year**, so late-December season-openers (United Cup,
   Brisbane, Hong Kong) count in the **new** year, as TA does.
 

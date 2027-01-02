@@ -1,5 +1,5 @@
 import type { EntryType, Match, MatchStatus, Player, Round, Snapshot, Tour } from "../src/model";
-import { ENTRY_WORDS, PLACEHOLDER_TEAM_NAME, isUpcoming } from "../src/model";
+import { ENTRY_WORDS, PLACEHOLDER_TEAM_NAME, isUpcoming, roundNames } from "../src/model";
 
 export interface TournamentMeta {
   tour: Tour; slam: string; name: string; year: number; surface: string;
@@ -137,6 +137,8 @@ export function normalizeCuptrees(cup: SofaCuptrees, meta: TournamentMeta): Snap
       slam: meta.slam, name: meta.name, year: meta.year, surface: meta.surface,
       sofaUniqueTournamentId: meta.sofaUniqueTournamentId, sofaSeasonId: meta.sofaSeasonId, drawSize: meta.drawSize,
     },
-    players, matches, rounds: roundList,
+    // The feed's own round names change with the season ("R64", "1/32", "Round of 64"): write the one set
+    // the app reads them as, so no snapshot carries a spelling the next one doesn't (#205).
+    players, matches, rounds: roundNames(roundList),
   };
 }

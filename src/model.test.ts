@@ -99,6 +99,10 @@ describe("setTiebreak", () => {
     ["player 1 won past 7: the margin is two", { p1: 7, p2: 6, tb: 10 }, { loser: 8 }],
     ["player 1 won with 7: the loser had 0 to 5, unknown", { p1: 7, p2: 6, tb: 7 }, { loser: null }],
     ["both sides stored", { p1: 7, p2: 6, tb: 7, tb2: 3 }, { loser: 3 }],
+    // only player 2's points stored (a set turned round by ingest/repair.ts): the same rules, seen from the other side
+    ["player 2 lost it: their points are the ones stored", { p1: 7, p2: 6, tb2: 4 }, { loser: 4 }],
+    ["player 2 won past 7: the margin is two", { p1: 6, p2: 7, tb2: 10 }, { loser: 8 }],
+    ["player 2 won with 7: the loser had 0 to 5, unknown", { p1: 6, p2: 7, tb2: 7 }, { loser: null }],
     ["neither side stored", { p1: 7, p2: 6 }, { loser: null }],
     ["no tiebreak", { p1: 7, p2: 5 }, null],
     ["still being played", { p1: 6, p2: 6, tb: 3, tb2: 2 }, null],
@@ -115,6 +119,11 @@ describe("setTiebreak", () => {
     ["past 10 the margin is two there as well", [A, B, { ...OLD, tb: 12 }], 10],
     ["and a stored answer is never doubted", [A, B, { ...OLD, tb2: 3 }], 3],
   ] as const)("%s", (_n, score, loser) => expect(setTiebreak([...score], score.findIndex((s) => s.p2 === 6 && s.p1 === 7))).toEqual({ loser }));
+
+  it("doubts a deciding set won with 10 whichever player's points are the ones stored", () => {
+    expect(setTiebreak([A, B, { p1: 6, p2: 7, tb2: 10 }], 2)).toEqual({ loser: null });
+    expect(setTiebreak([B, { p1: 6, p2: 7, tb2: 10 }, A], 1)).toEqual({ loser: 8 });
+  });
 });
 
 describe("a slot code is not a player", () => {

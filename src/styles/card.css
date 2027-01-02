@@ -40,6 +40,11 @@ button.mc-name { align-self: stretch; }
 .mc-set { min-width: 26px; padding: 0 0 0 10px; text-align: right; font-size: 20px; color: var(--dim); }
 .mc-set.won { color: var(--text); font-weight: 700; }
 .mc-set sup { font-size: 11px; font-weight: 500; vertical-align: 7px; line-height: 0; }
+/* how long each set took, under its games: a line to look up, so it is small and dim and no taller than its
+   text. The row may never make a column wider, or the two names would pay for it: its figures are minutes
+   alone ("64"), and they have the whole of their column, the room between two sets included. */
+.mc-times th, .mc-times td { padding: 5px 0; color: var(--dim); font-size: var(--fs-xs); font-weight: 500; }
+.mc-times td { text-align: right; line-height: 1.25; white-space: nowrap; }
 .mc-won .mc-name { font-weight: 800; }
 /* the loser recedes twice over: dimmer, and no longer bold (the winner has the weight and the tick) */
 .mc-lost .mc-name { color: var(--dim); font-weight: 400; }
@@ -61,6 +66,9 @@ button.mc-name { align-self: stretch; }
 
 .match-card p { font-size: var(--fs-s); color: var(--dim); }
 .match-card .mc-score + p { margin-top: 8px; }
+/* each player's name stays with their time: the line breaks between the two, not inside one */
+.mc-court { font-variant-numeric: tabular-nums; }
+.mc-court span { display: inline-block; }
 .mc-fav.upset b { color: var(--upset); }
 .mc-stats { display: grid; gap: 10px; margin-top: 12px; font-variant-numeric: tabular-nums; }
 .mc-stat { display: grid; grid-template: "a l b" auto "t t t" auto / 40px 1fr 40px; row-gap: 4px; align-items: baseline; font-size: var(--fs-s); }
@@ -81,7 +89,11 @@ button.mc-name { align-self: stretch; }
 .road-rd { color: var(--dim); }
 .road-who { font-weight: 600; }
 .road-who.open { padding: 3px 0; color: var(--dim); font-weight: 500; white-space: normal; }
-.road-score { color: var(--dim); font-variant-numeric: tabular-nums; }
+/* how it went: the score, and under it how long it took. One above the other at every width: side by side
+   a five-set score would leave the rival's name no room, and the row has the height for both anyway. */
+.road-end { display: grid; justify-items: end; font-variant-numeric: tabular-nums; }
+.road-score { color: var(--dim); }
+.road-time { color: var(--dim); font-size: var(--fs-xs); }
 /* a win is ink and weight, a loss neither (and the row says which in words, for a screen reader) */
 .road.won .road-score { color: var(--text); font-weight: 600; }
 

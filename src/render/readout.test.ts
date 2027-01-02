@@ -95,7 +95,7 @@ describe("renderPlayerCard", () => {
     expect(road(s, winner).at(-1)!.said).toMatch(/ \| beat .* \| Walkover$/);
     expect(road(s, loser)[0].said).toMatch(/ \| lost to .* \| Walkover$/);
     Object.assign(m, { status: "retired", score: [{ p1: 6, p2: 4 }, { p1: 2, p2: 1 }] });
-    expect(road(s, m.p1!).at(-1)!.said).toMatch(/\| 6-4 2-1 ret\.retired$/); // "ret." for the eye, the word for a screen reader
+    expect(road(s, m.p1!).at(-1)!.said).toMatch(/\| 6-4 2-1 ret\.retiredin \dh\d\d$/); // "ret." for the eye, the word for a screen reader
     const el = document.createElement("div");
     el.innerHTML = renderPlayerCard(s, m.p1!, undefined, NOW);
     expect([...el.querySelectorAll(".road-score [aria-hidden]")].map((x) => x.textContent)).toEqual(["ret."]);
@@ -113,6 +113,33 @@ describe("renderPlayerCard", () => {
     const who = [feeder.p1, feeder.p2].map((id) => name(s, id).split(" ").pop());
     expect(who).toContain(name(s, other).split(" ").pop());
     expect(road(s, me)[0]).toMatchObject({ said: `SF | Winner of ${who[0]} v ${who[1]} | `, won: false, hidden: "" });
+  });
+  it("says how long each played match took, under its score, and marks an estimate as the total does", () => {
+    const s = snap(), final = Object.values(s.matches).find((m) => !m.nextMatchId)!, id = final[final.winner!]!;
+    const mine = Object.values(s.matches).filter((m) => m.p1 === id || m.p2 === id).sort((a, b) => b.roundIndex - a.roundIndex);
+    mine[0].durationSec = 13320; mine[1].durationSec = 2700; mine[1].durationProvisional = true;
+    const el = document.createElement("div");
+    el.innerHTML = renderPlayerCard(s, id, undefined, NOW);
+    // the time is the row's last word, after the score and in the same cell
+    const times = [...el.querySelectorAll(".road")].map((r) => r.querySelector(".road-end")!.lastElementChild!)
+      .map((last) => (last.className === "road-time" && last.previousElementSibling!.className === "road-score" ? last.textContent : null));
+    expect(times.slice(0, 2)).toEqual(["in 3h42", "in 45m*"]);
+    expect(times[2]).toMatch(/^in (\d+m|\dh\d\d)$/);
+    expect(el.querySelector(".road-time .sr-only")!.textContent).toBe("in "); // "6-4 6-3 in 3h42", read out
+  });
+  it("shows no time for a match with none: a walkover, a match whose time nobody has, one still to be played or in play", () => {
+    const s = snap(1), m = s.matches["0-0"], id = m[m.winner!]!;
+    const time = (over: object) => {
+      const el = document.createElement("div");
+      Object.assign(m, over);
+      el.innerHTML = renderPlayerCard(s, id, undefined, NOW);
+      return el.querySelector(`.road[data-match="${m.id}"] .road-time`);
+    };
+    expect(time({})).not.toBeNull();
+    expect(time({ status: "walkover" })).toBeNull();   // the feed's duration is still on it: not shown
+    expect(time({ status: "finished", durationSec: null })).toBeNull();
+    expect(time({ status: "live", durationSec: 1800, durationProvisional: true })).toBeNull();
+    expect(time({ status: "scheduled", winner: null, score: null, durationSec: null })).toBeNull();
   });
   it("leaves out what isn't known instead of showing a dash", () => {
     const s = snap(0), id = s.matches["0-0"].p1!;
