@@ -37,10 +37,11 @@ export function dateRange(start: string, end?: string): string {
 }
 
 /** A champion's family name in the forms a narrow cell may need: whole, the scoreboard's short form where it
- *  has one, then its three letters. Never cut. */
+ *  has one, then its three letters. Never cut. A name of four letters or fewer has no shorter form: three
+ *  capitals are no narrower than it ("DAR" is wider than "Dart" in Liberation Sans, the CI runner's font). */
 function champion(full: string): string {
   const family = surname(full), short = shortSurname(family), code = nameCode(family);
-  return family.length <= 3 ? escapeHtml(family) : short ? fitName(family, short, code) : fitName(family, code);
+  return family.length <= 4 ? escapeHtml(family) : short ? fitName(family, short, code) : fitName(family, code);
 }
 
 /** What an edition says for itself: who won it, or where it stands. `words` is the same for a screen reader. */

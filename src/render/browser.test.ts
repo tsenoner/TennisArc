@@ -23,6 +23,23 @@ const one = (o: Partial<AvailableSlam>): AvailableSlam =>
   ({ tour: "ATP", year: 2026, slam: "doha", name: "Doha", surface: "Hard", status: "complete", generatedAt: "t", drawSize: 32, ...o });
 const indexOf = (slams: AvailableSlam[]): SlamIndex => ({ schemaVersion: 2, generatedAt: "t", slams });
 
+describe("a champion's name", () => {
+  // Three capitals are no narrower than four letters ("DAR" is wider than "Dart" in the CI runner's font,
+  // where the cut-text sweep found a box with a short form that could not fit it): no code for such a name.
+  it("a family name of four letters or fewer is written once, with no shorter form; a longer one has its code", () => {
+    const index = seasonIndex();
+    const html = (champion: string) => {
+      const i = { ...index, slams: index.slams.map((e) => (e.tour === "WTA" && e.slam === "guangzhou" ? { ...e, champion } : e)) };
+      const el = document.createElement("div");
+      el.innerHTML = renderBrowser({ index: i, view: "season", tour: "WTA", year: 2026, tier: "all", here: { tour: "ATP", year: 2026, slam: "wimbledon" }, href: () => "/" });
+      return el.querySelector('a.tb-ev[data-slam="guangzhou"] .tb-state')!;
+    };
+    expect(html("Harriet Dart").querySelector(".fit")).toBeNull();
+    expect(html("Harriet Dart").textContent).toBe("Dart");
+    expect(html("Naomi Osaka").querySelector(".fit")!.getAttribute("data-short")).toBe("OSA");
+  });
+});
+
 describe("dateRange", () => {
   it("writes a week inside one month with the month once", () => {
     expect(dateRange("2026-01-12", "2026-01-18")).toBe("12–18 Jan");
