@@ -169,9 +169,10 @@ const freshState = (name: string, seed: number): RatingState => ({
 /**
  * Incremental surface-aware Elo. Each `update(row)` applies an overall update to both players (each
  * side using its OWN dynamic K from its own prior count) and, if the surface is known, a separate
- * same-surface update with separate per-surface counts. Walkovers/retirements are real results —
- * Sackmann lists a winner, so they move ratings like any other win. The optional `config` controls how
- * a new entrant's seed is assigned on first appearance (default: 1500 for every debut).
+ * same-surface update with separate per-surface counts. The engine rates EVERY row it is handed: which
+ * results count is decided before it (elo-rows.ts drops walkovers from the corpus, and the replay below
+ * leaves retirements out of a board frozen before TA began counting them). The optional `config` controls
+ * how a new entrant's seed is assigned on first appearance (default: 1500 for every debut).
  */
 export class EloEngine {
   readonly players = new Map<string, RatingState>();

@@ -59,7 +59,7 @@ describe("EloEngine overall update", () => {
     expect(b.overall).toBeCloseTo(1434.33680, 4);
   });
 
-  it("walkovers and retirements still move ratings (Sackmann lists a winner)", () => {
+  it("rates every row it is handed, a walkover or retirement included (their scope is decided before it)", () => {
     // Fixture match 5 is a W/O (empty minutes), match 6 is a RET — both must update the listed winner.
     const wo = rows.find((r) => r.winnerId === "100" && r.loserId === "300")!;
     const ret = rows.find((r) => r.winnerId === "300" && r.loserId === "400")!;

@@ -31,10 +31,16 @@ The engine is built from `JeffSackmann/tennis_atp` + `tennis_wta` yearly match C
 > mirror ([`ingest/sources.ts`](../ingest/sources.ts)), which is a different edition: it has no separate
 > qualifying rows. WTA has no mirror, so the cached WTA files can't be downloaded again.
 >
-> For the same reason don't re-run `pnpm backfill-elo` for past years without checking the diff: it reads
-> today's upstream, not this cache.
+> `pnpm backfill-elo` replays this cache, and asks upstream only for a season the cache lacks
+> (`cachedSeasons` in [`ingest/elo-rows.ts`](../ingest/elo-rows.ts); `ELO_CACHE_DIR` moves the cache,
+> `ELO_OFFLINE=1` forbids the network). With the cache in place a rerun reproduces every published rating;
+> **without it, the run would build ATP from the mirror and rewrite 68 published slams by up to 265 points,
+> and refuse WTA outright.** So check first: `pnpm backfill-elo --dry-run` reports what would change and
+> writes nothing, and every run prints a fingerprint of the files it replayed.
 
-`npx tsx research/elo/calibrate.ts` fills the cache with whatever upstream still serves, then fits the seeds.
+Either `pnpm backfill-elo` or `npx tsx research/elo/calibrate.ts` fills the cache with whatever upstream still
+serves for the seasons it lacks. A season is kept once it is over; the one still being played is fetched
+again on every run, so that a half-season is never frozen.
 
 License: Sackmann's data is CC BY-NC-SA 4.0; TA board content is © Tennis Abstract. Both are third-party —
 we keep only the small factual fixture in-tree and re-fetch the bulk inputs from their owners' sources.
