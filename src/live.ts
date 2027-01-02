@@ -5,13 +5,16 @@ import { flashNameMatch, parseFlashName, parseFullName } from "./names";
 import { bestOfForTour, isTiebreak, setsToWin } from "./points";
 
 /** Fetch the same-origin live overlay for a view. Null on any failure (dev server has no function,
- *  network error, non-JSON) → the caller simply applies no overlay. Always same-origin (the Vercel
+ *  network error, non-JSON, or an answer that names an `upstream` failure) → the caller applies no
+ *  overlay, and counts the miss (controllers/data.ts). Always same-origin (the Vercel
  *  function is co-deployed) — NOT VITE_DATA_BASE_URL, which points at the data branch. `no-store`
  *  because live scores must bypass the browser HTTP cache (the function's own s-maxage coalesces upstream). */
 export async function fetchLive(tour: Tour, slam: string): Promise<LiveRecord[] | null> {
   const url = `/api/live?tour=${tour.toLowerCase()}&slam=${encodeURIComponent(slam)}`;
-  const data = await tryFetch<{ matches: LiveRecord[] }>(url, (d) => Array.isArray(d?.matches), "no-store");
-  return data ? data.matches : null;
+  const data = await tryFetch<{ matches: LiveRecord[]; upstream?: unknown }>(url, (d) => Array.isArray(d?.matches), "no-store");
+  // `upstream` is the function saying its own source failed (a status, or "error"): the empty list beside
+  // it is not "nothing in play", and joining it would wipe the scores on screen. It counts as no answer.
+  return data && data.upstream == null ? data.matches : null;
 }
 
 /** The selected live match's current-game points, from the same-origin /api/pbp proxy.

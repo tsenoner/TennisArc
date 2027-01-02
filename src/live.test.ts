@@ -304,6 +304,18 @@ describe("fetchLive", () => {
   });
 });
 
+describe("fetchLive, when the function says its own source failed", () => {
+  it("takes an answer that names an upstream failure for no answer, whatever it lists", async () => {
+    for (const upstream of [403, "error"]) {
+      vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, json: async () => ({ matches: [], upstream }) })));
+      expect(await fetchLive("ATP", "wimbledon")).toBeNull();
+    }
+    // no such field, or an empty one, is an ordinary answer: nothing in play
+    vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, json: async () => ({ matches: [], upstream: null }) })));
+    expect(await fetchLive("ATP", "wimbledon")).toEqual([]);
+  });
+});
+
 describe("fetchPbp", () => {
   it("fetches same-origin with no-store and returns the game", async () => {
     const fetchMock = vi.fn(async () => ({ ok: true, json: async () => ({ home: "30", away: "15" }) } as Response));

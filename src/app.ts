@@ -8,7 +8,7 @@ import { createNavigation } from "./controllers/navigation";
 import { createPointTicker } from "./controllers/points";
 import { createSearch } from "./controllers/search";
 import { createShare } from "./controllers/share";
-import { currentSnap, drawKey, initialState, shownSnap, type Selection } from "./controllers/state";
+import { ARCHIVED_INDEX, currentSnap, drawKey, initialState, shownSnap, type Selection } from "./controllers/state";
 import { whileVisible } from "./controllers/timers";
 import { ancestorId, matchNodeId, nodeAt, parentId, sectionOf } from "./derive/bracket";
 import { nationOf } from "./derive/player";
@@ -16,7 +16,7 @@ import { msToNextSchedChange } from "./derive/schedule";
 import type { SeedSort, TimeMode } from "./derive/standings";
 import type { Snapshot, Tour } from "./model";
 import { parseRoute } from "./route";
-import { pickSlam, slamsForYear } from "./slams";
+import { pickSlam, slamsForYear, statusFor } from "./slams";
 import { applyTheme, loadTheme, nextTheme, saveTheme } from "./theme";
 import type { CardModel } from "./render/readout";
 import { drawnIn, latestMatch } from "./render/search";
@@ -366,8 +366,13 @@ export function createApp(root: HTMLElement): () => void {
     data.prefetch(wanted);
     await index;
     if (signal.aborted) return;
-    if (state.index) nav.settle(wanted);
-    if (!state.year) { state.loadFailed = true; draw(); return; } // no manifest → Retry state
+    // A link to a draw the archived manifest has never heard of is not a link to the default draw: the
+    // data host is down, so the address stays as it is and the page says so, with a way to try again.
+    const { tour, year, slam } = wanted;
+    const unknownToArchive = tour && year && slam && state.archived.has(ARCHIVED_INDEX) &&
+      !statusFor(state.index, { tour, year, slam });
+    if (state.index && !unknownToArchive) nav.settle(wanted);
+    if (!state.year) { state.loadFailed = true; draw(); return; } // no manifest, or not this draw → Retry state
     await data.firstPaint();
     data.warmOtherTour();
   }

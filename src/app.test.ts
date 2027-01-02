@@ -314,6 +314,13 @@ describe("selecting an in-play match lights BOTH contenders' paths", () => {
     await vi.advanceTimersByTimeAsync(31_000);
     expect(served.mock.calls.length).toBeGreaterThan(polls);
     expect(warn).toHaveBeenCalledTimes(1);
+
+    // nor after a read the function could not answer: that is no answer, not "no misses any more"
+    served.mockReturnValueOnce({ matches: [], upstream: 503 } as unknown as ReturnType<typeof served>);
+    const before = served.mock.calls.length;
+    await vi.advanceTimersByTimeAsync(31_000);
+    expect(served.mock.calls.length).toBeGreaterThan(before + 1);
+    expect(warn).toHaveBeenCalledTimes(1);
   });
 });
 

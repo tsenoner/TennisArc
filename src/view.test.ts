@@ -1,6 +1,6 @@
 // The page as one function of state: what the list opens with, and what the foot says about the data.
 import { describe, expect, it } from "vitest";
-import { drawKey, initialState, type AppState } from "./controllers/state";
+import { ARCHIVED_INDEX, drawKey, initialState, type AppState } from "./controllers/state";
 import { makeSyntheticSnapshot } from "./fixtures/synthetic";
 import type { Match, SlamStatus, Snapshot } from "./model";
 import { renderFooter, renderPlaceholder, renderView } from "./view";
@@ -109,9 +109,23 @@ describe("how fresh the data is", () => {
     expect(label(renderFooter(stateFor(snap, "live"), snap, NOW))).toBe("Updated 5 Jul at 23:05, may be out of date");
   });
 
-  it("a finished draw says 'Final results' and offers neither an age nor a refresh", () => {
-    const snap = snapAt(NOW - 3000 * 60 * MIN), html = renderFooter(stateFor(snap, "complete"), snap, NOW);
-    expect(html).toContain('<p class="status-final">Final results</p>');
+  it("beyond two days gives the date alone, with its year once that is another year: never an age", () => {
+    const state = (snap: Snapshot) => stateFor(snap, "upcoming");
+    const two = snapAt(NOW - 48 * 60 * MIN), older = snapAt(NOW - 48 * 60 * MIN - 1000), lastYear = snapAt(Date.UTC(2025, 11, 30, 9, 15));
+    expect(label(renderFooter(state(two), two, NOW))).toBe("Updated 4 Jul at 14:40"); // two days exactly still has its time
+    expect(label(renderFooter(state(older), older, NOW))).toBe("Updated 4 Jul");
+    expect(label(renderFooter(state(lastYear), lastYear, NOW))).toBe("Updated 30 Dec 2025");
+    expect(label(renderFooter(stateFor(older, "live"), older, NOW))).toBe("Updated 4 Jul, may be out of date");
+    for (const snap of [two, older, lastYear]) expect(label(renderFooter(state(snap), snap, NOW))).not.toMatch(/\bago\b|\d+\s?h\b/);
+  });
+
+  it("a finished draw says 'Final results' and the day they were written, and offers neither an age nor a refresh", () => {
+    // 1219 hours back: what used to read "updated 1219h ago"
+    const snap = snapAt(NOW - 1219 * 60 * MIN), html = renderFooter(stateFor(snap, "complete"), snap, NOW);
+    expect(html).toContain('<p class="status-final">Final results, as of 16 May 2026</p>');
+    expect(html).not.toMatch(/\bago\b|1219/);
+    const undated = { ...snap, generatedAt: "" };
+    expect(renderFooter(stateFor(undated, "complete"), undated, NOW)).toContain('<p class="status-final">Final results</p>');
     expect(html).not.toContain("Updated");
     expect(html).not.toContain("status-refresh");
     expect(html).toContain("Tennis Abstract"); // the credits stay
@@ -132,7 +146,65 @@ describe("how fresh the data is", () => {
   });
 });
 
+describe("what the foot owns up to", () => {
+  const snapAt = (ms: number): Snapshot => ({ ...makeSyntheticSnapshot({ tour: "ATP", drawSize: 8, seed: 3 }), generatedAt: iso(ms) });
+  const note = (html: string): string => /<p class="status-note" role="status">([^<]*)<\/p>/.exec(html)?.[1] ?? "";
+  const label = (html: string): string => /<span class="status-label">([^<]*)<\/span>/.exec(html)?.[1] ?? "";
+  const snap = snapAt(Date.UTC(2026, 5, 13, 9, 0));
+
+  it("says nothing while the data is the data host's and the live scores answer", () => {
+    for (const status of ["upcoming", "live", "complete"] as const) expect(renderFooter(stateFor(snap, status), snap, NOW)).not.toContain("status-note");
+  });
+
+  it("an archived draw says what happened and of when the copy is, with the way to try again, finished or not", () => {
+    for (const status of ["upcoming", "live", "complete"] as const) {
+      const state = stateFor(snap, status);
+      for (const what of [ARCHIVED_INDEX, drawKey(state)]) {
+        const html = renderFooter({ ...state, archived: new Set([what]) }, snap, NOW);
+        expect(note(html)).toBe("Live data is unreachable. This is an archived copy from 13 Jun 2026.");
+        expect(label(html)).toBe("Try again");
+        expect(html).toContain('data-action="refresh"');
+        expect(html).not.toContain("status-final");
+        expect(html).not.toContain("Updated");
+      }
+      // another draw's archived copy says nothing about this one
+      expect(renderFooter({ ...state, archived: new Set(["WTA:2026:wimbledon"]) }, snap, NOW)).not.toContain("status-note");
+    }
+  });
+
+  it("keeps 'updating…' ahead of 'Try again' while the retry is on its way", () => {
+    const state = { ...stateFor(snap, "live"), archived: new Set([ARCHIVED_INDEX]) };
+    const html = renderFooter({ ...state, refreshing: drawKey(state) }, snap, NOW);
+    expect(label(html)).toBe("updating…");
+    expect(html).toContain("status-note");
+  });
+
+  it("a live draw whose score feed stopped answering says which scores these are, and keeps its time", () => {
+    const fresh = snapAt(NOW - 8 * MIN), state = stateFor(fresh, "live"), down = { ...state, liveDown: drawKey(state) };
+    const html = renderFooter(down, fresh, NOW);
+    expect(note(html)).toBe("Live scores are unavailable. The scores here update every 30 minutes.");
+    expect(label(html)).toBe("Updated 14:32");
+    // only the draw it is about, and only while it is live
+    expect(renderFooter({ ...state, liveDown: "WTA:2026:wimbledon" }, fresh, NOW)).not.toContain("status-note");
+    const over = stateFor(fresh, "complete");
+    expect(renderFooter({ ...over, liveDown: drawKey(over) }, fresh, NOW)).not.toContain("status-note");
+    // the archive notice covers it
+    expect(note(renderFooter({ ...down, archived: new Set([ARCHIVED_INDEX]) }, fresh, NOW))).toContain("archived copy");
+  });
+});
+
 describe("while there is no draw to show", () => {
+  it("says the data host is down when the archived list of draws doesn't have the one asked for", () => {
+    const failed = { ...initialState({}, "dark"), loadFailed: true };
+    expect(renderPlaceholder(failed).regions.chart).toContain("The draw didn’t load. Check your connection, then try again.");
+    const html = renderPlaceholder({ ...failed, archived: new Set([ARCHIVED_INDEX]) }).regions.chart;
+    expect(html).toContain("Live data is unreachable, and the archived copy doesn’t have this draw.");
+    expect(html).toContain('data-action="retry"');
+    // a draw the archive does list (the view is resolved) whose file didn't load is the plain failure
+    expect(renderPlaceholder({ ...failed, year: 2026, archived: new Set([ARCHIVED_INDEX]) }).regions.chart)
+      .toContain("The draw didn’t load. Check your connection, then try again.");
+  });
+
   it("says which draw is loading", () => {
     const { regions } = renderPlaceholder({ ...initialState({}, "dark"), tour: "WTA" });
     expect(regions.chart).toContain("Loading the women’s draw<");
