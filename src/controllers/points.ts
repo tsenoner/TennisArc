@@ -1,7 +1,7 @@
 // Point-by-point: while a LIVE match is selected, poll its current game and write the values into its
 // card IN PLACE — never draw(): a point tick must not wipe panel scroll/focus or rebuild the wheel.
 import { fetchPbp } from "../live";
-import { bestOfSets, type CurrentGame, type Match } from "../model";
+import { bestOfSets, tierOf, type CurrentGame, type Match } from "../model";
 import { bestOfForTour, CHIP_LABEL, deriveContext, pointState } from "../points";
 import { NO_POINTS } from "../render/match";
 import { currentSnap, isLiveView, shownMatch, type AppState } from "./state";
@@ -33,8 +33,13 @@ export function createPointTicker(
     return m?.status === "live" && !m.winner && m.flash ? (m as JoinedMatch) : undefined;
   };
 
-  /** Sets a match of the draw on screen runs to: the draw's own, or the tour's at a slam until it has loaded. */
-  const bestOf = (): 3 | 5 => { const snap = currentSnap(state); return snap ? bestOfSets(snap) : bestOfForTour(state.tour); };
+  /** The format of the draw on screen: the sets a match runs to, and the points of a deciding-set tiebreak
+   *  (ten at a Grand Slam, seven at every other event). The tour's slam format until the draw has loaded. */
+  const format = (): { bestOf: 3 | 5; finalSetTiebreak: 7 | 10 } => {
+    const snap = currentSnap(state);
+    return snap ? { bestOf: bestOfSets(snap), finalSetTiebreak: tierOf(snap.tournament) === "slam" ? 10 : 7 }
+      : { bestOf: bestOfForTour(state.tour), finalSetTiebreak: 10 };
+  };
 
   /** Write the current game into the card: the last known one while it is fresh, else the placeholders. */
   const apply = (m = target()): void => {
@@ -44,7 +49,7 @@ export function createPointTicker(
     const pts = !known ? { p1: NO_POINTS, p2: NO_POINTS }
       : m.flash.homeIsP1 ? { p1: known.home, p2: known.away } : { p1: known.away, p2: known.home };
     const point = known &&
-      pointState({ pts, serving: m.serving, ...deriveContext(m.score), bestOf: bestOf() });
+      pointState({ pts, serving: m.serving, ...deriveContext(m.score), ...format() });
     for (const side of ["p1", "p2"] as const) {
       const el = card.querySelector(`.mc-pts[data-side="${side}"]`);
       if (el) el.textContent = pts[side];

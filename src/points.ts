@@ -14,6 +14,8 @@ interface PointStateInput {
   games: { p1: number; p2: number };   // games in the current set
   sets: { p1: number; p2: number };    // completed sets won
   bestOf: 3 | 5;
+  /** Points a tiebreak in the deciding set is played to: 10 at a Grand Slam (the default), 7 at every other event. */
+  finalSetTiebreak?: 7 | 10;
 }
 type Chip = "BP" | "SP" | "MP";
 interface PointState { chip: Chip; side: Side }
@@ -49,7 +51,7 @@ export function pointState(i: PointStateInput): PointState | null {
     // no reachable legit TB chip state has both sides in that set (a lead ≥1 with both in-set
     // would have ended the TB points earlier; 15-14 passes since "14" is out-of-set).
     if (isGamePts(i.pts.p1) && isGamePts(i.pts.p2)) return null;
-    const target = finalSet ? 10 : 7; // 10-point final-set TB at every slam since 2022
+    const target = finalSet ? i.finalSetTiebreak ?? 10 : 7; // 10-point final-set TB at every slam since 2022; 7 on the tour
     const a = Number(i.pts.p1), b = Number(i.pts.p2);
     if (!Number.isFinite(a) || !Number.isFinite(b) || i.pts.p1.trim() === "" || i.pts.p2.trim() === "")
       return null;

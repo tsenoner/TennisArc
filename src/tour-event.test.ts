@@ -12,6 +12,7 @@ import { match as entityMatch, player as entity } from "./fixtures/entities";
 import { makeSyntheticSnapshot, makeSyntheticTourSnapshot } from "./fixtures/synthetic";
 import { layout, ringEdges } from "./layout";
 import { overlayLive } from "./live";
+import { pointState } from "./points";
 import {
   bestOfSets, isBye, isInProgress, isPlayed, isUpcoming, loserId, setWinner, showsScheduledSlot, winnerId, type Match, type Snapshot,
 } from "./model";
@@ -81,7 +82,7 @@ describe("a bye as another source might write it: the player second, no winner, 
     for (const m of byesOf(odd)) {
       expect(longestMatches(odd, 1000).some((row) => row.matchId === m.id)).toBe(false);
       expect([cum.inRound(m.p2!, 0), cum.through(m.p2!, 0), cum.partial(m.p2!, 0), cum.provisional(m.p2!, 0)]).toEqual([0, 0, false, false]);
-      expect(matchInsight(odd, m, NOW, cum)).toMatchObject({
+      expect(matchInsight(odd, m, NOW)).toMatchObject({
         status: "bye", winner: null, score: null, durationSec: null, setSec: null, courtTime: null, badges: [], p1: { id: null, name: "Bye" },
       });
     }
@@ -122,6 +123,12 @@ describe("sets a match runs to", () => {
     // a men's Grand Slam keeps its own: the same length is its lowest step
     const slam = { ...s, tournament: { ...s.tournament, tier: "slam" as const, bestOf: undefined } };
     expect(colorScale("time", slam, undefined, "seed", "dark", "match")(arc)).toBe(TIME_STEPS.dark[0]);
+  });
+  it("calls match point in a deciding-set tiebreak at 6-4 where it is played to seven, and only at 9 where to ten", () => {
+    const decider = { serving: "p1" as const, games: { p1: 6, p2: 6 }, sets: { p1: 1, p2: 1 }, bestOf: 3 as const };
+    expect(pointState({ ...decider, pts: { p1: "6", p2: "4" }, finalSetTiebreak: 7 })).toEqual({ chip: "MP", side: "p1" });
+    expect(pointState({ ...decider, pts: { p1: "6", p2: "4" } })).toBeNull(); // a Grand Slam's: to ten
+    expect(pointState({ ...decider, pts: { p1: "9", p2: "4" } })).toEqual({ chip: "MP", side: "p1" });
   });
   it("awards a live result at two sets in a men's best-of-three event, at three in a slam", () => {
     const players = [entity("a", { name: "Rafael Nadal" }), entity("b", { name: "Novak Djokovic" })];

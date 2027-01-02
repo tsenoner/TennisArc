@@ -4,6 +4,7 @@ import {
   colorScale, contrast, inkOn, luminance, seedStep, seedTierColor, timeBandLabels, timeStep,
   COLOR_DIMS, COUNTRY_HL, INK, MATCH_TIME_BANDS, NEUTRAL, SEED_BANDS, SEED_STEPS, TIME_BANDS, TIME_STEPS, type ArcColorInput,
 } from "./color";
+import { buildSunburst, matchNodeId, nodeAt } from "./derive/bracket";
 import { cumulativeOnCourt } from "./derive/standings";
 
 const arc = (occupant: string | null, depth = 1, projected = false, live = false, suspended = false): ArcColorInput => ({ occupant, depth, projected, live, suspended });
@@ -340,6 +341,38 @@ describe("court time, one match at a time", () => {
     // a projection carries no hue; a match in play keeps a step before any time is logged
     expect(scale.pending(arc(through, rounds - 1, true))).toBe(true);
     expect(scale.pending(arc(walk.p1!, rounds, true, true))).toBe(false);
+  });
+  it("a match in play: its hatched arc is painted by the match's own running length, as its two players' arcs are", () => {
+    // The arc a match in play hatches is the one its winner will hold: a ring further in than the two who
+    // are playing it. Read as that ring's round it has no match yet, and every match in play would sit in
+    // the lowest step however long it has run.
+    const hatched = (s: ReturnType<typeof makeSyntheticSnapshot>, id: string) => {
+      const tree = buildSunburst(s), node = nodeAt(tree, matchNodeId(tree, id))!;
+      expect(node.live || node.suspended, `${id} is in play`).toBe(true);
+      return node;
+    };
+    for (const [status, sec] of [["live", 4 * 3600], ["suspended", 3 * 3600]] as const) {
+      // a semi-final, whose arc is a ring of the wheel; and the final, whose arc is the centre
+      for (const [id, completedRounds] of [["1-0", 1], ["2-0", 2]] as const) {
+        const s = makeSyntheticSnapshot({ tour: "ATP", drawSize: 8, seed: 1, completedRounds });
+        s.matches[id] = { ...s.matches[id], status, winner: null, durationSec: sec, durationProvisional: true };
+        const node = hatched(s, id), scale = colorScale("time", s, undefined, "seed", "dark", "match");
+        const step = TIME_STEPS.dark[timeStep(sec, "ATP", "match")];
+        expect(step).not.toBe(TIME_STEPS.dark[0]);
+        expect(scale(node), `${status}: the arc of ${id}`).toBe(step);
+        for (const player of node.children) expect(scale(player), `${status}: a player of ${id}`).toBe(step);
+      }
+    }
+    // before any time is logged it keeps the lowest step, never the grey of "not played yet"
+    const s = makeSyntheticSnapshot({ tour: "ATP", drawSize: 8, seed: 1, completedRounds: 1 });
+    s.matches["1-0"] = { ...s.matches["1-0"], status: "live", winner: null, durationSec: null };
+    const node = hatched(s, "1-0"), scale = colorScale("time", s, undefined, "seed", "dark", "match");
+    expect(scale(node)).toBe(TIME_STEPS.dark[0]);
+    expect(scale.pending(node)).toBe(false);
+    // and the summed lens is untouched: there the arc carries its occupant's hours so far, this match among them
+    s.matches["1-0"] = { ...s.matches["1-0"], durationSec: 4 * 3600, durationProvisional: true };
+    const again = hatched(s, "1-0"), before = cumulativeOnCourt(s).through(again.occupant!, 0);
+    expect(colorScale("time", s)(again)).toBe(TIME_STEPS.dark[timeStep(before + 4 * 3600, "ATP")]);
   });
   it("draws every arc of a draw in an ink that reaches 4.5:1 on its fill, as the summed lens does", () => {
     const s = makeSyntheticSnapshot({ tour: "ATP", drawSize: 32, seed: 3 });

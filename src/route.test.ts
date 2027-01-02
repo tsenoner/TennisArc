@@ -85,10 +85,12 @@ describe("parseRoute — query (the view)", () => {
   it("reads sub=match as the court-time lens's own value, apart from the seed sort", () => {
     expect(parseRoute("/atp/2025/wimbledon", "?sub=match")).toEqual({ tour: "ATP", year: 2025, slam: "wimbledon", time: "match" });
     expect(parseRoute("/atp/2025/wimbledon", "?view=time&sub=match")).toMatchObject({ view: "time", time: "match" });
-    // captured under another lens too, and as inert there as sub=elo is under court time
-    const seed = parseRoute("/atp/2025/wimbledon", "?view=seed&sub=match");
-    expect(seed).toMatchObject({ view: "seed", time: "match" });
-    expect(seed.sub).toBeUndefined();
+    // under another lens it is nothing at all: not a sort, and not a mode kept for later
+    for (const view of ["seed", "country"]) {
+      for (const search of [`?view=${view}&sub=match`, `?sub=match&view=${view}`]) { // whichever comes first
+        expect(parseRoute("/atp/2025/wimbledon", search)).toEqual({ tour: "ATP", year: 2025, slam: "wimbledon", view });
+      }
+    }
     expect(parseRoute("/atp/2025/wimbledon", "?sub=total").time).toBeUndefined(); // the default has no spelling
     expect(parseRoute("/atp/2025/wimbledon", "?view=seed&sub=elo").time).toBeUndefined();
   });
@@ -215,17 +217,12 @@ describe("resolveRoute — against the manifest", () => {
       expect(Object.keys(got)).not.toContain("match");
     }
   });
-  it("keeps the court-time mode under its own lens, and only there", () => {
+  it("keeps the court-time mode it is handed (parseRoute reads it under its own lens only)", () => {
     const manifest = index(entry("ATP", 2026, "wimbledon"));
     const draw = { tour: "ATP" as const, year: 2026, slam: "wimbledon" };
     expect(resolveRoute({ ...draw, time: "match" }, manifest)).toEqual({ ...draw, view: "time", sub: "seed", time: "match" });
     expect(resolveRoute({ ...draw, view: "time", time: "match", match: "6-0" }, manifest))
       .toEqual({ ...draw, view: "time", sub: "seed", time: "match", match: "6-0" });
-    for (const view of ["seed", "country"] as const) {
-      const got = resolveRoute({ ...draw, view, time: "match" }, manifest);
-      expect(got).toEqual({ ...draw, view, sub: "seed" });
-      expect(Object.keys(got)).not.toContain("time");
-    }
     // a fallback to another draw keeps it: it is about the lens, not about one draw
     expect(resolveRoute({ tour: "ATP", year: 1999, slam: "us-open", time: "match" }, manifest)).toMatchObject({ year: 2026, time: "match" });
     // and the summed time, the default, is written as it always was: not at all

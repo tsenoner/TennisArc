@@ -3,12 +3,12 @@
 // match row opens that match.
 import { roundAbbrev } from "../derive/bracket";
 import { OPEN_SLOT, scoreLine } from "../derive/insight";
-import { surname } from "../derive/player";
+import { formatBirthday, surname } from "../derive/player";
 import { scheduledInfo, slotWords } from "../derive/schedule";
 import type { LeaderRow, LongMatchRow, NationRow, SeedProgress, TimeMode } from "../derive/standings";
 import {
   isUndecidedInPlay, isUpcoming, otherSide, setTiebreak, setWinner, winnerId,
-  type Match, type Round, type SetScore, type Side, type Snapshot,
+  type EloMeta, type Match, type Round, type SetScore, type Side, type Snapshot,
 } from "../model";
 import { escapeHtml, fitName, flagImg, formatDuration, seedTag, segBtn } from "./html";
 
@@ -116,81 +116,75 @@ const timeToggle = (mode: TimeMode): string =>
   segBtn("time-mode", "mode", "match", "This match", mode === "match") +
   `</div>`;
 
-/** What either court-time list says when the draw has too few times to rank. */
-const NO_TIMES = `<div class="panel-empty">No match times for this draw yet</div>`;
-
-/** The time at the end of a court-time row. The digits and the star each in an element of its own: a place
- *  each, and a box each to measure. */
-const rowTime = (sec: number, provisional: boolean): string =>
-  `<span class="lb-time"><span class="lb-dur">${formatDuration(sec)}</span>${provisional ? `<span class="lb-est">*</span>` : ""}</span>`;
-
-export function renderLeaderboard(rows: LeaderRow[], pinned: string | null): string {
-  // Fewer than 3 fully-covered players means the source has no real duration data for this event —
-  // a 1-2 row "leaderboard" misleads more than it informs, so say so instead of ranking them.
-  const sparse = rows.length < 3;
+/** Either court-time list: the switch, the heading, then a row per entry (rank, who, a bar as long as its
+ *  share of the longest, the time). `open` is a row's button attributes, `who` what it says of whom.
+ *  Fewer than 3 rows means the source has no real duration data for this event: a list of one or two is
+ *  no ranking and misleads more than it informs, so the panel says so instead. */
+function timePanel<R extends { sec: number; provisional: boolean }>(
+  mode: TimeMode, title: string, rows: R[], open: (r: R) => string, who: (r: R) => string,
+): string {
   const max = Math.max(1, ...rows.map((r) => r.sec));
-  const items = sparse
-    ? ""
-    : rows
-        .map((r, i) => {
-          const w = Math.round((r.sec / max) * 100);
-          return (
-            `<li><button ${playerRow(r.playerId, "row lb-row", pinned)}>` +
-            `<span class="rank">${i + 1}</span>` +
-            `<span class="row-who">${flagImg(r.country, 11, r.country)}${fitName(r.name, r.short)}` +
-            `</span>` +
-            `<span class="bar" aria-hidden="true"><i style="width:${w}%"></i></span>` +
-            rowTime(r.sec, r.provisional) +
-            `</button></li>`
-          );
-        })
-        .join("");
+  const items = rows.map((r, i) =>
+    `<li><button ${open(r)}>` +
+    `<span class="rank">${i + 1}</span>` +
+    `<span class="row-who">${who(r)}</span>` +
+    `<span class="bar" aria-hidden="true"><i style="width:${Math.round((r.sec / max) * 100)}%"></i></span>` +
+    // the digits and the star each in an element of its own: a place each, and a box each to measure
+    `<span class="lb-time"><span class="lb-dur">${formatDuration(r.sec)}</span>${r.provisional ? `<span class="lb-est">*</span>` : ""}</span>` +
+    `</button></li>`).join("");
   return (
-    `<section class="panel leaderboard">${timeToggle("total")}<h2>Most time on court</h2>` +
-    (sparse ? NO_TIMES : `<ol>${items}</ol>`) +
+    `<section class="panel leaderboard">${timeToggle(mode)}<h2>${title}</h2>` +
+    (rows.length < 3 ? `<div class="panel-empty">No match times for this draw yet</div>` : `<ol>${items}</ol>`) +
     `</section>`
   );
 }
 
+export const renderLeaderboard = (rows: LeaderRow[], pinned: string | null): string =>
+  timePanel("total", "Most time on court", rows,
+    (r) => playerRow(r.playerId, "row lb-row", pinned),
+    (r) => flagImg(r.country, 11, r.country) + fitName(r.name, r.short));
+
 /** The court-time lens with "This match" picked: the draw's longest matches, a row each that opens the
- *  match. Laid out as the leaderboard is (rank, who, bar, time), with the round after the two names. The
- *  row would read out as two names and a letter, so the button says it in a sentence, as "On court now" does. */
-export function renderLongestMatches(rows: LongMatchRow[], rounds: Round[]): string {
-  // the leaderboard's rule: a list of one or two is no ranking, and says more than the data does
-  const sparse = rows.length < 3;
-  const max = Math.max(1, ...rows.map((r) => r.sec));
-  const items = sparse ? "" : rows.map((r, i) => {
-    const label = `${rounds[r.roundIndex]?.name ?? "Match"}: ${r.names.join(" against ")}, ` +
-      `${r.provisional ? "about " : ""}${formatDuration(r.sec)}`;
-    return (
-      `<li><button class="row lb-row lm-row" data-action="open-match" data-match="${escapeHtml(r.matchId)}" aria-label="${escapeHtml(label)}">` +
-      `<span class="rank">${i + 1}</span>` +
-      `<span class="row-who"><span class="lm-names">${escapeHtml(r.names.join(" – "))}</span>` +
-      `<span class="lm-rd">${escapeHtml(roundAbbrev(r.roundIndex, rounds))}</span></span>` +
-      `<span class="bar" aria-hidden="true"><i style="width:${Math.round((r.sec / max) * 100)}%"></i></span>` +
-      rowTime(r.sec, r.provisional) +
-      `</button></li>`
-    );
-  }).join("");
-  return (
-    `<section class="panel leaderboard">${timeToggle("match")}<h2>Longest matches</h2>` +
-    (sparse ? NO_TIMES : `<ol>${items}</ol>`) +
-    `</section>`
-  );
+ *  match, with the round after the two names. The row would read out as two names and a letter, so the
+ *  button says it in a sentence, as "On court now" does. */
+export const renderLongestMatches = (rows: LongMatchRow[], rounds: Round[]): string =>
+  timePanel("match", "Longest matches", rows,
+    (r) => {
+      const label = `${rounds[r.roundIndex]?.name ?? "Match"}: ${r.names.join(" against ")}, ` +
+        `${r.provisional ? "about " : ""}${formatDuration(r.sec)}`;
+      return `class="row lb-row lm-row" data-action="open-match" data-match="${escapeHtml(r.matchId)}" aria-label="${escapeHtml(label)}"`;
+    },
+    (r) => `<span class="lm-names">${escapeHtml(r.names.join(" – "))}</span>` +
+      `<span class="lm-rd">${escapeHtml(roundAbbrev(r.roundIndex, rounds))}</span>`);
+
+/** Whose ratings the Elo list ranks by and the day they are from: a rating with no date reads as one that
+ *  follows the matches on the wheel, and ours never does. */
+function eloSource(meta: EloMeta): string {
+  const day = formatBirthday(meta.asOf);
+  const [who, why] = meta.source === "replay"
+    ? ["pre-tournament", "Our own replay of every tour match up to the day before this tournament began."]
+    : ["Tennis Abstract", meta.afterStart
+      ? "Tennis Abstract's weekly ratings, read after this tournament had begun — they can include its results."
+      : "Tennis Abstract's weekly ratings, frozen when the first match began — they do not change during the tournament."];
+  return `<p class="sp-src" title="${why}">Elo · ${who}${day && `, as of ${day}`}</p>`;
 }
 
 /**
  * Seed lens panel. A Seed|ELO toggle reorders the list AND recolours the wheel:
  * "seed" lists the seeds in seed order; "elo" lists (and lights) the top 32 by surface ELO (fewer on a smaller sheet),
  * flagging the unseeded contenders the seeding leaves out. How far each got, not the giant-killers.
+ * `eloMeta` is where the ratings come from (`eloProvenance`), named under the toggle in "elo"; it also
+ * decides whether a row's rating may be called pre-tournament.
  */
-export function renderSeedPanel(prog: SeedProgress, rounds: Round[], pinned: string | null, finished = false): string {
+export function renderSeedPanel(
+  prog: SeedProgress, rounds: Round[], pinned: string | null, finished = false, eloMeta: EloMeta | null = null,
+): string {
   const pct = prog.total ? Math.round((prog.remaining / prog.total) * 100) : 0;
   const elo = prog.mode === "elo";
   const toggle =
     `<div class="seg wide" role="group" aria-label="Rank by">` +
     segBtn("seed-sort", "sort", "seed", "Seed", !elo) + segBtn("seed-sort", "sort", "elo", "Elo", elo) +
-    `</div>`;
+    `</div>` + (elo && eloMeta ? eloSource(eloMeta) : "");
   // Once the draw is over nobody is "still in": the count would only ever say the champion, so the list is
   // named for what it shows instead.
   const summary = finished
@@ -206,7 +200,7 @@ export function renderSeedPanel(prog: SeedProgress, rounds: Round[], pinned: str
         (champ ? "" : `<span class="sr-only">${r.alive ? "in" : "out in"} the </span>`) +
         `${escapeHtml(roundAbbrev(r.roundReached, rounds))}</span>`;
       const bolt = r.upset ? `<span class="sp-tag upset" title="Lost to a player with a lower Elo rating">upset</span>` : "";
-      const elov = r.elo != null ? `<span class="sp-elo" title="Surface Elo">${Math.round(r.elo)}</span>` : "";
+      const elov = r.elo != null ? `<span class="sp-elo" title="Surface Elo${eloMeta?.afterStart ? "" : " before the tournament"}">${Math.round(r.elo)}</span>` : "";
       // In ELO mode, flag the contenders the seeding leaves out (the whole point of the view).
       const tag = elo && r.seed == null ? `<span class="sp-tag">unseeded</span>` : "";
       return (

@@ -15,6 +15,15 @@ Method + findings: `docs/elo-investigation-findings.md` §0 (full board) and `do
 
 ## Run
 
+`pnpm elo:scatter` needs two git-ignored data sets that it does not create. On a fresh checkout get them
+first, in this order; without them the command stops at once and names what is missing:
+
+```bash
+npx tsx research/elo/fetch-wayback.ts              # 1. the dense Wayback captures → data/wayback/raw-full/ (network, ~144 MB)
+npx tsx research/elo/calibrate.ts                  # 2. the ATP season files → ingest/.cache/elo/ (network). The WTA ones
+                                                   #    can't be downloaded any more: restore a copy of the cache
+```
+
 ```bash
 pnpm elo:scatter                                   # parse → reproduce → serve the full DASHBOARD (localhost:5188)
 pnpm elo:check-points                              # known-answer gate for the points engine (ATP 2019/2023)
@@ -60,7 +69,11 @@ Generated (gitignored): `boards.json`, `yelo-boards.json`, `yelo-scatter-{ATP,WT
 - **Dense captures:** `data/wayback/raw-full/` (gitignored, `fetch-wayback.ts`) — 412 ATP + 271 WTA full-Elo
   + 34 ATP + 36 WTA yElo distinct-content captures.
 - **Monthly tarball:** `data/wayback/ta-elo-boards-2016-2026.tar.gz` (committed) → `data/wayback/raw/`.
-- **Sackmann match CSVs:** `ingest/.cache/elo/` (gitignored; populated by `npx tsx research/elo/calibrate.ts`. Note `pnpm backfill-elo` fetches straight into the snapshots and does **not** write this cache).
+- **Sackmann match CSVs:** `ingest/.cache/elo/` (gitignored; `ELO_CACHE_DIR` moves it). The shipped engine and
+  this research read seasons through the same cache (`cachedSeasons` in `ingest/elo-rows.ts`): whichever of
+  `pnpm backfill-elo` or `npx tsx research/elo/calibrate.ts` first needs a season the cache lacks fetches it
+  and, once that season is over, keeps it. Only the ATP mirror still answers; the WTA files, and the ATP
+  qualifying rows, exist nowhere but in a cache filled before July 2026 — see [`data/README.md`](../../data/README.md).
 
 ## Note
 

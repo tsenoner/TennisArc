@@ -5,7 +5,7 @@ import {
 } from "../model";
 import { eloFavourite, surname } from "./player";
 import { scheduledInfo, type ScheduledInfo } from "./schedule";
-import type { CumulativeTime } from "./standings";
+import { cumulativeOnCourt, type PlayerTime } from "./standings";
 
 /** A score read from one side: "6-4 6-7(5) 7-5". The bracketed number is the tiebreak loser's points. */
 export const scoreLine = (score: SetScore[] | null, side: Side): string =>
@@ -73,7 +73,7 @@ export interface InsightSide {
 }
 
 /** One player's time on court around a match; `provisional` as countsTime has it. */
-export interface CourtTime { sec: number; provisional: boolean; }
+type CourtTime = Pick<PlayerTime, "sec" | "provisional">;
 
 export interface MatchInsight {
   roundName: string; surface: string;
@@ -112,7 +112,8 @@ function setTimes(m: Match, status: MatchStatus): number[] | null {
 }
 
 /** See MatchInsight.courtTime. */
-function courtTimes(m: Match, status: MatchStatus, cum: CumulativeTime): MatchInsight["courtTime"] {
+function courtTimes(s: Snapshot, m: Match, status: MatchStatus): MatchInsight["courtTime"] {
+  const cum = cumulativeOnCourt(s);
   const before = isUpcoming(status);
   const round = before ? m.roundIndex - 1 : m.roundIndex;
   const of = (id: string | null): CourtTime | null => {
@@ -128,9 +129,8 @@ function courtTimes(m: Match, status: MatchStatus, cum: CumulativeTime): MatchIn
 /** Derive a rich, narrative match insight (the ratings' favourite, what stood out) for one match.
  *  `nowSec` is deliberately required: the one-wall-clock-capture-per-draw() invariant is enforced
  *  by the signature, not by caller discipline — a defaulted Date.now() here would let a second,
- *  drifting clock sneak into a render pass unnoticed. `cum` is the draw's court-time table
- *  (cumulativeOnCourt), made once by the caller; without it the insight has no court time to give. */
-export function matchInsight(s: Snapshot, m: Match, nowSec: number, cum?: CumulativeTime): MatchInsight {
+ *  drifting clock sneak into a render pass unnoticed. */
+export function matchInsight(s: Snapshot, m: Match, nowSec: number): MatchInsight {
   // Nobody won a bye and nothing was played in it, whatever a feed wrote beside it: read as such, it has
   // no favourite (one player), no badge (no sets, no time) and no court time (countsTime leaves it out).
   if (isBye(m)) m = { ...m, winner: null, score: null, durationSec: null };
@@ -164,7 +164,7 @@ export function matchInsight(s: Snapshot, m: Match, nowSec: number, cum?: Cumula
     roundName: s.rounds[m.roundIndex]?.name ?? "", surface,
     status, winner: m.winner, score: m.score,
     durationSec: m.durationSec, durationProvisional: m.durationProvisional,
-    setSec: setTimes(m, status), courtTime: cum ? courtTimes(m, status, cum) : null,
+    setSec: setTimes(m, status), courtTime: courtTimes(s, m, status),
     p1: insightSide(s, m, "p1"), p2: insightSide(s, m, "p2"), favourite, upset, badges,
     aces: m.stats?.aces ?? null, doubleFaults: m.stats?.doubleFaults ?? null,
     scheduled: scheduledInfo(m, nowSec, s.tournament.slam),

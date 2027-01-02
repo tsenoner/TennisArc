@@ -24,6 +24,8 @@
 .lm-rd { flex: none; color: var(--dim); font-size: var(--fs-xs); }
 
 .seed-panel .seg, .leaderboard .seg { margin-bottom: 12px; }
+/* Where the ratings come from, close under the switch it belongs to; it wraps where the list is narrow. */
+.sp-src { margin: -6px 2px 10px; color: var(--dim); font-size: var(--fs-xs); }
 .seeds-in { margin: 0 2px 10px; }
 .seeds-top { display: flex; justify-content: space-between; margin-bottom: 6px; font-size: var(--fs-s); }
 .seeds-in .bar i { background: var(--seed); }

@@ -57,7 +57,7 @@ function setSeconds(time: Record<string, number | undefined>, sets: number): num
     if (sec == null || !(sec > 0)) return undefined;
     out.push(Math.round(sec));
   }
-  return out.length ? out : undefined;
+  return out;
 }
 
 function allItems(stats: SofaStats): Map<string, StatItem> {

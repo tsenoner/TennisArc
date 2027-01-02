@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { initialState, type AppState } from "../controllers/state";
 import { buildSunburst, matchNodeId, nodeAt } from "../derive/bracket";
 import { matchInsight } from "../derive/insight";
-import { cumulativeOnCourt, longestMatches, seedProgress, timeOnCourt } from "../derive/standings";
+import { longestMatches, seedProgress, timeOnCourt } from "../derive/standings";
 import { makeSyntheticSnapshot, makeSyntheticTourSnapshot } from "../fixtures/synthetic";
 import { isBye, type Snapshot } from "../model";
 import { DRAW_ORDER_NOTE, renderView } from "../view";
@@ -79,7 +79,7 @@ describe("the cards", () => {
   it("give a bye no time: no row of set times, no time on court, even where a feed wrote some beside it", () => {
     const timed = { ...bye, durationSec: 5400, score: [{ p1: 6, p2: 0 }, { p1: 6, p2: 0 }], setSec: [2700, 2700] };
     const fed: Snapshot = { ...s, matches: { ...s.matches, [bye.id]: timed } };
-    const html = renderMatchCard(matchInsight(fed, timed, NOW, cumulativeOnCourt(fed)), { zoomTo: null, sofaUrl: null, nowSec: NOW });
+    const html = renderMatchCard(matchInsight(fed, timed, NOW), { zoomTo: null, sofaUrl: null, nowSec: NOW });
     expect(html).not.toMatch(/mc-times|mc-court|mc-set|On court/);
     // the player's card: the bye's row has no time under it, and their total is that of the matches they played
     const card = renderPlayerCard(fed, through.id, timeOnCourt(fed).get(through.id), NOW);

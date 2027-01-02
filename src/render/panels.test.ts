@@ -70,6 +70,32 @@ describe("renderSeedPanel", () => {
     expect(html).toContain('<span class="sr-only">in the </span>R32');
     expect(html).toContain('<span class="sr-only">out in the </span>R64');
   });
+
+  it("names the ratings' source and day under the toggle of the Elo list, and only there", () => {
+    const eloList = (meta: Parameters<typeof renderSeedPanel>[4]) => renderSeedPanel({ ...prog, mode: "elo" }, SLAM_ROUNDS, null, false, meta);
+    const caption = (html: string) => /<\/div><p class="sp-src" title="([^"]+)">([^<]+)<\/p><div class="seeds-in">/.exec(html)?.slice(1);
+    expect(caption(eloList({ source: "ta-board", asOf: "2026-08-24" }))).toEqual([
+      "Tennis Abstract's weekly ratings, frozen when the first match began — they do not change during the tournament.",
+      "Elo · Tennis Abstract, as of 24 Aug",
+    ]);
+    expect(caption(eloList({ source: "replay", asOf: "2025-06-30" }))).toEqual([
+      "Our own replay of every tour match up to the day before this tournament began.",
+      "Elo · pre-tournament, as of 30 Jun",
+    ]);
+    expect(caption(eloList({ source: "replay", asOf: null }))?.[1]).toBe("Elo · pre-tournament");
+    // a board read once play was under way is dated all the same, and not called frozen or pre-tournament
+    const late = eloList({ source: "ta-board", asOf: "2026-07-13", afterStart: true });
+    expect(caption(late)).toEqual([
+      "Tennis Abstract's weekly ratings, read after this tournament had begun — they can include its results.",
+      "Elo · Tennis Abstract, as of 13 Jul",
+    ]);
+    expect(late).toContain('title="Surface Elo"');
+    expect(late).not.toContain("before the tournament");
+    expect(eloList({ source: "ta-board", asOf: "2026-08-24" })).toContain('title="Surface Elo before the tournament"');
+    expect(eloList(null)).not.toContain("sp-src");
+    expect(eloList(undefined)).not.toContain("sp-src");
+    expect(renderSeedPanel(prog, SLAM_ROUNDS, null, false, { source: "ta-board", asOf: "2026-08-24" })).not.toContain("sp-src");
+  });
 });
 
 describe("renderCountryPanel", () => {
