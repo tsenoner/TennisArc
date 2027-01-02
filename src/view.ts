@@ -21,6 +21,7 @@ import { renderMatchCard } from "./render/match";
 import {
   renderChampionLine, renderCountryPanel, renderLeaderboard, renderLongestMatches, renderOnNow, renderSeedPanel,
 } from "./render/panels";
+import { renderQualifyingPanel } from "./render/qualifying";
 import { renderQuarterCorners, renderZoomCorners } from "./render/quarters";
 import { renderCenterId, renderCenterSection, renderPlayerCard, type CardModel } from "./render/readout";
 import { renderSunburst, type RingLabel, type SunburstLabels } from "./render/sunburst";
@@ -56,7 +57,7 @@ export function renderView(state: AppState, snap: Snapshot, nowMs: number, wheel
       lens: renderLensBar(state.colorDim),
       card: match ? matchCard(state.focusId, snap, tree, match, nowSec)
         : pinned ? renderPlayerCard(snap, pinned, time.get(pinned), nowSec) : "",
-      list: listLead(state, snap, nowSec) +
+      list: listLead(state, snap, nowSec) + renderQualifyingPanel(snap, state.qualifyingOpen, pinned) +
         renderLegend(state.colorDim, state.seedSort, arcs.some(color.pending), snap.tour, state.timeMode) +
         lensList(state, snap, time, pinned),
       foot: renderFooter(state, snap, nowMs),
