@@ -1,5 +1,5 @@
 import { ENTRY_WORDS, type EntryType, type Tier, type Tour } from "../src/model";
-import { SLAMS } from "./config";
+import { isSlam } from "./config";
 
 // The tour's other events (1000 / 500 / 250), read from the season result files in Jeff Sackmann's column
 // format (TML publishes one per tour per year, see sources.ts). This file turns a CSV into rows, groups the
@@ -39,16 +39,15 @@ function entryOf(code: string | undefined): EntryType {
  *  elo-rows.ts. A row without both player ids, a round or a date is dropped: it cannot be placed. */
 export function parseTourCsv(csv: string): TourRow[] {
   const lines = csv.replace(/^\uFEFF/, "").split(/\r?\n/);
-  const header = lines[0]?.split(",") ?? [];
-  const at = (n: string): number => header.indexOf(n);
+  const at = new Map((lines[0]?.split(",") ?? []).map((name, i) => [name, i]));
   const need = ["tourney_id", "tourney_name", "tourney_level", "tourney_date", "round", "winner_id", "loser_id", "winner_name", "loser_name", "score"];
-  if (need.some((n) => at(n) === -1)) return [];
+  if (need.some((n) => !at.has(n))) return [];
 
   const out: TourRow[] = [];
   for (let i = 1; i < lines.length; i++) {
     if (!lines[i]) continue;
     const cols = lines[i].split(",");
-    const get = (n: string): string => (at(n) === -1 ? "" : (cols[at(n)] ?? "").trim());
+    const get = (n: string): string => (cols[at.get(n) ?? -1] ?? "").trim();
     const side = (who: "winner" | "loser"): TourSide => ({
       id: get(`${who}_id`), name: get(`${who}_name`), seed: int(get(`${who}_seed`)), entry: entryOf(get(`${who}_entry`)),
       ioc: get(`${who}_ioc`), rank: int(get(`${who}_rank`)),
@@ -66,7 +65,7 @@ export function parseTourCsv(csv: string): TourRow[] {
       indoor: get("indoor") === "I" ? true : get("indoor") === "O" ? false : null,
       level: get("tourney_level"), date, matchNum: int(get("match_num")) ?? 0, round: get("round"),
       bestOf: int(get("best_of")) ?? 3, score: get("score"),
-      minutes: get("minutes") && Number.isFinite(minutes) && minutes > 0 ? minutes : null,
+      minutes: Number.isFinite(minutes) && minutes > 0 ? minutes : null,
       winner, loser, aces: pair("w_ace", "l_ace"), doubleFaults: pair("w_df", "l_df"),
     });
   }
@@ -120,8 +119,6 @@ export function eventSlug(name: string): string {
 /** The name shown for an event: the file's, without the "Masters" the men's file appends. */
 export const eventName = (name: string): string => name.replace(/\s+Masters$/i, "").trim() || name;
 
-export const isSlamSlug = (slug: string): boolean => Object.hasOwn(SLAMS, slug);
-
 /** One event of one tour and season, ready for the bracket builder. */
 export interface TourEvent {
   tour: Tour; year: number; slug: string; name: string; tier: TourTier; tourneyId: string; rows: TourRow[];
@@ -156,13 +153,14 @@ export function eventsOf(tour: Tour, rows: TourRow[]): { events: TourEvent[]; sk
     const skip = (why: string): void => { skipped.push({ tourneyId, name, why }); };
     if (year === null) { skip("no season in its id"); continue; }
     if (!slug) { skip("its name gives no slug"); continue; }
-    if (isSlamSlug(slug)) { skip("it has a Grand Slam's slug, and those come from SofaScore"); continue; }
+    if (isSlam(slug)) { skip("it has a Grand Slam's slug, and those come from SofaScore"); continue; }
     if (list.some((r) => !KNOCKOUT_ROUNDS.includes(r.round))) { skip("not a plain knockout (it has round-robin rows)"); continue; }
     events.push({ tour, year, slug, name, tier, tourneyId, rows: list });
   }
-  const first = (e: TourEvent): number => Math.min(...e.rows.map((r) => r.date));
+  // Code-unit order for the id, never a locale's: the numbering must be the same on every machine.
+  const first = new Map(events.map((e) => [e, Math.min(...e.rows.map((r) => r.date))]));
   const taken = new Map<string, number>();
-  for (const e of [...events].sort((a, b) => first(a) - first(b) || a.tourneyId.localeCompare(b.tourneyId))) {
+  for (const e of [...events].sort((a, b) => first.get(a)! - first.get(b)! || (a.tourneyId < b.tourneyId ? -1 : 1))) {
     const key = `${e.year}/${e.slug}`, n = (taken.get(key) ?? 0) + 1;
     taken.set(key, n);
     if (n > 1) e.slug = `${e.slug}-${n}`;

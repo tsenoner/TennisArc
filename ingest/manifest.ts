@@ -1,7 +1,9 @@
-import { type AvailableSlam, type SlamStatus, type MatchStatus, type Snapshot, isInProgress, isPlayed, winnerId } from "../src/model";
+import { type AvailableSlam, type Match, type SlamStatus, type MatchStatus, type Snapshot, isInProgress, isPlayed, winnerId } from "../src/model";
 import { eventWindow } from "./config";
 
 const decided = (status: MatchStatus): boolean => isPlayed(status) || status === "walkover";
+const finalOf = (snap: Snapshot): Match | undefined => Object.values(snap.matches).find((m) => m.nextMatchId === null);
+const DAY = 86_400_000;
 
 /**
  * Classify a snapshot relative to `now`, anchored to the event's calendar window (not just the
@@ -14,7 +16,7 @@ const decided = (status: MatchStatus): boolean => isPlayed(status) || status ===
  */
 export function slamStatus(snap: Snapshot, now: Date): SlamStatus {
   const matches = Object.values(snap.matches);
-  const final = matches.find((m) => m.nextMatchId === null);
+  const final = finalOf(snap);
   const finalDecided = !!final && decided(final.status);
   const window = eventWindow(snap.tournament.slam, snap.tournament.year) ?? datedWindow(snap);
   if (!window) return finalDecided ? "complete" : "live";
@@ -27,9 +29,9 @@ export function slamStatus(snap: Snapshot, now: Date): SlamStatus {
   return finalDecided ? "complete" : "live";
 }
 
-/** The window of an event that is not in the slam table: its own first and last day of play, opened three
- *  days early (the draw is out before the first ball) and closed two days late, as the slam windows are. */
-const DAY = 86_400_000;
+/** The window `[from, to)` of an event that is not in the slam table: its own first and last day of play,
+ *  opened three days early (the draw is out before the first ball) and closed two days after the last day
+ *  ends, as the slam windows are. */
 function datedWindow(snap: Snapshot): { from: number; to: number } | null {
   const from = Date.parse(`${snap.tournament.start}T00:00:00Z`), to = Date.parse(`${snap.tournament.end}T00:00:00Z`);
   return Number.isFinite(from) && Number.isFinite(to) ? { from: from - 3 * DAY, to: to + 3 * DAY } : null;
@@ -54,7 +56,7 @@ export function availableSlamOf(snap: Snapshot, now: Date): AvailableSlam {
  *  written before the other tiers existed is byte-identical to what it was. */
 function optional(snap: Snapshot): Pick<AvailableSlam, "tier" | "start" | "end" | "champion"> {
   const { tier, start, end } = snap.tournament;
-  const final = Object.values(snap.matches).find((m) => m.nextMatchId === null);
+  const final = finalOf(snap);
   const won = final ? winnerId(final) : null; // the player's id: `winner` itself is only the side, "p1" or "p2"
   const champion = won ? snap.players[won]?.name : undefined;
   return { ...(tier && { tier }), ...(start && { start }), ...(end && { end }), ...(champion && { champion }) };

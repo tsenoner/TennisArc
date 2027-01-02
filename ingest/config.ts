@@ -78,7 +78,7 @@ export const DRAW_SIZE = 128;
 /** Is `key` one of the Slams above? hasOwnProperty, not `in` and not a truthy index: `"toString" in
  *  SLAMS` is true and `SLAMS["toString"]` is an inherited function, either of which would wave a
  *  non-slam through as a slam. Every membership test goes through here so all three agree. */
-const isSlam = (key: string): boolean => Object.prototype.hasOwnProperty.call(SLAMS, key);
+export const isSlam = (key: string): boolean => Object.prototype.hasOwnProperty.call(SLAMS, key);
 
 const utc = (year: number, md: MonthDay): number => Date.UTC(year, md.month - 1, md.day);
 

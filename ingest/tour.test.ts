@@ -8,14 +8,15 @@ import type { Snapshot } from "../src/model";
 import { snap, writeSnap } from "./fixtures/snapshot";
 import { event, row } from "./fixtures/tour-rows";
 import { reindex } from "./reindex";
-import { builtFromResults, readSnapshot } from "./snapshots";
+import { readSnapshot } from "./snapshots";
 import { HttpError } from "./sources";
 import { buildBracket } from "./tour-bracket";
-import { cachedCsv, ingestEvents, mergeRows, writeEvent, type CsvCache } from "./tour";
+import { builtFromResults, cachedCsv, ingestEvents, mergeRows, writeEvent, type CsvCache } from "./tour";
 
 const REPO_ROOT = fileURLToPath(new URL("..", import.meta.url));
 const FIXTURES = fileURLToPath(new URL("./fixtures/tour/", import.meta.url));
 const HOUR = 3_600_000;
+const STAMP = "2027-01-02T00:00:00.000Z";
 
 let dir: string;
 beforeEach(async () => { dir = await mkdtemp(join(tmpdir(), "tour-")); vi.spyOn(console, "log").mockImplementation(() => {}); vi.spyOn(console, "warn").mockImplementation(() => {}); });
@@ -37,14 +38,14 @@ describe("cachedCsv", () => {
   it("answers from a fresh copy without a request", async () => {
     await aged("2026.csv", "cached", 5);
     const fetcher = vi.fn();
-    expect(await cachedCsv("u", "2026.csv", cache(), fetcher)).toBe("cached");
+    expect(await cachedCsv("https://x/2026.csv", cache(), fetcher)).toBe("cached");
     expect(fetcher).not.toHaveBeenCalled();
   });
 
   it("downloads once the copy is too old, bounded by a timeout, and keeps the new file", async () => {
     await aged("2026.csv", "old", 7);
     const fetcher = vi.fn().mockResolvedValue("new");
-    expect(await cachedCsv("https://x/2026.csv", "2026.csv", cache(), fetcher)).toBe("new");
+    expect(await cachedCsv("https://x/2026.csv", cache(), fetcher)).toBe("new");
     expect(fetcher).toHaveBeenCalledTimes(1);
     expect(fetcher.mock.calls[0][0]).toBe("https://x/2026.csv");
     expect(fetcher.mock.calls[0][3]).toBeGreaterThan(0);
@@ -53,36 +54,36 @@ describe("cachedCsv", () => {
 
   it("creates the cache directory for a first download", async () => {
     const fresh = join(dir, "not", "there");
-    expect(await cachedCsv("u", "2027.csv", cache({ dir: fresh }), vi.fn().mockResolvedValue("first"))).toBe("first");
+    expect(await cachedCsv("https://x/2027.csv", cache({ dir: fresh }), vi.fn().mockResolvedValue("first"))).toBe("first");
     expect(await readFile(join(fresh, "2027.csv"), "utf8")).toBe("first");
   });
 
   it("falls back to the old copy when the download fails, and to nothing when there is none", async () => {
     await aged("2026.csv", "old", 48);
     const down = vi.fn().mockRejectedValue(new Error("host down"));
-    expect(await cachedCsv("u", "2026.csv", cache(), down)).toBe("old");
-    expect(await cachedCsv("u", "2025.csv", cache(), down)).toBeNull();
+    expect(await cachedCsv("https://x/2026.csv", cache(), down)).toBe("old");
+    expect(await cachedCsv("https://x/2025.csv", cache(), down)).toBeNull();
   });
 
   it("reads a file the host has not published as absent, and does not ask again until a copy would be stale", async () => {
     const missing = vi.fn().mockRejectedValue(new HttpError(404, "results CSV HTTP 404 for 2027.csv"));
-    expect(await cachedCsv("u", "2027.csv", cache(), missing)).toBeNull();
+    expect(await cachedCsv("https://x/2027.csv", cache(), missing)).toBeNull();
     expect(await readdir(dir)).toEqual(["2027.csv.absent"]);
     // the marker was written "now" by the real clock: a cycle half an hour later believes it
     const later = Date.now() + HOUR / 2;
-    expect(await cachedCsv("u", "2027.csv", cache({ now: later }), missing)).toBeNull();
+    expect(await cachedCsv("https://x/2027.csv", cache({ now: later }), missing)).toBeNull();
     expect(missing).toHaveBeenCalledTimes(1);
     // past the maximum age it asks again, and a file that has appeared replaces the marker
     const published = vi.fn().mockResolvedValue("rows");
-    expect(await cachedCsv("u", "2027.csv", cache({ now: later + 7 * HOUR }), published)).toBe("rows");
+    expect(await cachedCsv("https://x/2027.csv", cache({ now: later + 7 * HOUR }), published)).toBe("rows");
     expect((await readdir(dir)).sort()).toEqual(["2027.csv"]);
   });
 
   it("never asks when offline, however old the copy", async () => {
     await aged("2026.csv", "ancient", 24 * 400);
     const fetcher = vi.fn();
-    expect(await cachedCsv("u", "2026.csv", cache({ offline: true }), fetcher)).toBe("ancient");
-    expect(await cachedCsv("u", "2027.csv", cache({ offline: true }), fetcher)).toBeNull();
+    expect(await cachedCsv("https://x/2026.csv", cache({ offline: true }), fetcher)).toBe("ancient");
+    expect(await cachedCsv("https://x/2027.csv", cache({ offline: true }), fetcher)).toBeNull();
     expect(fetcher).not.toHaveBeenCalled();
   });
 });
@@ -91,21 +92,21 @@ describe("writeEvent", () => {
   const file = "slams/2026/atp-testville.json";
 
   it("writes a new event with the stamp it is given", async () => {
-    expect(await writeEvent(built(), "2027-01-02T00:00:00.000Z", dir)).toBe("written");
+    expect(await writeEvent(built(), STAMP, dir)).toBe("written");
     const s = await readSnapshot(file, dir);
-    expect(s.generatedAt).toBe("2027-01-02T00:00:00.000Z");
+    expect(s.generatedAt).toBe(STAMP);
     expect(builtFromResults(s)).toBe(true);
   });
 
   it("leaves an unchanged event alone, stamp and bytes", async () => {
-    await writeEvent(built(), "2027-01-02T00:00:00.000Z", dir);
+    await writeEvent(built(), STAMP, dir);
     const before = await readFile(join(dir, file), "utf8");
     expect(await writeEvent(built(), "2027-01-03T00:00:00.000Z", dir)).toBe("unchanged");
     expect(await readFile(join(dir, file), "utf8")).toBe(before);
   });
 
   it("rewrites an event whose rows changed", async () => {
-    await writeEvent(built(), "2027-01-02T00:00:00.000Z", dir);
+    await writeEvent(built(), STAMP, dir);
     const corrected = buildBracket(event([row("F", a, b, { score: "7-5 6-4" })])).snapshot;
     expect(await writeEvent(corrected, "2027-01-03T00:00:00.000Z", dir)).toBe("written");
     expect((await readSnapshot(file, dir)).generatedAt).toBe("2027-01-03T00:00:00.000Z");
@@ -114,24 +115,24 @@ describe("writeEvent", () => {
   it("never replaces a snapshot it did not build", async () => {
     const sofa = snap("ATP", 2026, "testville", "Testville", "Hard", "2026-03-01T00:00:00.000Z");
     await writeSnap(dir, 2026, "atp-testville.json", sofa);
-    expect(await writeEvent(built(), "2027-01-02T00:00:00.000Z", dir)).toBe("foreign");
+    expect(await writeEvent(built(), STAMP, dir)).toBe("foreign");
     expect(await readSnapshot(file, dir)).toEqual(sofa);
   });
 
   it("never replaces a file it cannot read", async () => {
     await mkdir(join(dir, "slams", "2026"), { recursive: true });
     await writeFile(join(dir, file), "{ not json");
-    expect(await writeEvent(built(), "2027-01-02T00:00:00.000Z", dir)).toBe("foreign");
+    expect(await writeEvent(built(), STAMP, dir)).toBe("foreign");
     expect(await readFile(join(dir, file), "utf8")).toBe("{ not json");
   });
 
   it("never writes a Grand Slam's slug, with or without a file there", async () => {
     const forged = built({ slug: "wimbledon" });
-    expect(await writeEvent(forged, "2027-01-02T00:00:00.000Z", dir)).toBe("slam");
+    expect(await writeEvent(forged, STAMP, dir)).toBe("slam");
     expect(await readdir(dir)).toEqual([]);
     const real = snap("ATP", 2026, "wimbledon", "Wimbledon", "Grass", "2026-07-13T00:00:00.000Z");
     await writeSnap(dir, 2026, "atp-wimbledon.json", real);
-    expect(await writeEvent(forged, "2027-01-02T00:00:00.000Z", dir)).toBe("slam");
+    expect(await writeEvent(forged, STAMP, dir)).toBe("slam");
     expect(await readSnapshot("slams/2026/atp-wimbledon.json", dir)).toEqual(real);
   });
 });
@@ -141,7 +142,7 @@ describe("ingestEvents", () => {
     const c = { id: "c", name: "Cee" }, d = { id: "d", name: "Dee" };
     const live = event([row("SF", a, b)], { slug: "live-one" });
     const holed = event([row("F", a, b), row("QF", a, c), row("QF", b, d)], { slug: "holed" }); // no semi-finals
-    const t = await ingestEvents([live, holed, tiny()], "2027-01-02T00:00:00.000Z", dir);
+    const t = await ingestEvents([live, holed, tiny()], STAMP, dir);
     expect(t).toEqual({ built: 1, written: 1, unchanged: 0, inProgress: 1, failed: 1, kept: 0 });
     expect(await readdir(join(dir, "slams", "2026"))).toEqual(["atp-testville.json"]);
     expect(await ingestEvents([tiny()], "2027-01-05T00:00:00.000Z", dir)).toMatchObject({ built: 1, written: 0, unchanged: 1 });

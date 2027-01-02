@@ -2,10 +2,11 @@ import { mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { snapshotPath, type Snapshot, type Tour } from "../src/model";
 import { runMain } from "./main-guard";
-import { builtFromResults, DATA_DIR, readSnapshot, writeSnapshot, yearArgs } from "./snapshots";
+import { isSlam } from "./config";
+import { DATA_DIR, readSnapshot, writeSnapshot, yearArgs } from "./snapshots";
 import { fetchText, HttpError, tourOngoingUrl, tourResultsUrl } from "./sources";
 import { BracketError, buildBracket } from "./tour-bracket";
-import { eventsOf, isSlamSlug, parseTourCsv, seasonOf, type TourEvent, type TourRow } from "./tour-rows";
+import { eventsOf, parseTourCsv, seasonOf, type TourEvent, type TourRow } from "./tour-rows";
 
 // Build every finished ATP and WTA event of the 1000 / 500 / 250 tiers from the season result files, and
 // write each as a snapshot beside the Grand Slams.
@@ -25,38 +26,36 @@ const REQUEST_TIMEOUT_MS = 20_000; // six files at most: a dead host costs two m
 
 export interface CsvCache { dir: string; maxAgeMs: number; offline: boolean; now: number }
 
-export type TextFetcher = (url: string, what: string, who: string, timeoutMs?: number) => Promise<string>;
-
 /**
  * A CSV by way of the cache: the copy on disk while it is fresh, else a download that replaces it. The
- * file's modification time is the freshness stamp. A download that fails falls back to the copy however
- * old (an old season file still builds every event it held); a 404, or a failure with no copy, is null.
+ * copy is named as the URL's file is, and its modification time is the freshness stamp. A download that
+ * fails falls back to the copy however old (an old season file still builds every event it held); a 404,
+ * or a failure with no copy, is null.
  *
  * A 404 is remembered too, as an empty `<name>.absent` beside the files, and believed for as long as a
  * copy would be: a season's file does not exist for the first weeks of January, and without the marker
  * every cycle would ask for it again.
  */
 export async function cachedCsv(
-  url: string, name: string, cache: CsvCache, fetcher: TextFetcher = fetchText,
+  url: string, cache: CsvCache, fetcher: typeof fetchText = fetchText,
 ): Promise<string | null> {
-  const path = resolve(cache.dir, name);
-  const age = await stat(path).then((s) => cache.now - s.mtimeMs, () => null);
+  const name = url.slice(url.lastIndexOf("/") + 1);
+  const path = resolve(cache.dir, name), absent = `${path}.absent`;
+  const ageOf = (file: string): Promise<number | null> => stat(file).then((s) => cache.now - s.mtimeMs, () => null);
+  const age = await ageOf(path);
   const local = (): Promise<string | null> => readFile(path, "utf8").catch(() => null);
   if (age !== null && (cache.offline || age < cache.maxAgeMs)) return local();
   if (cache.offline) return null;
-  const absent = `${path}.absent`;
-  const absentAge = await stat(absent).then((s) => cache.now - s.mtimeMs, () => null);
-  if (age === null && absentAge !== null && absentAge < cache.maxAgeMs) return null;
+  if (age === null && ((await ageOf(absent)) ?? Infinity) < cache.maxAgeMs) return null;
+  await mkdir(cache.dir, { recursive: true });
   try {
     const csv = await fetcher(url, "results CSV", name, REQUEST_TIMEOUT_MS);
-    await mkdir(cache.dir, { recursive: true });
     await writeFile(path, csv);
     await rm(absent, { force: true });
     return csv;
   } catch (err) {
     if (err instanceof HttpError && err.status === 404) {
       console.log(`tour: ${name} is not published (404)`);
-      await mkdir(cache.dir, { recursive: true });
       await writeFile(absent, "");
       return age === null ? null : local(); // a file that was there once and is gone: keep building from the copy
     }
@@ -65,6 +64,11 @@ export async function cachedCsv(
     return kept;
   }
 }
+
+/** A snapshot this builder wrote from a season's result rows, not one the SofaScore ingest wrote: the only
+ *  kind of file it may replace. */
+export const builtFromResults = (snap: Snapshot): boolean =>
+  snap.tournament.drawOrder === "rebuilt" && snap.tournament.sofaUniqueTournamentId === 0;
 
 /** The same snapshot but for its stamp: what decides whether a rebuilt event is worth writing again. */
 const sameContent = (a: Snapshot, b: Snapshot): boolean =>
@@ -79,7 +83,7 @@ export type WriteOutcome = "written" | "unchanged" | "foreign" | "slam";
  */
 export async function writeEvent(snap: Snapshot, stampIso: string, dir = DATA_DIR): Promise<WriteOutcome> {
   const { slam, year } = snap.tournament;
-  if (isSlamSlug(slam)) return "slam";
+  if (isSlam(slam)) return "slam";
   const file = snapshotPath(snap.tour, year, slam);
   let existing: Snapshot | null;
   try {
@@ -107,15 +111,14 @@ export async function ingestEvents(events: TourEvent[], stampIso: string, dir = 
       const { snapshot, notes } = buildBracket(ev);
       tally.built++;
       const outcome = await writeEvent(snapshot, stampIso, dir);
-      if (outcome === "written") tally.written++;
-      else if (outcome === "unchanged") tally.unchanged++;
+      if (outcome === "written") {
+        tally.written++;
+        const byes = Object.values(snapshot.matches).filter((m) => m.status === "bye").length;
+        console.log(`tour: wrote ${snapshotPath(ev.tour, ev.year, ev.slug)}: ${ev.tier}, sheet of ${snapshot.tournament.drawSize}, ${byes} byes${notes.length ? ` (${notes.join("; ")})` : ""}`);
+      } else if (outcome === "unchanged") tally.unchanged++;
       else {
         tally.kept++;
         console.log(`tour: ${label}: kept the snapshot already there (${outcome === "slam" ? "a Grand Slam" : "not built from results"})`);
-      }
-      if (outcome === "written") {
-        const n = Object.values(snapshot.matches);
-        console.log(`tour: wrote ${snapshotPath(ev.tour, ev.year, ev.slug)}: ${ev.tier}, sheet of ${snapshot.tournament.drawSize}, ${n.filter((m) => m.status === "bye").length} byes${notes.length ? ` (${notes.join("; ")})` : ""}`);
       }
     } catch (err) {
       if (err instanceof BracketError && err.kind === "in-progress") {
@@ -152,15 +155,13 @@ async function main(): Promise<void> {
 
   let filesRead = 0;
   const total: TourTally = { built: 0, written: 0, unchanged: 0, inProgress: 0, failed: 0, kept: 0 };
+  // The ongoing file is asked for once per tour and only when a season that can still be in play is wanted.
+  const wantsOngoing = years.some((y) => y >= thisYear);
   for (const tour of TOURS) {
-    // Asked for once per tour and only when a season that can still be in play is wanted.
-    const wantsOngoing = years.some((y) => y >= thisYear);
-    const ongoingCsv = wantsOngoing
-      ? await cachedCsv(tourOngoingUrl(tour), `${tour === "WTA" ? "wta_" : ""}ongoing_tourneys.csv`, cache)
-      : null;
+    const ongoingCsv = wantsOngoing ? await cachedCsv(tourOngoingUrl(tour), cache) : null;
     const ongoing = ongoingCsv ? parseTourCsv(ongoingCsv) : [];
     for (const year of years) {
-      const csv = await cachedCsv(tourResultsUrl(tour, year), `${year}${tour === "WTA" ? "_wta" : ""}.csv`, cache);
+      const csv = await cachedCsv(tourResultsUrl(tour, year), cache);
       if (csv !== null) filesRead++;
       const rows = mergeRows(csv ? parseTourCsv(csv) : [], ongoing, year);
       if (!rows.length) continue;

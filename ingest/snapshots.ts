@@ -31,11 +31,5 @@ export async function writeSnapshot(file: string, snap: Snapshot, dir = DATA_DIR
   await writeFile(path, JSON.stringify(snap));
 }
 
-/** A snapshot ingest/tour.ts built from a season's result rows, not one the SofaScore ingest wrote: every
- *  event below a Grand Slam. Every script that walks the snapshots asks this before treating one as a slam:
- *  such a draw has no slam window, no SofaScore ids, and its durations are already the result file's. */
-export const builtFromResults = (snap: Snapshot): boolean =>
-  snap.tournament.drawOrder === "rebuilt" && snap.tournament.sofaUniqueTournamentId === 0;
-
 /** The years named on the command line (`pnpm backfill-durations 2024 2025`); none means all of them. */
 export const yearArgs = (): string[] => process.argv.slice(2).filter((a) => /^\d{4}$/.test(a));

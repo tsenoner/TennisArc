@@ -1,5 +1,10 @@
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import type { Snapshot, Tour } from "../../src/model";
 import { KNOCKOUT_ROUNDS, type TourEvent, type TourRow, type TourSide } from "../tour-rows";
+
+/** A season file of ingest/fixtures/tour, as text: real rows, cut down to a few events. */
+export const fixture = (name: string): string => readFileSync(fileURLToPath(new URL(`./tour/${name}`, import.meta.url)), "utf8");
 
 /** A result row with only what a test cares about filled in. */
 export function row(round: string, winner: Partial<TourSide> & { id: string }, loser: Partial<TourSide> & { id: string }, over: Partial<TourRow> = {}): TourRow {

@@ -67,8 +67,9 @@ if [ "$REMOTE_HAS_DATA" = 1 ] && git fetch "$REMOTE" data 2>/dev/null; then
   shopt -s nullglob
   for f in "$PUB_DIR"/slams/[0-9]*/atp-*.json "$PUB_DIR"/slams/[0-9]*/wta-*.json; do
     dest="public/data/${f#"$PUB_DIR"/}"
-    mkdir -p "$(dirname "$dest")"
-    [ -e "$dest" ] || cp "$f" "$dest"
+    [ -e "$dest" ] && continue
+    mkdir -p "${dest%/*}"
+    cp "$f" "$dest"
   done
   shopt -u nullglob
 fi

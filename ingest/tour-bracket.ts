@@ -62,22 +62,23 @@ export function parseScore(score: string, winner: Side): SetScore[] | null {
 const statusOf = (score: string): MatchStatus =>
   !/\d/.test(score) ? "walkover" : isRetirement({ score }) ? "retired" : "finished";
 
-/** `a` before `b`: the better seed first, then something stable where neither subtree holds a seed — the
- *  name of whoever came out of it. Plain code-unit order, never a locale's: the order must be the same on
- *  every machine that builds the file. */
-function better(a: Node, b: Node): boolean {
-  if (a.best !== b.best) return a.best < b.best;
-  if (a.out.name !== b.out.name) return a.out.name < b.out.name;
-  return a.out.id <= b.out.id;
+/** `a` before `b`: the better seed first, then something stable where neither holds a seed — the name,
+ *  then the id. Plain code-unit order, never a locale's: the order must be the same on every machine that
+ *  builds the file. Used for two subtrees (best seed below, whoever came out) and for the two players of a
+ *  first-round match. */
+function before(seedA: number, a: TourSide, seedB: number, b: TourSide): boolean {
+  if (seedA !== seedB) return seedA < seedB;
+  if (a.name !== b.name) return a.name < b.name;
+  return a.id <= b.id;
 }
 
 /**
  * Put every node's two children in sheet order.
  *
- * At the root, the half holding the best seed is first with anchor top, the other second with anchor
- * bottom. A half splits into quarters that both keep the half's anchor: under top the quarter with the
- * better best-seed comes first, under bottom it comes last. Below quarters, the child with the better
- * best-seed sits on the anchor side and keeps the anchor, and its sibling takes the opposite one.
+ * A half splits into quarters that both keep the half's anchor: under top the quarter with the better
+ * best-seed comes first, under bottom it comes last. Everywhere else — the root, whose anchor is top, and
+ * below quarters — the child with the better best-seed sits on the anchor side and keeps the anchor, and
+ * its sibling takes the opposite one.
  *
  * That is how a draw is seeded: 1 on the first line and 2 on the last, 3-4 on top of the second quarter
  * and at the bottom of the third, 5-8 at the far end of each quarter from its top seed, and so on down.
@@ -88,10 +89,9 @@ function arrange(node: Node, anchor: Anchor, level: number): void {
   node.anchor = anchor;
   if (!node.kids) return;
   const [x, y] = node.kids;
-  const [hi, lo] = better(x, y) ? [x, y] : [y, x];
+  const [hi, lo] = before(x.best, x.out, y.best, y.out) ? [x, y] : [y, x];
   const order: [Node, Anchor][] =
-    level === 0 ? [[hi, "top"], [lo, "bottom"]]
-    : level === 1 ? (anchor === "top" ? [[hi, "top"], [lo, "top"]] : [[lo, "bottom"], [hi, "bottom"]])
+    level === 1 ? (anchor === "top" ? [[hi, "top"], [lo, "top"]] : [[lo, "bottom"], [hi, "bottom"]])
     : (anchor === "top" ? [[hi, "top"], [lo, "bottom"]] : [[lo, "top"], [hi, "bottom"]]);
   node.kids = [order[0][0], order[1][0]];
   for (const [kid, a] of order) arrange(kid, a, level + 1);
@@ -191,7 +191,7 @@ export function buildBracket(ev: TourEvent): BuiltBracket {
     let upper: TourSide;
     if (node.kids) upper = node.kids[0].out.id === row.winner.id ? row.winner : row.loser;
     else {
-      const winnerFirst = seed(row.winner) !== seed(row.loser) ? seed(row.winner) < seed(row.loser) : row.winner.name <= row.loser.name;
+      const winnerFirst = before(seed(row.winner), row.winner, seed(row.loser), row.loser);
       const [hi, lo] = winnerFirst ? [row.winner, row.loser] : [row.loser, row.winner];
       upper = node.anchor === "top" ? hi : lo;
     }

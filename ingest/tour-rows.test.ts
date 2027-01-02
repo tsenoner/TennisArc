@@ -1,10 +1,7 @@
 import { describe, it, expect } from "vitest";
-import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
-import { row } from "./fixtures/tour-rows";
+import { fixture, row } from "./fixtures/tour-rows";
 import { eventName, eventSlug, eventsOf, parseTourCsv, seasonOf, tierOfLevel } from "./tour-rows";
 
-const fixture = (name: string): string => readFileSync(fileURLToPath(new URL(`./fixtures/tour/${name}`, import.meta.url)), "utf8");
 const ATP = parseTourCsv(fixture("2026.csv")), WTA = parseTourCsv(fixture("2026_wta.csv"));
 
 describe("parseTourCsv", () => {

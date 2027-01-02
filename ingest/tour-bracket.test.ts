@@ -2,11 +2,10 @@ import { describe, it, expect } from "vitest";
 import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import type { Match, Snapshot } from "../src/model";
-import { event, linesOf, row, rowsOfSnapshot } from "./fixtures/tour-rows";
+import { event, fixture, linesOf, row, rowsOfSnapshot } from "./fixtures/tour-rows";
 import { BracketError, buildBracket, parseScore } from "./tour-bracket";
 import { eventsOf, parseTourCsv, type TourRow } from "./tour-rows";
 
-const fixture = (name: string): string => readFileSync(fileURLToPath(new URL(`./fixtures/tour/${name}`, import.meta.url)), "utf8");
 const SEED_DIR = fileURLToPath(new URL("../public/data/slams/", import.meta.url));
 const slam = (year: number, file: string): Snapshot => JSON.parse(readFileSync(`${SEED_DIR}${year}/${file}`, "utf8")) as Snapshot;
 
