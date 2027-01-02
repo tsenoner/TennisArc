@@ -1,7 +1,7 @@
-import type { CurrentGame, LiveRecord, Match, SetScore, Snapshot, Tour } from "./model";
+import { bestOfSets, type CurrentGame, type LiveRecord, type Match, type SetScore, type Snapshot, type Tour } from "./model";
 import { tryFetch } from "./api";
 import { flashSigKey, sigKey, sortedPairKey } from "./names";
-import { bestOfForTour, isTiebreak, setsToWin } from "./points";
+import { isTiebreak, setsToWin } from "./points";
 
 /** Fetch the same-origin live overlay for a view. Null on any failure (dev server has no function,
  *  network error, non-JSON) → the caller simply applies no overlay. Always same-origin (the Vercel
@@ -53,7 +53,7 @@ export function overlayLive(
     if (k) index.set(k, index.has(k) ? null : m);
   }
 
-  const toWin = setsToWin(bestOfForTour(snap.tour));
+  const toWin = setsToWin(bestOfSets(snap));
   const out: Record<string, Partial<Match>> = {};
   for (const r of records) {
     if (r.stage !== 2 && r.stage !== 3) continue;

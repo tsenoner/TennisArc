@@ -140,7 +140,7 @@ export function renderLeaderboard(rows: LeaderRow[], pinned: string | null): str
 
 /**
  * Seed lens panel. A Seed|ELO toggle reorders the list AND recolours the wheel:
- * "seed" lists the seeds in seed order; "elo" lists (and lights) the top 32 by surface ELO,
+ * "seed" lists the seeds in seed order; "elo" lists (and lights) the top 32 by surface ELO (fewer on a smaller sheet),
  * flagging the unseeded contenders the seeding leaves out. How far each got, not the giant-killers.
  */
 export function renderSeedPanel(prog: SeedProgress, rounds: Round[], pinned: string | null, finished = false): string {
@@ -153,8 +153,8 @@ export function renderSeedPanel(prog: SeedProgress, rounds: Round[], pinned: str
   // Once the draw is over nobody is "still in": the count would only ever say the champion, so the list is
   // named for what it shows instead.
   const summary = finished
-    ? `<h2>${elo ? "How far the top 32 by Elo got" : "How far the seeds got"}</h2>`
-    : `<div class="seeds-in"><div class="seeds-top"><span>${elo ? "Top 32 by Elo still in" : "Seeds still in"}</span>` +
+    ? `<h2>${elo ? `How far the top ${prog.top ?? 32} by Elo got` : "How far the seeds got"}</h2>`
+    : `<div class="seeds-in"><div class="seeds-top"><span>${elo ? `Top ${prog.top ?? 32} by Elo still in` : "Seeds still in"}</span>` +
       `<b>${prog.remaining} / ${prog.total}</b></div>` +
       `<div class="bar" aria-hidden="true"><i style="width:${pct}%"></i></div></div>`;
   const rows = prog.rows

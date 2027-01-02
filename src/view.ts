@@ -1,6 +1,6 @@
 // One draw, start to finish: app state + snapshot → the HTML of each page region, plus what the hover layer
 // needs to name people on the wheel. Pure — createApp swaps the results in and owns every side effect.
-import { colorScale } from "./color";
+import { colorScale, timeBandsOf } from "./color";
 import { drawKey, isFinishedView, isLiveView, type AppState } from "./controllers/state";
 import {
   buildSunburst, labelAnchors, matchNodeId, nodeAt, parentId, quarterOwners, roundAbbrev, sectionName, sectionOf, siblingId, type SunNode,
@@ -14,7 +14,7 @@ import {
 import { sofascoreMatchUrl } from "./deeplink";
 import { flagAssetUrl } from "./flags";
 import { isTick, layout, type LayoutArc } from "./layout";
-import type { Match, Snapshot } from "./model";
+import { isBye, type Match, type Snapshot } from "./model";
 import { renderControls, renderLegend, renderLensBar } from "./render/controls";
 import { icon, NEW_TAB } from "./render/html";
 import { renderMatchCard } from "./render/match";
@@ -38,9 +38,12 @@ export function renderView(state: AppState, snap: Snapshot, nowMs: number, wheel
   const tree = buildSunburst(snap);
   const arcs = layout(tree, wheelPx / 2 - 2, state.focusId); // 2px: room for the selected match's outline (.arc-sel)
   const color = colorScale(state.colorDim, snap, state.selectedCountry, state.seedSort, state.theme);
-  const match = (state.selected && snap.matches[state.selected.matchId]) || null;
+  const picked = (state.selected && snap.matches[state.selected.matchId]) || null;
+  // A bye is no match to put on a card: whoever asks for one (a link, a press) gets the player it lets through.
+  const match = picked && isBye(picked) ? null : picked;
   const focus = state.focusId ? nodeAt(tree, state.focusId) : undefined;
-  const pinned = state.pinnedId && snap.players[state.pinnedId] ? state.pinnedId : null;
+  const pin = state.pinnedId ?? (picked && isBye(picked) ? picked.p1 ?? picked.p2 : null);
+  const pinned = pin && snap.players[pin] ? pin : null;
   const wheel = renderSunburst(arcs, color, wheelPx, {
     labels: wheelLabels(state, snap, tree, nowSec),
     rings: ringLabels(arcs, snap),
@@ -55,12 +58,18 @@ export function renderView(state: AppState, snap: Snapshot, nowMs: number, wheel
       card: match ? matchCard(state.focusId, snap, tree, match, nowSec)
         : pinned ? renderPlayerCard(snap, pinned, time.get(pinned), nowSec) : "",
       list: listLead(state, snap, nowSec) +
-        renderLegend(state.colorDim, state.seedSort, arcs.some(color.pending), snap.tour) + lensList(state, snap, time, pinned),
+        // (a bye is not "not played yet", neither its empty line nor its player's own: the key names that
+        // only where a real slot is open)
+        renderLegend(state.colorDim, state.seedSort, arcs.some((a) => !byeOf(snap, a) && color.pending(a)), timeBandsOf(snap)) +
+        lensList(state, snap, time, pinned),
       foot: renderFooter(state, snap, nowMs),
     },
     card: { snap, tree, nowSec, pinned, match, outline: outlineOf(tree, match) },
   };
 }
+
+/** Whether an arc is one of a bye's two lines: the empty one, or the player's own first-round arc. */
+const byeOf = (snap: Snapshot, a: LayoutArc): boolean => !!a.bye || (a.opens === a.matchId && !!snap.matches[a.matchId] && isBye(snap.matches[a.matchId]));
 
 /** A match on the wheel is its two players, side by side in its round's ring: their arcs. */
 const outlineOf = (tree: SunNode, match: Match | null): string[] =>
@@ -130,6 +139,9 @@ function freshnessLabel(state: AppState, snap: Snapshot, nowMs: number): string 
   return `Updated ${updatedAt(at, nowMs)}${stale ? ", may be out of date" : ""}`;
 }
 
+/** What a draw whose line order was reconstructed says about itself (Snapshot.tournament.drawOrder). */
+export const DRAW_ORDER_NOTE = "Line order rebuilt from results: every matchup is exact, the positions on the sheet are reconstructed.";
+
 /** How fresh the scores are, and where they come from. A finished draw no longer changes, so an age would
  *  only look like a fault: it says "Final results", and the chip returns only to report a refresh. */
 export function renderFooter(state: AppState, snap: Snapshot, nowMs: number): string {
@@ -138,7 +150,10 @@ export function renderFooter(state: AppState, snap: Snapshot, nowMs: number): st
     ? `<button class="status-refresh" data-action="refresh" title="Refresh now"><span class="status-label">${freshnessLabel(state, snap, nowMs)}</span>${icon("refresh")}</button>`
     : `<p class="status-final">Final results</p>`;
   // CC BY-NC-SA: historical durations + ELO + birthdates come from Jeff Sackmann's data
-  return chip + `<p class="credits">Match times and ratings from <a href="https://www.tennisabstract.com/" ${NEW_TAB}>Tennis Abstract</a>, ` +
+  // Said once, where the sources are: the order of the lines is a reconstruction, the matches are not.
+  const order = snap.tournament.drawOrder === "rebuilt"
+    ? `<p class="credits draw-order">${DRAW_ORDER_NOTE}</p>` : "";
+  return chip + order + `<p class="credits">Match times and ratings from <a href="https://www.tennisabstract.com/" ${NEW_TAB}>Tennis Abstract</a>, ` +
     `live scores from <a href="https://www.flashscore.com/" ${NEW_TAB}>Flashscore</a>. ` +
     `<a href="https://github.com/tsenoner/TennisArc/issues" ${NEW_TAB}>Report a problem</a></p>`;
 }

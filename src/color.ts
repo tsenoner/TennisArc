@@ -1,7 +1,7 @@
-import type { Snapshot, Tour } from "./model";
+import { bestOfSets, type Snapshot, type Tour } from "./model";
 import type { Theme } from "./theme";
 import { nationOf } from "./derive/player";
-import { cumulativeOnCourt, eloRank, type SeedSort } from "./derive/standings";
+import { cumulativeOnCourt, eloRank, eloTop, type SeedSort } from "./derive/standings";
 
 export type ColorDim = "time" | "seed" | "country";
 export const COLOR_DIMS: ColorDim[] = ["time", "seed", "country"];
@@ -25,6 +25,10 @@ export const TIME_STEPS = {
  *  colour means the same hours in every draw of a tour; per tour, because women play best of three and
  *  the men's bands would leave most of their draw in the lowest step. The key prints the hours. */
 export const TIME_BANDS: Record<Tour, readonly number[]> = { ATP: [3, 6, 10, 15], WTA: [2, 4, 6, 9] };
+/** Whose bands a draw is read by. What sets the hours is how many sets a match runs to, not who plays it:
+ *  the two sets of bands are named for the tour that plays that many at a Grand Slam, and the men's
+ *  best-of-three events read by the other one. */
+export const timeBandsOf = (s: Pick<Snapshot, "tour" | "tournament">): Tour => (bestOfSets(s) === 5 ? "ATP" : "WTA");
 /** Which of the five steps a court time falls in, 0 (least) to 4. */
 export const timeStep = (sec: number, tour: Tour): number =>
   TIME_BANDS[tour].filter((hours) => sec >= hours * 3600).length;
@@ -126,14 +130,17 @@ export function colorScale(dim: ColorDim, s: Snapshot, selectedCountry?: string,
     // never the lowest step — that is a real low value, and painting the unplayed half with it makes
     // it look like a dead zone. An in-play match keeps its step even at zero recorded time: it is
     // real, current play that simply has no duration logged yet.
-    return lens((a) => steps[timeStep(courtTime(a), s.tour)], (a) => undecided(a) || (!inPlay(a) && courtTime(a) <= 0));
+    const bands = timeBandsOf(s);
+    return lens((a) => steps[timeStep(courtTime(a), bands)], (a) => undecided(a) || (!inPlay(a) && courtTime(a) <= 0));
   }
   if (dim === "seed") {
     // Both sub-modes read a 1..32 ranking — tournament seed, or strongest-by-surface-ELO — and
     // paint it in the four seeding bands (seedTierColor); anything past the top 32 goes neutral.
-    const eloRanks = seedSort === "elo" ? eloRank(s) : null;
+    // By Elo a smaller sheet lights as many as it seeds (eloTop), not 32 of its 32.
+    const eloRanks = seedSort === "elo" ? eloRank(s) : null, top = eloTop(s);
+    const eloPlace = (id: string): number | undefined => { const r = eloRanks!.get(id); return r != null && r <= top ? r : undefined; };
     return lens((a) =>
-      seedTierColor(eloRanks ? eloRanks.get(a.occupant!) : s.players[a.occupant!]?.seed, theme) ?? neutral);
+      seedTierColor(eloRanks ? eloPlace(a.occupant!) : s.players[a.occupant!]?.seed, theme) ?? neutral);
   }
   // country — neutral wheel; the selected nation lights up (flags carry identity)
   return lens((a) => {

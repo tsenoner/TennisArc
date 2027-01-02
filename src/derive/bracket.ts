@@ -1,6 +1,6 @@
 // The draw as a tree: who occupies each arc, how its sections are named, who owns each quarter.
 import type { Match, Player, Round, Snapshot } from "../model";
-import { winnerId } from "../model";
+import { isBye, winnerId } from "../model";
 import { projectFavorite, surname, surnameOf } from "./player";
 import { eliminatedSet } from "./standings";
 
@@ -15,6 +15,9 @@ export interface SunNode {
   live: boolean;              // this node's match is in progress (provisional time accruing, no winner yet)
   suspended: boolean;         // this node's match is paused mid-play (rain/bad light/curfew)
   depth: number;              // 0 = champion (centre)
+  /** The empty side of a bye: a line of the sheet nobody was drawn on. It holds the id of the player who goes
+   *  through beside it. Never a player's own arc, never a slot still to be filled. */
+  bye?: string;
   children: SunNode[];
 }
 
@@ -67,13 +70,17 @@ export function buildSunburst(s: Snapshot): SunNode {
   const final = feeders.get(null)?.[0];
   if (!final) throw new Error("no final match (nextMatchId === null) in snapshot");
 
-  const leaf = (m: Match, occupant: string | null, depth: number, id: string): SunNode =>
-    ({ id, matchId: m.id, opens: m.id, occupant, projected: false, live: false, suspended: false, depth, children: [] });
+  const leaf = (m: Match, side: "p1" | "p2", depth: number, id: string): SunNode => {
+    const node: SunNode = { id, matchId: m.id, opens: m.id, occupant: m[side], projected: false, live: false, suspended: false, depth, children: [] };
+    // a bye's empty line: not an open slot, and it says beside whom it lies
+    const through = isBye(m) && !m[side] ? winnerId(m) : null;
+    return through ? { ...node, bye: through } : node;
+  };
   const build = (m: Match, depth: number, id: string): SunNode => {
     const fed = feeders.get(m.id)?.sort((a, b) => a.slot - b.slot);
     const children = fed
       ? fed.map((f, i) => build(f, depth + 1, `${id}.${i}`))
-      : [leaf(m, m.p1, depth + 1, `${id}.0`), leaf(m, m.p2, depth + 1, `${id}.1`)];
+      : [leaf(m, "p1", depth + 1, `${id}.0`), leaf(m, "p2", depth + 1, `${id}.1`)];
     // a result can be known before the next match lists its winner: until then the arc keeps the match it won
     for (const c of children) if (!c.projected && (c.occupant === m.p1 || c.occupant === m.p2)) c.opens = m.id;
     const decided = winnerId(m);

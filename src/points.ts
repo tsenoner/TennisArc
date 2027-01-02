@@ -1,6 +1,7 @@
 import { otherSide, setWinner, type SetScore, type Side, type Tour } from "./model";
 
-/** ATP slams are best-of-5, WTA best-of-3 — the single home of the tour→format rule. */
+/** What a tour plays at a Grand Slam: the men five sets, the women three. Only for where no draw is at hand;
+ *  a draw says its own (bestOfSets in model.ts), and a men's event that is no slam is best of three. */
 export const bestOfForTour = (tour: Tour): 3 | 5 => (tour === "ATP" ? 5 : 3);
 export const setsToWin = (bestOf: 3 | 5): 2 | 3 => (bestOf === 5 ? 3 : 2);
 

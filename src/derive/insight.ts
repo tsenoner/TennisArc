@@ -1,6 +1,6 @@
 // One match, explained: the score, the ratings' favourite, and what stood out — for the match card.
 import {
-  isInProgress, isPlayed, otherSide, setTiebreak, setWinner, winnerId,
+  isBye, isInProgress, isPlayed, otherSide, setTiebreak, setWinner, winnerId,
   type EntryType, type Match, type MatchStatus, type Player, type SetScore, type Side, type Snapshot,
 } from "../model";
 import { eloFavourite, surname } from "./player";
@@ -28,6 +28,8 @@ export function knownPlayer(s: Snapshot, id: string | null | undefined): Player 
 
 /** What a slot reads when nothing is known about who will fill it. */
 export const OPEN_SLOT = "To be decided";
+/** What the empty side of a bye reads: nobody will fill it. */
+export const BYE_SLOT = "Bye";
 
 /** The match whose winner comes into `side` of `m`. A match's feeders are the matches that name it as their
  *  next, in slot order: the first feeds player 1, the second player 2. (A lone feeder goes by its slot.) */
@@ -40,6 +42,7 @@ function feeder(s: Snapshot, m: Match, side: Side): Match | undefined {
  *  Zverev v Fritz", "Winner of Zverev v to be decided", or only "To be decided". The match card and a
  *  player's road both read it here, so they say the same. */
 export function openSlotName(s: Snapshot, m: Match, side: Side): string {
+  if (isBye(m)) return BYE_SLOT;
   const from = feeder(s, m, side);
   const names = [from?.p1, from?.p2].map((id) => knownPlayer(s, id)).filter((p) => p !== null).map((p) => surname(p));
   return names.length ? `Winner of ${names[0]} v ${names[1] ?? "to be decided"}` : OPEN_SLOT;
@@ -52,7 +55,8 @@ export function fromSide(s: Snapshot, m: Match, playerId: string | null, nowSec:
   const me: Side = playerId && m.p2 === playerId ? "p2" : "p1";
   return {
     rival: (playerId && knownPlayer(s, m[otherSide(me)])) || undefined,
-    won: winnerId(m) === null ? null : m.winner === me,
+    // a bye is nobody's win: it is not undecided either, so ask isBye before reading `won` as a result
+    won: winnerId(m) === null || isBye(m) ? null : m.winner === me,
     score: scoreLine(m.score, me),
     slot: scheduledInfo(m, nowSec, s.tournament.slam),
   };
@@ -96,6 +100,7 @@ function insightSide(s: Snapshot, m: Match, side: Side): InsightSide {
 export function matchInsight(s: Snapshot, m: Match, nowSec: number): MatchInsight {
   const surface = s.tournament.surface;
   const badges: string[] = [];
+  // (a bye has one player, so no favourite; no sets, so no badge from them; no time, so none from that)
   const favourite = eloFavourite(s.players[m.p1 ?? ""], s.players[m.p2 ?? ""], surface);
   // a decided winner beats a status that lags behind it (the rule isUndecidedInPlay states)
   const status: MatchStatus = m.winner && isInProgress(m.status) ? "finished" : m.status;
@@ -103,7 +108,7 @@ export function matchInsight(s: Snapshot, m: Match, nowSec: number): MatchInsigh
   // upset, no comeback and no straight-sets win, whatever the sets read when it stopped.
   const playedOut = status === "finished";
   const upset = !!(playedOut && m.winner && favourite && m.winner !== favourite.side);
-  if (m.winner && m.score?.length) {
+  if (m.winner && m.score?.length && !isBye(m)) {
     const took = m.score.map(setWinner); // a set cut short is nobody's
     if (playedOut && took[0] === otherSide(m.winner)) badges.push("From a set down");
     if (playedOut && took.every((side) => side === m.winner)) badges.push("Straight sets");
@@ -112,7 +117,7 @@ export function matchInsight(s: Snapshot, m: Match, nowSec: number): MatchInsigh
   }
   // Marathon/Quick describe a measured final duration — skip them while the value is provisional (a live
   // elapsed, or a suspension-healed estimate), so an estimate can't mint "Marathon" until it's confirmed.
-  if (m.durationSec != null && !m.durationProvisional) {
+  if (m.durationSec != null && !m.durationProvisional && !isBye(m)) {
     if (m.durationSec >= 10800) badges.push("Marathon");
     else if (m.status === "finished" && m.durationSec < 5400) badges.push("Quick");
   }
@@ -122,8 +127,9 @@ export function matchInsight(s: Snapshot, m: Match, nowSec: number): MatchInsigh
 
   return {
     roundName: s.rounds[m.roundIndex]?.name ?? "", surface,
-    status, winner: m.winner, score: m.score,
-    durationSec: m.durationSec, durationProvisional: m.durationProvisional,
+    // nobody won a bye and nothing was played in it, whatever a feed wrote beside it
+    status, winner: isBye(m) ? null : m.winner, score: isBye(m) ? null : m.score,
+    durationSec: isBye(m) ? null : m.durationSec, durationProvisional: m.durationProvisional,
     p1: insightSide(s, m, "p1"), p2: insightSide(s, m, "p2"), favourite, upset, badges,
     aces: m.stats?.aces ?? null, doubleFaults: m.stats?.doubleFaults ?? null,
     scheduled: scheduledInfo(m, nowSec, s.tournament.slam),

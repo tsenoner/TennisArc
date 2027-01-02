@@ -320,14 +320,19 @@ export function createApp(root: HTMLElement): () => void {
       state.selected = undefined; state.pinnedId = undefined;
       nav.setFocus(ancestorId(id, (nodeAt(shown!.tree, state.focusId ?? "")?.depth ?? 0) + 2));
     }
+    // A bye is no match: its empty line (data-bye) and the arc of the player it lets through both pick the
+    // player, and no card of a match opens.
+    const bye = !tick && (el.dataset.bye || shown?.snap.matches[match]?.status === "bye");
+    const who = el.dataset.bye || occupant;
     if (state.colorDim === "country") {
       // The Nations lens lights a nation instead of one player's path. A player with no known country
       // selects their "—" row.
-      const p = shown?.snap.players[occupant ?? ""];
+      const p = shown?.snap.players[who ?? ""];
       if (p) state.selectedCountry = nationOf(p.country);
       state.pinnedId = undefined;
-    } else state.pinnedId = occupant || undefined;
-    if (tick) draw();
+    } else state.pinnedId = who || undefined;
+    if (bye) state.selected = undefined;
+    if (tick || bye) draw();
     else select({ matchId: match, nodeId: id });
   }
 

@@ -49,6 +49,15 @@ written shorter (**D-Fokina**, then **DAV**). On a small screen the outermost ri
 fine for names, so they are thin bands of colour: **tap a band** to zoom in on that part of
 the draw, where the names fit.
 
+A tournament smaller than a Grand Slam is drawn on a smaller sheet, 32 or 64 lines, so its
+wheel has fewer rings. Where it has fewer players than lines, the top seeds get a **bye**:
+the empty line beside such a seed is an outline marked **Bye**, not a match still to be
+played. Tapping it picks the player who goes through.
+
+For some draws the source lists the results but not the positions on the sheet. Their line
+order is rebuilt from results: every matchup is exact, the positions on the sheet are
+reconstructed. The foot of the page says so when it applies.
+
 The switch by the wheel sets what the colours mean and which list you see:
 
 - **Court time** — how long each player has spent on court so far.
@@ -118,7 +127,8 @@ The larger the Elo gap the favourite lost from, the bigger the surprise.
   No. 1 seed is the top entrant.
 - **Rounds** — the field halves each round: **R128 → R64 → R32 → R16 → QF**
   (quarterfinal) **→ SF** (semifinal) **→ F** (final) **→ W** (champion).
-- **Bye** — a free pass past a first-round match, usually granted to top seeds.
+- **Bye** — a free pass past a first-round match, usually granted to top seeds. Nothing is
+  played, so it counts as no win, no sets and no time on court.
 - **Qualifying** — pre-tournament rounds that decide the final main-draw places.
 - **Letters after a name (Q, WC, LL …)** — the letters after an unseeded player's name say how they got into the
   draw: **Q** came through qualifying, **WC** is a wild card (an invitation), **LL** a

@@ -1,6 +1,6 @@
 // Tournament-wide tallies folded from the match list: court time, seeds, nations, who is out.
 import type { Match, Player, Snapshot } from "../model";
-import { isInProgress, isPlaceholderPlayer, isPlayed, loserId, winnerId } from "../model";
+import { isBye, isInProgress, isPlaceholderPlayer, isPlayed, loserId, winnerId } from "../model";
 import { eloFavourite, nationOf, surfaceElo, surname } from "./player";
 
 export interface PlayerTime {
@@ -15,7 +15,7 @@ export function countsTime(m: Match): { count: boolean; provisional: boolean } {
   // (durationProvisional), which ranks with a `*` until Sackmann's exact minutes backfill it.
   if (isPlayed(m.status)) return { count: true, provisional: m.durationProvisional };
   if (isInProgress(m.status)) return { count: true, provisional: true };
-  return { count: false, provisional: false }; // walkover / scheduled / notstarted
+  return { count: false, provisional: false }; // walkover / bye / scheduled / notstarted
 }
 
 /** Every drawn player's deepest round index; winning a match counts as reaching the next round. */
@@ -111,11 +111,11 @@ export interface LeaderRow {
   provisional: boolean;
 }
 
-/** Players who lost a decided (finished/retired/walkover) match. */
+/** Players who lost a decided (finished/retired/walkover) match. A bye has no loser. */
 export function eliminatedSet(s: Snapshot): Set<string> {
   const out = new Set<string>();
   for (const m of Object.values(s.matches)) {
-    const loser = loserId(m);
+    const loser = isBye(m) ? null : loserId(m);
     if (loser) out.add(loser);
   }
   return out;
@@ -132,7 +132,18 @@ export interface SeedRow {
   alive: boolean;         // still in the draw
   upset: boolean;         // went out to a lower surface-ELO opponent
 }
-export interface SeedProgress { mode: SeedSort; total: number; remaining: number; rows: SeedRow[]; }
+/** `top` is how many the Elo sort lists (eloTop): what its headings say. Absent = a Grand Slam's 32. */
+export interface SeedProgress { mode: SeedSort; total: number; remaining: number; rows: SeedRow[]; top?: number; }
+
+/** How many of a draw the Elo sort lists and lights: as many as the draw seeded, so the two sorts compare like
+ *  with like. 32 on a full sheet of 128; on a smaller one the seeds it has (8 of 32, 16 of 64), or a quarter
+ *  of its lines where nobody is seeded. */
+export const eloTop = (s: Pick<Snapshot, "tournament" | "players">): number => {
+  const lines = s.tournament.drawSize;
+  if (!(lines < 128)) return 32;
+  const seeds = Object.values(s.players).filter((p) => p.seed != null).length;
+  return Math.min(32, seeds || Math.max(1, Math.round(lines / 4)));
+};
 
 /** Players ranked by surface ELO, strongest first → pid → 1-based rank. Only players with an ELO. */
 export function eloRank(s: Snapshot): Map<string, number> {
@@ -145,7 +156,7 @@ export function eloRank(s: Snapshot): Map<string, number> {
 }
 
 /**
- * The draw's strongest 32 and how far each got — by tournament seed, or by surface ELO.
+ * The draw's strongest 32 (of a smaller sheet, as many as it seeds: eloTop) and how far each got — by tournament seed, or by surface ELO.
  * "seed" sort lists the seeds in seed order; "elo" sort lists the top 32 by surface ELO
  * (which can include unseeded players), strongest first — the same set the wheel lights up.
  * `upset` flags a player beaten by a lower surface-ELO opponent, so the fall is shown
@@ -157,6 +168,7 @@ export function seedProgress(s: Snapshot, sort: SeedSort = "seed"): SeedProgress
   const reached = roundsReached(s);
   const upsetLosers = new Set<string>();
   for (const m of Object.values(s.matches)) {
+    if (isBye(m)) continue; // nobody lost it
     const winner = s.players[winnerId(m) ?? ""], loser = s.players[loserId(m) ?? ""];
     if (!winner || !loser) continue;
     if (eloFavourite(winner, loser, surface)?.side === "p2") upsetLosers.add(loser.id); // the loser was
@@ -164,10 +176,11 @@ export function seedProgress(s: Snapshot, sort: SeedSort = "seed"): SeedProgress
 
   let pool: Player[];
   let badge: (p: Player) => number;
+  const top = eloTop(s);
   if (sort === "elo") {
     const rank = eloRank(s);
     pool = Object.values(s.players)
-      .filter((p) => (rank.get(p.id) ?? Infinity) <= 32)
+      .filter((p) => (rank.get(p.id) ?? Infinity) <= top)
       .sort((a, b) => rank.get(a.id)! - rank.get(b.id)!);
     badge = (p) => rank.get(p.id)!;
   } else {
@@ -180,7 +193,7 @@ export function seedProgress(s: Snapshot, sort: SeedSort = "seed"): SeedProgress
     playerId: p.id, name: p.name, short: surname(p), elo: surfaceElo(p, surface),
     roundReached: reached.get(p.id) ?? 0, alive: !out.has(p.id), upset: upsetLosers.has(p.id),
   }));
-  return { mode: sort, total: rows.length, remaining: rows.filter((r) => r.alive).length, rows };
+  return { mode: sort, total: rows.length, remaining: rows.filter((r) => r.alive).length, rows, top };
 }
 
 export interface NationPlayer { id: string; name: string; short: string; roundReached: number; alive: boolean; }
