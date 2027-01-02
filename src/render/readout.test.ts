@@ -12,7 +12,7 @@ const text = (html: string) => html.replace(/<[^>]*>/g, "|").replace(/\|[\s|]*/g
 const tipFor = (s: Snapshot, matchId: string, playerId?: string | null) => {
   const tree = buildSunburst(s), own = matchNodeId(tree, matchId);
   const arc = playerId ? nodeAt(tree, own)!.children.find((c) => c.occupant === playerId)!.id : own;
-  return text(renderTip({ snap: s, tree, nowSec: NOW, pinned: null, match: null, outline: [] }, arc));
+  return text(renderTip({ snap: s, tree, nowSec: NOW, pinned: null, match: null, lens: "time", outline: [] }, arc));
 };
 const name = (s: Snapshot, id: string | null) => s.players[id!].name;
 
@@ -31,6 +31,10 @@ describe("renderTip", () => {
     ret.matches["0-0"].status = "retired";
     expect(tipFor(walk, m.id, m.p2)).toContain("by walkover");
     expect(tipFor(ret, m.id, m.p2)).toContain("(retired)");
+    // a walkover has no score to show, even one a feed sent along with it
+    walk.matches["0-0"].score = [{ p1: 0, p2: 0 }];
+    expect(tipFor(walk, m.id, m.p2)).toMatch(/by walkover\|$/);
+    expect(tipFor(walk, m.id, m.p2)).not.toMatch(/\d-\d/);
   });
   it("names both players of an undecided match, with its state or its time", () => {
     const live = structuredClone(s), sf = live.matches["1-0"];

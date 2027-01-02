@@ -229,9 +229,18 @@ A stateless Vercel Node function, `api/live.ts`, fetches Flashscore's global liv
 (`api/_flashscore.ts` → `parseLiveFeed`) down to the requested slam's main-draw singles, and
 returns `{ matches }` with `Cache-Control: s-maxage=10, stale-while-revalidate=10`. The client
 (`src/live.ts` + `src/controllers/data.ts`) polls `/api/live` every ~15s while viewing a LIVE slam, joins
-records to the snapshot by surname-pair (`sigKey`/`flashSigKey`), and overlays live/finished
-status + score + winner onto the immutable snapshot at render time — the snapshot itself is never
-mutated.
+records to the snapshot on the pair of players (`joinLive`: each Flashscore short name is graded
+against every player of the draw by `flashNameMatch` and stands for the players at its best grade,
+and a record lands on the one match whose two players answer to its two names — never a match in
+play on one the snapshot has already decided), and overlays live/finished status + score + winner onto the
+immutable snapshot at render time — the snapshot itself is never mutated.
+
+A record that is in play or over and finds no match is **not** dropped silently: the page logs one
+`[live] N feed match(es) found no match in the <draw> draw (M in play): <home> – <away> [reason]`
+warning to the browser console each time the set of misses changes. `no-pairing` is routine for a
+few minutes (the feed is ahead of the 30-minute snapshot, so the next round is not paired yet);
+`unknown-player` means a name the join cannot read, and `ambiguous` means namesakes the opponent
+did not settle — both leave that match on its snapshot score and are worth an issue.
 
 That means the Mac (and everything above in this doc) supplies **structure only** — draw shape,
 new matches, durations, seeds/ELO — not live scores. If the Mac's refresh is wedged (see the

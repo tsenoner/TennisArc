@@ -101,3 +101,18 @@ button.mc-name { align-self: stretch; }
 .tip { position: fixed; top: 0; left: 0; z-index: 30; will-change: transform; max-width: min(320px, 90vw); padding: 7px 11px; border-radius: var(--r-m);
   background: var(--panel); box-shadow: var(--pop); font-size: var(--fs-s); pointer-events: none; }
 .tip p { color: var(--dim); }
+
+/* ---- qualifying: a player's road through it (their card), and the field's (the list) ---- */
+/* Named apart from the main draw's road, whose rows it otherwise matches. Its rows open nothing: the wheel
+   has no qualifying matches. A row is one line while the whole name and the score fit on it; when they
+   don't, the score goes under the name, still at the row's end, and the name is never cut to make room. */
+.road-hd { margin: 10px 0 2px; font-size: var(--fs-xs); font-weight: 600; color: var(--dim); }
+.road.qual { grid-template-columns: 44px minmax(0, 1fr); padding: 4px 0; }
+.road-line { display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; min-width: 0; }
+.road.qual .road-who { display: flex; flex: 1 1 auto; align-items: center; gap: 6px; }
+.road.qual .road-who .seed { flex: none; }
+/* The score at the row's end, like the main road's, and the time the match took before it. A score longer
+   than the line breaks between two sets, and the time then has a line of its own; both stay at the end. */
+.road.qual .road-score { display: flex; flex: 0 1 auto; flex-flow: row-reverse wrap; align-items: baseline; gap: 0 8px; min-width: 0; margin-left: auto; text-align: right; }
+.road-set, .road-time { white-space: nowrap; }
+.road-time { font-size: var(--fs-xs); font-weight: 400; color: var(--dim); }

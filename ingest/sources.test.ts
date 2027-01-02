@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { PROVIDER, playersUrl, matchesUrl, qualChallUrl } from "./sources";
+import { PROVIDER, playersUrl, matchesUrl, qualChallUrl, qualifyingUrl } from "./sources";
 
 // Jeff Sackmann's tennis_atp / tennis_wta repos went 404 ~2026-07-02 (#41). ATP is repointed to the
 // TML mirror (stats.tennismylife.org); WTA has no equivalent and stays on Sackmann (degrades to a
@@ -20,5 +20,10 @@ describe("data sources", () => {
       "https://raw.githubusercontent.com/JeffSackmann/tennis_wta/master/wta_matches_2024.csv");
     expect(qualChallUrl("WTA", 2024)).toBe(
       "https://raw.githubusercontent.com/JeffSackmann/tennis_wta/master/wta_matches_qual_itf_2024.csv");
+  });
+
+  it("reads qualifying from TennisMyLife's own files for the men, the archive's qualifying-and-ITF files for the women", () => {
+    expect(qualifyingUrl("ATP", 2025)).toBe("https://stats.tennismylife.org/data/atp_quali/2025_atp_quali.csv");
+    expect(qualifyingUrl("WTA", 2025)).toBe("https://raw.githubusercontent.com/Aneeshers/tennis-sackmann-archive/main/wta/wta_matches_qual_itf_2025.csv");
   });
 });

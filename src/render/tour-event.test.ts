@@ -19,7 +19,7 @@ const tree = buildSunburst(s);
 const bye = Object.values(s.matches).find(isBye)!;
 const through = s.players[bye.p1!];
 const [own, ghost] = nodeAt(tree, matchNodeId(tree, bye.id))!.children;
-const model = { snap: s, tree, nowSec: NOW, pinned: null, match: null, outline: [] };
+const model = { snap: s, tree, nowSec: NOW, pinned: null, match: null, outline: [], lens: "time" as const };
 const text = (html: string): string => html.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
 
 function stateFor(snap: Snapshot, over: Partial<AppState> = {}): AppState {

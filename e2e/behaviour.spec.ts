@@ -347,8 +347,9 @@ for (const screen of ALL_SCREENS) {
          *  finger has lifted and is done looking: no tip. A mouse is still where it pressed: its tip
          *  stays, on the screen, and says whose arc that is. For an arc that is decided that is the player
          *  on it; for one that is not, the players of its match as far as they are known, never the one
-         *  the ratings put there. Either way what is lit is the pin: the player on the arc, or both
-         *  players of a match that is still being played. */
+         *  the ratings put there. What is lit goes the same way: the player on a decided arc, and both
+         *  players of a match nobody has won yet, whether it is being played or still to come. The one
+         *  the ratings expect is never lit alone: a press on their arc picks nobody (src/app.ts). */
         const pressed = async (arc: string, pin: "the player on it" | "both players of its match") => {
           const left = await page.evaluate(([arc, both]) => {
             const whose = (e: Element | null): string => (e as SVGElement | null)?.dataset.occupant ?? "";
@@ -427,7 +428,8 @@ for (const screen of ALL_SCREENS) {
             expect.soft(now.lit, `the wheel, ${state}: the path of the player picked in the list is lit`).toEqual({ tip: null, lit: now.picked, dimmed: true });
           }
           if (state === STATE.match) {
-            await pressed(ARC, "the player on it");
+            // played in the finished draw, still to come in the one in play (its two players are known)
+            await pressed(ARC, draw === "done" ? "the player on it" : "both players of its match");
             // the card has a place of its own: beside the wheel or below it
             const clear = await page.evaluate(() => {
               const card = document.querySelector(".match-card")!.getBoundingClientRect();

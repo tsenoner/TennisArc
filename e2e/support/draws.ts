@@ -25,7 +25,11 @@ const NOW = NOW_MS / 1000;
 const HOUR = 3600, DAY = 86400;
 
 const DATA = new URL("../../public/data/", import.meta.url);
-const read = <T>(file: string): T => JSON.parse(readFileSync(new URL(file, DATA), "utf8")) as T;
+/** A file of the seed in public/data, read fresh: the caller may change what it gets. */
+export const read = <T>(file: string): T => JSON.parse(readFileSync(new URL(file, DATA), "utf8")) as T;
+
+/** The seed's finished draw, read afresh: for a test that serves it with something of its own changed. */
+export const seed = (): Snapshot => read<Snapshot>(SNAPSHOT);
 
 /** Take a match's result away and give it another state. */
 const undecide = (m: Match, status: MatchStatus, extra: Partial<Match> = {}): void => {
@@ -36,7 +40,7 @@ const undecide = (m: Match, status: MatchStatus, extra: Partial<Match> = {}): vo
  *  itself. The rest of that round is three matches live (one, two and three sets in), one suspended, and the
  *  others scheduled for later today. Every round after it is still to come, fed by whoever has won so far. */
 function rewind(round: number, share: number): Snapshot {
-  const s = read<Snapshot>(SNAPSHOT);
+  const s = seed();
   s.generatedAt = new Date((NOW - 12 * 60) * 1000).toISOString();
   for (const r of s.rounds) {
     for (const [i, id] of r.matchIds.entries()) {

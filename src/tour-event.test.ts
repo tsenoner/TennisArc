@@ -11,7 +11,7 @@ import {
 import { match as entityMatch, player as entity } from "./fixtures/entities";
 import { makeSyntheticSnapshot, makeSyntheticTourSnapshot } from "./fixtures/synthetic";
 import { layout, ringEdges } from "./layout";
-import { overlayLive } from "./live";
+import { joinLive } from "./live";
 import { pointState } from "./points";
 import {
   bestOfSets, isBye, isInProgress, isPlayed, isUpcoming, loserId, setWinner, showsScheduledSlot, winnerId, type Match, type Snapshot,
@@ -138,8 +138,8 @@ describe("sets a match runs to", () => {
       players: Object.fromEntries(players.map((p) => [p.id, p])), rounds: [], matches: { "0-0": entityMatch({ p1: "a", p2: "b" }) },
     });
     const over = [{ id: "x", stage: 3 as const, home: "Nadal R.", away: "Djokovic N.", setsWon: [2, 0] as [number, number], sets: [] }];
-    expect(overlayLive(draw({ tier: "250" }), over)["0-0"].winner).toBe("p1");
-    expect(overlayLive(draw({}), over)["0-0"].winner).toBeUndefined(); // a slam: two sets are not the match
+    expect(joinLive(draw({ tier: "250" }), over).patch["0-0"].winner).toBe("p1");
+    expect(joinLive(draw({}), over).patch["0-0"].winner).toBeUndefined(); // a slam: two sets are not the match
   });
 });
 

@@ -177,9 +177,10 @@ describe("renderMatchCard — a match that wasn't played out", () => {
 
   it("retired: 'ret.' on the row of the player who stopped, where the winner's tick would be", () => {
     const el = card({ status: "retired", badges: [], upset: false });
-    expect(marks(el)).toEqual([["won:"], ["retired:ret."]]);
+    // the tick says it too: "won" alone would be heard as a match played to its end
+    expect(marks(el)).toEqual([["won by retirement:"], ["retired:ret."]]);
     expect(rows(el).map((r) => r.className)).toEqual(["mc-won", "mc-lost"]);
-    expect(marks(card({ status: "retired", winner: "p2" }))).toEqual([["retired:ret."], ["won:"]]);
+    expect(marks(card({ status: "retired", winner: "p2" }))).toEqual([["retired:ret."], ["won by retirement:"]]);
   });
   it("retired: shows the sets as they stood, and the unfinished one is nobody's", () => {
     const el = card({ status: "retired", score: [{ p1: 6, p2: 3 }, { p1: 4, p2: 6 }, { p1: 2, p2: 1 }] });
@@ -188,7 +189,7 @@ describe("renderMatchCard — a match that wasn't played out", () => {
   });
   it("walkover: 'w/o' on the row of the player who withdrew, and no set columns at all", () => {
     const el = card({ status: "walkover", winner: "p2", score: null, durationSec: null, badges: [], upset: false });
-    expect(marks(el)).toEqual([["walkover:w/o"], ["won:"]]);
+    expect(marks(el)).toEqual([["walkover:w/o"], ["won by walkover:"]]);
     expect(el.querySelector(".mc-set")).toBeNull();
     // even a feed that sends a score along gets none
     expect(card({ status: "walkover", score: [{ p1: 0, p2: 0 }] }).querySelector(".mc-set")).toBeNull();
