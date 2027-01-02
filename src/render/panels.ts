@@ -3,12 +3,12 @@
 // match row opens that match.
 import { roundAbbrev } from "../derive/bracket";
 import { OPEN_SLOT, scoreLine } from "../derive/insight";
-import { surname } from "../derive/player";
+import { formatBirthday, surname } from "../derive/player";
 import { scheduledInfo, slotWords } from "../derive/schedule";
 import type { LeaderRow, LongMatchRow, NationRow, SeedProgress, TimeMode } from "../derive/standings";
 import {
   isUndecidedInPlay, isUpcoming, otherSide, setTiebreak, setWinner, winnerId,
-  type Match, type Round, type SetScore, type Side, type Snapshot,
+  type EloMeta, type Match, type Round, type SetScore, type Side, type Snapshot,
 } from "../model";
 import { escapeHtml, fitName, flagImg, formatDuration, seedTag, segBtn } from "./html";
 
@@ -157,18 +157,34 @@ export const renderLongestMatches = (rows: LongMatchRow[], rounds: Round[]): str
     (r) => `<span class="lm-names">${escapeHtml(r.names.join(" – "))}</span>` +
       `<span class="lm-rd">${escapeHtml(roundAbbrev(r.roundIndex, rounds))}</span>`);
 
+/** Whose ratings the Elo list ranks by and the day they are from: a rating with no date reads as one that
+ *  follows the matches on the wheel, and ours never does. */
+function eloSource(meta: EloMeta): string {
+  const day = formatBirthday(meta.asOf);
+  const [who, why] = meta.source === "replay"
+    ? ["pre-tournament", "Our own replay of every tour match up to the day before this tournament began."]
+    : ["Tennis Abstract", meta.afterStart
+      ? "Tennis Abstract's weekly ratings, read after this tournament had begun — they can include its results."
+      : "Tennis Abstract's weekly ratings, frozen when the first match began — they do not change during the tournament."];
+  return `<p class="sp-src" title="${why}">Elo · ${who}${day && `, as of ${day}`}</p>`;
+}
+
 /**
  * Seed lens panel. A Seed|ELO toggle reorders the list AND recolours the wheel:
  * "seed" lists the seeds in seed order; "elo" lists (and lights) the top 32 by surface ELO,
  * flagging the unseeded contenders the seeding leaves out. How far each got, not the giant-killers.
+ * `eloMeta` is where the ratings come from (`eloProvenance`), named under the toggle in "elo"; it also
+ * decides whether a row's rating may be called pre-tournament.
  */
-export function renderSeedPanel(prog: SeedProgress, rounds: Round[], pinned: string | null, finished = false): string {
+export function renderSeedPanel(
+  prog: SeedProgress, rounds: Round[], pinned: string | null, finished = false, eloMeta: EloMeta | null = null,
+): string {
   const pct = prog.total ? Math.round((prog.remaining / prog.total) * 100) : 0;
   const elo = prog.mode === "elo";
   const toggle =
     `<div class="seg wide" role="group" aria-label="Rank by">` +
     segBtn("seed-sort", "sort", "seed", "Seed", !elo) + segBtn("seed-sort", "sort", "elo", "Elo", elo) +
-    `</div>`;
+    `</div>` + (elo && eloMeta ? eloSource(eloMeta) : "");
   // Once the draw is over nobody is "still in": the count would only ever say the champion, so the list is
   // named for what it shows instead.
   const summary = finished
@@ -184,7 +200,7 @@ export function renderSeedPanel(prog: SeedProgress, rounds: Round[], pinned: str
         (champ ? "" : `<span class="sr-only">${r.alive ? "in" : "out in"} the </span>`) +
         `${escapeHtml(roundAbbrev(r.roundReached, rounds))}</span>`;
       const bolt = r.upset ? `<span class="sp-tag upset" title="Lost to a player with a lower Elo rating">upset</span>` : "";
-      const elov = r.elo != null ? `<span class="sp-elo" title="Surface Elo">${Math.round(r.elo)}</span>` : "";
+      const elov = r.elo != null ? `<span class="sp-elo" title="Surface Elo${eloMeta?.afterStart ? "" : " before the tournament"}">${Math.round(r.elo)}</span>` : "";
       // In ELO mode, flag the contenders the seeding leaves out (the whole point of the view).
       const tag = elo && r.seed == null ? `<span class="sp-tag">unseeded</span>` : "";
       return (
