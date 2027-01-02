@@ -82,6 +82,11 @@ export interface PlayerElo {
   grass: number | null;
 }
 
+/** Where a snapshot's ratings come from and the day they are from. `ta-board` is Tennis Abstract's weekly
+ *  board, frozen once the first match began; `replay` is our own replay of the match history, stopped
+ *  before the tournament. `asOf` is an ISO date ("YYYY-MM-DD"), null when it isn't known. */
+export interface EloMeta { source: "ta-board" | "replay"; asOf: string | null }
+
 export interface Player {
   id: string;
   name: string;
@@ -211,6 +216,8 @@ export interface Snapshot {
   tournament: {
     slam: string; name: string; year: number; surface: string;
     sofaUniqueTournamentId: number; sofaSeasonId: number; drawSize: number;
+    /** Absent on snapshots written before it existed: read it through `eloProvenance`, never directly. */
+    eloMeta?: EloMeta;
   };
   players: Record<string, Player>;
   matches: Record<string, Match>;

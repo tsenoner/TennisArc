@@ -1,7 +1,8 @@
+import { isDeepStrictEqual } from "node:util";
 import type { PlayerElo, Snapshot, Tour } from "../src/model";
 import { runMain } from "./main-guard";
 import { TOURNEY } from "../src/names";
-import { applyHistoricalElo, computeRatingsAtCutoffs, dayNumber, type ComputedRatings } from "./historical-elo";
+import { applyHistoricalElo, computeRatingsAtCutoffs, dayNumber, replayMeta, type ComputedRatings } from "./historical-elo";
 import { corpusWarnings, loadEloCorpus, type EloCorpus, type EloMatchRow } from "./elo-rows";
 import { ELO_CONFIG } from "./elo-config";
 import { DATA_DIR, listSnapshots, readSnapshot, writeSnapshot, yearArgs } from "./snapshots";
@@ -9,8 +10,10 @@ import { DATA_DIR, listSnapshots, readSnapshot, writeSnapshot, yearArgs } from "
 // Recompute surface-aware historical Elo for every on-disk snapshot, frozen at each slam's own start
 // date, from Jeff Sackmann's FULL match history (every event per tour, not just slams), 1968 to the
 // newest year on disk. ingest/elo.ts scrapes *current* Tennis Abstract ratings, which can't be
-// rewound; this rebuilds the ratings as they stood when each historical slam began. A snapshot whose
-// ratings don't move is not rewritten.
+// rewound; this rebuilds the ratings as they stood when each historical slam began, and stamps each
+// snapshot it has recomputed with where its ratings come from (`tournament.eloMeta`: our replay, as of
+// the slam's start). A snapshot whose ratings don't move and that already carries that stamp is not
+// rewritten.
 //
 // The season files come from the cache (ingest/.cache/elo, or ELO_CACHE_DIR), and from upstream only
 // for a season the cache lacks: see `cachedSeasons` in elo-rows.ts. The cache is the corpus the
@@ -26,7 +29,8 @@ import { DATA_DIR, listSnapshots, readSnapshot, writeSnapshot, yearArgs } from "
 // Don't write past years without reading what would change: run with --dry-run first.
 //   pnpm backfill-elo                 # all years on disk
 //   pnpm backfill-elo 2016 2017       # specific years
-//   pnpm backfill-elo --dry-run       # report per file how many players would change and by how much; write nothing
+//   pnpm backfill-elo --dry-run       # report per file how many players would change and by how much, or that
+//                                     # only the stamp is missing; write nothing
 //   ELO_OFFLINE=1 pnpm backfill-elo   # never touch the network: a season outside the cache is reported missing
 
 /** The shared tourney_date for a (year, slam) in the corpus, or null if it has no such event (the
@@ -115,8 +119,11 @@ export interface Backfill {
 
 /** Where each file ended up. `refused` is the one that fails the run. */
 export interface BackfillResult {
-  /** Rewritten, or in a dry run: would be. */
+  /** Ratings moved: rewritten, or in a dry run: would be. */
   changed: string[];
+  /** The ratings are already the replay's, but the snapshot didn't say so, or gave another day: rewritten
+   *  (in a dry run: would be) for the `eloMeta` stamp alone. */
+  stamped: string[];
   unchanged: string[];
   /** The corpus has no rows for this slam, or a hole before it, so the ratings it already had stay. */
   kept: string[];
@@ -129,7 +136,7 @@ export interface BackfillResult {
  * the slams straddle the retirement era) and read out at each slam's start, instead of once per snapshot.
  */
 export async function backfillElo({ files, read, write, corpus, dryRun = false }: Backfill): Promise<BackfillResult> {
-  const result: BackfillResult = { changed: [], unchanged: [], kept: [], refused: [] };
+  const result: BackfillResult = { changed: [], stamped: [], unchanged: [], kept: [], refused: [] };
   const byTour = new Map<Tour, { file: string; snap: Snapshot }[]>();
   for (const file of files) {
     const snap = await read(file);
@@ -173,26 +180,28 @@ export async function backfillElo({ files, read, write, corpus, dryRun = false }
     for (const [cutoff, { byName }] of computeRatingsAtCutoffs(rows, atCutoff.keys(), ELO_CONFIG[tour])) {
       for (const { file, snap } of atCutoff.get(cutoff)!) {
         const { matched, total, changed, maxDelta } = applyRatings(snap, byName);
-        if (changed === 0) {
+        const meta = replayMeta(cutoff);
+        const stampOnly = changed === 0;
+        if (stampOnly && isDeepStrictEqual(snap.tournament.eloMeta, meta)) {
           console.log(`${file}: matched=${matched}/${total} (no change — skipped)`);
           result.unchanged.push(file);
           continue;
         }
-        const moved = `${changed} players, max |Δ| ${maxDelta.toFixed(1)}`;
-        if (dryRun) {
-          console.log(`${file}: cutoff=${cutoff} matched=${matched}/${total} would change ${moved} (dry run — not written)`);
-        } else {
-          await write(file, snap);
-          console.log(`${file}: cutoff=${cutoff} matched=${matched}/${total} changed ${moved}`);
-        }
-        result.changed.push(file);
+        snap.tournament.eloMeta = meta;
+        if (!dryRun) await write(file, snap);
+        const what = stampOnly
+          ? `ratings unchanged, ${dryRun ? "would be stamped" : "stamped"} replay as of ${meta.asOf}`
+          : `${dryRun ? "would change" : "changed"} ${changed} players, max |Δ| ${maxDelta.toFixed(1)}`;
+        console.log(`${file}: cutoff=${cutoff} matched=${matched}/${total} ${what}${dryRun ? " (dry run — not written)" : ""}`);
+        (stampOnly ? result.stamped : result.changed).push(file);
       }
     }
   }
 
-  const { changed, unchanged, kept, refused } = result;
+  const { changed, stamped, unchanged, kept, refused } = result;
   console.log(
     `backfill-elo${dryRun ? " (dry run)" : ""}: ${changed.length} ${dryRun ? "would change" : "rewritten"}, ` +
+      `${stamped.length} ${dryRun ? "would only be stamped" : "only stamped"} (ratings unchanged), ` +
       `${unchanged.length} unchanged, ${kept.length} kept (no rows, or a hole), ${refused.length} refused (empty corpus)`,
   );
   return result;

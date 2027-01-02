@@ -1,10 +1,10 @@
 import { type Snapshot, type Tour, isUpcoming, snapshotPath } from "../src/model";
-import { DRAW_SIZE, SLAMS, activeSlam, backfillTargets, drawDueAt, slamConfig, type SlamConfig } from "./config";
+import { DRAW_SIZE, SLAMS, activeSlam, backfillTargets, drawDueAt, eventWindow, slamConfig, type SlamConfig } from "./config";
 import { drawGap, entrantIds, isOverdue } from "./draw-ready";
 import { openContext, fetchTournament, resolveSeasonId, fetchTeamCountry } from "./sofascore";
 import { normalizeCuptrees } from "./normalize";
 import { enrichMatch, carryForwardCountries, carryForwardSuspended, fillMissingCountries } from "./enrich";
-import { fetchElo, applyElo } from "./elo";
+import { fetchElo, freezeElo } from "./elo";
 import { fetchPlayers, applyBirthdates } from "./players";
 import { writeManifest } from "./reindex";
 import { readSnapshot, writeSnapshot } from "./snapshots";
@@ -71,9 +71,12 @@ async function ingestTour(cfg: SlamConfig, tour: Tour, now: Date): Promise<Snaps
       const event = match.sofaEventId == null ? undefined : raw.events.get(match.sofaEventId);
       if (event) snap.matches[match.id] = enrichMatch(match, event.detail, event.stats, snap.players, nowSec);
     }
-    await attachElo(snap, label);
+    // The snapshot this one replaces, read once for both passes that build on it. Missing on the first
+    // run of an edition, and anything unreadable is as good as missing.
+    const prior = await readSnapshot(snapshotPath(tour, cfg.year, cfg.slam)).catch(() => null);
+    await attachElo(snap, prior, label, now);
     await attachBirthdates(snap, label);
-    await carryForward(snap, label, page);
+    await carryForward(snap, prior, label, page);
     snap.generatedAt = now.toISOString();
     return snap;
   } finally {
@@ -81,21 +84,19 @@ async function ingestTour(cfg: SlamConfig, tour: Tour, now: Date): Promise<Snaps
   }
 }
 
-/** Attach today's Elo ratings. Tennis Abstract publishes *current* ratings only — stamping them onto a
- *  past year's snapshot would be anachronistic, so historical backfills keep elo=null. On the live path
- *  the edition's year IS the current UTC year by construction (activeSlam dates it off `now`), so this
- *  only ever discriminates the backfill. */
-async function attachElo(snap: Snapshot, label: string): Promise<void> {
-  if (snap.tournament.year !== new Date().getUTCFullYear()) {
-    console.log(`${label}: past season — ELO left null (only current ratings exist)`);
-    return;
-  }
-  try {
-    const { matched, unmatched } = applyElo(snap.players, await fetchElo(snap.tour));
-    console.log(`${label}: ELO matched ${matched}/${Object.keys(snap.players).length} (${unmatched.length} unmatched)`);
-  } catch (err) {
-    console.warn(`${label}: ELO enrichment skipped (keeping elo=null):`, err);
-  }
+/** Give the snapshot its ratings: the ones already published, and Tennis Abstract's board where
+ *  `freezeElo` still lets it in. The board is *current* ratings only, so it is offered to an edition only
+ *  while `now` is inside that edition's own window — the calendar year is not enough, since a backfill of
+ *  January's slam in September would be stamped with September's ratings. */
+async function attachElo(snap: Snapshot, prior: Snapshot | null, label: string, now: Date): Promise<void> {
+  const window = eventWindow(snap.tournament.slam, snap.tournament.year);
+  const inWindow = window !== null && window.from <= now.getTime() && now.getTime() < window.to;
+  const { carried, board, reason, matched, unmatched } =
+    await freezeElo(snap, prior, { now, inWindow, loadBoard: () => fetchElo(snap.tour) });
+  const kept = `${carried} rating(s) kept from the last snapshot`;
+  if (board === "rejected") console.warn(`${label}: ELO board not used (${reason}) — ${kept}`);
+  else if (board === "skipped") console.log(`${label}: ELO board not read (${reason}) — ${kept}`);
+  else console.log(`${label}: ELO ${board} ${matched}/${matched + unmatched} from the board (${unmatched} unmatched) — ${kept}`);
 }
 
 async function attachBirthdates(snap: Snapshot, label: string): Promise<void> {
@@ -112,10 +113,8 @@ async function attachBirthdates(snap: Snapshot, label: string): Promise<void> {
  *  (see enrich.ts for the rules of each). Runs after the matches are enriched, so fresh detail wins,
  *  and after the draw gate, so a refresh that gets discarded doesn't pay for the lookups; those are
  *  paced like fetchTournament's to avoid provoking 429s. */
-async function carryForward(snap: Snapshot, label: string, page: Page): Promise<void> {
+async function carryForward(snap: Snapshot, prior: Snapshot | null, label: string, page: Page): Promise<void> {
   const { all: entrants, unplayed } = entrantIds(snap);
-  // Missing on the first run of an edition, and anything unreadable is as good as missing.
-  const prior = await readSnapshot(snapshotPath(snap.tour, snap.tournament.year, snap.tournament.slam)).catch(() => null);
   const carried = carryForwardCountries(snap.players, prior?.players ?? null, unplayed);
   const suspended = carryForwardSuspended(snap.matches, prior?.matches ?? null);
   if (suspended) console.log(`${label}: ${suspended} suspension flag(s) carried forward`);

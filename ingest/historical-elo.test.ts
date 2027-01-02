@@ -13,6 +13,7 @@ import {
   applyHistoricalElo,
   activeLayoffDays,
   DEFAULT_ELO_CONFIG,
+  replayMeta,
   type EloConfig,
   type LayoffDock,
 } from "./historical-elo";
@@ -215,6 +216,11 @@ const seedRow = (o: Partial<EloMatchRow> = {}) => ({
   winnerId: "1", loserId: "2", winnerName: "Win A", loserName: "Lose B",
   round: "R32", level: "A", ...o,
 });
+test("replayMeta dates a replay by the cutoff it stopped at", () => {
+  expect(replayMeta(20160523)).toEqual({ source: "replay", asOf: "2016-05-23" });
+  expect(replayMeta(20250113)).toEqual({ source: "replay", asOf: "2025-01-13" });
+});
+
 test("seedFor controls the entrant rating; default is 1500", () => {
   expect(DEFAULT_ELO_CONFIG.seedFor("A", "R32")).toBe(1500);
   // A debut loser starts at the seed and drops kFactor(0)*0.5 ≈ 65.66 after one loss, so they end

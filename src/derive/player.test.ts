@@ -1,7 +1,8 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { ageOn, birthdayInWindow, formatBirthday, nameCode, nameForms, projectFavorite, shortSurname, surfaceElo, surname, winProbability } from "./player";
+import { ageOn, birthdayInWindow, eloProvenance, formatBirthday, nameCode, nameForms, projectFavorite, shortSurname, surfaceElo, surname, winProbability } from "./player";
 import { player } from "../fixtures/entities";
-import type { Player } from "../model";
+import type { EloMeta, Player, Snapshot } from "../model";
 
 const mkPlayer = (o: Partial<Player>): Player => player("x", o);
 
@@ -111,6 +112,38 @@ describe("winProbability", () => {
     expect(winProbability(2000, 2200)).toBeCloseTo(0.2403, 3);
     expect(winProbability(2300, 2000)).toBeGreaterThan(winProbability(2200, 2000));
     expect(winProbability(2200, 2000) + winProbability(2000, 2200)).toBeCloseTo(1, 12);
+  });
+});
+
+describe("eloProvenance: where a snapshot's ratings come from", () => {
+  const elo = (overall: number | null) => ({ overall, hard: null, clay: null, grass: null });
+  const snap = (ratings: Array<number | null | undefined>, eloMeta?: EloMeta): Snapshot => ({
+    schemaVersion: 2, generatedAt: "2026-07-13T23:44:19.450Z", tour: "ATP",
+    tournament: { slam: "wimbledon", name: "Wimbledon", year: 2026, surface: "Grass", sofaUniqueTournamentId: 1, sofaSeasonId: 1, drawSize: 128, eloMeta },
+    players: Object.fromEntries(ratings.map((r, i) => [`p${i}`, player(`p${i}`, { elo: r === undefined ? null : elo(r) })])),
+    matches: {}, rounds: [],
+  });
+  const seed = (file: string): Snapshot => JSON.parse(readFileSync(new URL(`../../public/data/slams/${file}`, import.meta.url), "utf8"));
+
+  it("is what the snapshot says, when it says", () => {
+    const meta: EloMeta = { source: "ta-board", asOf: "2026-06-29" };
+    expect(eloProvenance(snap([1913.237884974346], meta))).toBe(meta);
+    expect(eloProvenance(snap([], { source: "replay", asOf: null }))).toEqual({ source: "replay", asOf: null });
+  });
+  it("is nothing for a snapshot without ratings", () => {
+    expect(eloProvenance(snap([]))).toBeNull();
+    expect(eloProvenance(snap([undefined, null]))).toBeNull();
+  });
+  it("tells an older snapshot's replay by its unrounded numbers, and can't date it", () => {
+    expect(eloProvenance(snap([2193, undefined, 1913.237884974346]))).toEqual({ source: "replay", asOf: null });
+    expect(eloProvenance(snap([1913.25]))).toEqual({ source: "replay", asOf: null });
+    expect(eloProvenance(seed("2025/atp-wimbledon.json"))).toEqual({ source: "replay", asOf: null });
+  });
+  it("takes one-decimal numbers for Tennis Abstract's board, as old as the snapshot", () => {
+    // every tenth, so a rating that doesn't survive the rounding check as a float would show here
+    expect(eloProvenance(snap([2075.5, 1661.6, 1946.2, 1746, null, ...Array.from({ length: 10 }, (_, i) => 1600 + i / 10)])))
+      .toEqual({ source: "ta-board", asOf: "2026-07-13" });
+    expect(eloProvenance(seed("2026/atp-wimbledon.json"))).toEqual({ source: "ta-board", asOf: "2026-07-13" });
   });
 });
 

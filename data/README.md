@@ -37,6 +37,10 @@ The engine is built from `JeffSackmann/tennis_atp` + `tennis_wta` yearly match C
 > **without it, the run would build ATP from the mirror and rewrite 68 published slams by up to 265 points,
 > and refuse WTA outright.** So check first: `pnpm backfill-elo --dry-run` reports what would change and
 > writes nothing, and every run prints a fingerprint of the files it replayed.
+>
+> A snapshot the backfill has recomputed says so in `tournament.eloMeta` (`replay`, as of the slam's start).
+> One whose ratings are already the replay's but that lacks the stamp is rewritten for the stamp alone, and
+> the run counts those apart from the snapshots whose ratings move.
 
 Either `pnpm backfill-elo` or `npx tsx research/elo/calibrate.ts` fills the cache with whatever upstream still
 serves for the seasons it lacks. A season is kept once it is over; the one still being played is fetched

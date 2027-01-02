@@ -1,4 +1,4 @@
-import type { Player, PlayerElo } from "../src/model";
+import type { EloMeta, Player, PlayerElo } from "../src/model";
 import { winProbability } from "../src/derive/player";
 import { fullKey, sigKey } from "../src/names";
 import { isRetirement, type EloMatchRow } from "./elo-rows";
@@ -85,6 +85,12 @@ function dockSuspended(dock: LayoffDock, date: number): boolean {
 export function kFactor(priorMatches: number): number {
   return 250 / (priorMatches + 5) ** 0.4;
 }
+
+/** What a snapshot says of ratings replayed up to `cutoff` (YYYYMMDD), the tournament's start date. */
+export const replayMeta = (cutoff: number): EloMeta => {
+  const d = String(cutoff);
+  return { source: "replay", asOf: `${d.slice(0, 4)}-${d.slice(4, 6)}-${d.slice(6)}` };
+};
 
 /** YYYYMMDD -> integer UTC day number, for layoff gap arithmetic. */
 export const dayNumber = (yyyymmdd: number): number =>

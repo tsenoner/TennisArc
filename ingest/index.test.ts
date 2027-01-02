@@ -9,9 +9,9 @@ import type { Snapshot } from "../src/model";
 const sofa = vi.hoisted(() => ({
   openContext: vi.fn(), resolveSeasonId: vi.fn(), fetchTournament: vi.fn(), fetchTeamCountry: vi.fn(), close: vi.fn(),
 }));
+const ta = vi.hoisted(() => ({ fetchElo: vi.fn() }));
 vi.mock("./sofascore", () => sofa);
-vi.mock("./elo", async (original) => ({ ...(await original<object>()), fetchElo: vi.fn(async () =>
-  new Map([["playera", { name: "Player A", elo: { overall: 2100, hard: 2000, clay: 1900, grass: 1800 } }]])) }));
+vi.mock("./elo", async (original) => ({ ...(await original<object>()), ...ta }));
 vi.mock("./players", async (original) => ({ ...(await original<object>()),
   fetchPlayers: vi.fn(async () => { throw new Error("players HTTP 404 for WTA"); }) }));
 
@@ -19,6 +19,10 @@ vi.mock("./players", async (original) => ({ ...(await original<object>()),
 const word = (n: number) => [...String(n)].map((d) => "abcdefghij"[Number(d)]).join("");
 const NOW = new Date("2027-01-19T12:00:00.000Z");   // inside the Australian Open window, before drawBy
 const sec = NOW.getTime() / 1000;
+
+/** Tennis Abstract's board: 200 players rated from `top` down, every entrant among them but those in `without`. */
+const board = (top = 2100, without = [1]) => new Map(Array.from({ length: 200 }, (_, n) => n).filter((n) => !without.includes(n))
+  .map((n) => [`player${word(n)}`, { name: `Player ${word(n)}`, elo: { overall: top - n, hard: 2000, clay: 1900, grass: 1800 } }]));
 
 /** A 128-draw as SofaScore's cuptrees serve it on day one: match 1 finished, match 2 live, the rest of
  *  round one still to come; later rounds are empty slots. Without entrants, the skeleton before the draw. */
@@ -57,6 +61,7 @@ beforeEach(async () => {
   sofa.resolveSeasonId.mockResolvedValue(77);
   sofa.fetchTournament.mockImplementation(async () => ({ cuptrees: cuptrees(), events }));
   sofa.fetchTeamCountry.mockImplementation(async (_page, id: number) => (id % 2 ? "GER" : null));
+  ta.fetchElo.mockImplementation(async () => board());
 });
 afterEach(async () => {
   vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllEnvs(); vi.resetModules(); vi.clearAllMocks();
@@ -94,6 +99,7 @@ describe("pnpm ingest", () => {
     expect(snap.matches["0-2"]).toMatchObject({ status: "scheduled", scheduledStart: sec + 86_400 });
     expect(snap.players["500"].elo?.overall).toBe(2100);
     expect(snap.players["501"].elo).toBeNull();
+    expect(snap.tournament.eloMeta).toEqual({ source: "ta-board", asOf: "2027-01-19" });
     // Countries: from the match detail for the four who played, else looked up off the team.
     expect(snap.players["500"].country).toBe("USA");
     expect(snap.players["505"].country).toBe("GER");
@@ -120,6 +126,41 @@ describe("pnpm ingest", () => {
     expect(next.matches["0-0"].wasSuspended).toBe(true);
     expect(log).toContain("australian-open ATP: 1 suspension flag(s) carried forward");
     expect(sofa.fetchTeamCountry).toHaveBeenCalledTimes(61 + 62);   // only those still unknown
+  });
+
+  it("keeps the ratings of the first refresh through the tournament, whatever the board does later", async () => {
+    await ingest();
+    const file = "2027/atp-australian-open.json";
+    // A week on the board has moved, and lists the one entrant it didn't: only that gap is filled.
+    ta.fetchElo.mockImplementation(async () => board(2300, []));
+    vi.resetModules(); log.length = 0;
+    await ingest({}, new Date("2027-01-26T12:00:00.000Z"));
+    let next = await snapshot(file);
+    expect([next.players["500"].elo?.overall, next.players["501"].elo?.overall, next.players["627"].elo?.overall]).toEqual([2100, 2299, 1973]);
+    expect(next.tournament.eloMeta).toEqual({ source: "ta-board", asOf: "2027-01-19" });
+    expect(next.generatedAt).toBe("2027-01-26T12:00:00.000Z");
+    expect(log).toContain("australian-open ATP: ELO filled 1/1 from the board (0 unmatched) — 127 rating(s) kept from the last snapshot");
+    // With every entrant rated the board isn't read again; and had it been, a dead page would cost nothing.
+    ta.fetchElo.mockRejectedValue(new Error("elo HTTP 503 for ATP"));
+    vi.resetModules(); log.length = 0; ta.fetchElo.mockClear();
+    await ingest({}, new Date("2027-01-27T12:00:00.000Z"));
+    next = await snapshot(file);
+    expect([next.players["500"].elo?.overall, next.players["501"].elo?.overall]).toEqual([2100, 2299]);
+    expect(ta.fetchElo).not.toHaveBeenCalled();
+    expect(log).toContain("australian-open ATP: ELO board not read (frozen since the first match) — 128 rating(s) kept from the last snapshot");
+  });
+
+  it("publishes the ratings it had when the board can't be read, and says why", async () => {
+    await ingest();
+    ta.fetchElo.mockRejectedValue(new Error("elo HTTP 503 for ATP"));
+    vi.resetModules(); log.length = 0;
+    const { files, exitCode } = await ingest({}, new Date("2027-01-20T12:00:00.000Z"));
+    const next = await snapshot(files[0]);
+    expect(exitCode).toBe(0);
+    expect(next.generatedAt).toBe("2027-01-20T12:00:00.000Z");
+    expect(Object.values(next.players).filter((p) => p.elo).length).toBe(127);
+    expect(next.tournament.eloMeta).toEqual({ source: "ta-board", asOf: "2027-01-19" });
+    expect(log).toContain("australian-open ATP: ELO board not used (the board could not be read: elo HTTP 503 for ATP) — 127 rating(s) kept from the last snapshot");
   });
 
   it("does nothing between slams", async () => {
@@ -158,7 +199,20 @@ describe("pnpm ingest", () => {
     expect(files).toEqual(["2024/atp-wimbledon.json", "2024/wta-wimbledon.json", "2025/atp-wimbledon.json", "2025/wta-wimbledon.json"]);
     expect(exitCode).toBe(0);
     expect((await snapshot(files[0])).players["500"].elo).toBeNull();
-    expect(log).toContain("wimbledon ATP: past season — ELO left null (only current ratings exist)");
+    expect(log).toContain("wimbledon ATP: ELO board not read (outside the tournament's window) — 0 rating(s) kept from the last snapshot");
+    expect(ta.fetchElo).not.toHaveBeenCalled();
+  });
+
+  it("re-scrapes an earlier slam of this year with the ratings it had, not today's board", async () => {
+    await ingest();
+    ta.fetchElo.mockImplementation(async () => board(2300, []));
+    vi.resetModules(); ta.fetchElo.mockClear();
+    const { files } = await ingest({ BACKFILL_YEARS: "2027", BACKFILL_SLAMS: "australian-open" }, new Date("2027-09-01T12:00:00.000Z"));
+    const next = await snapshot(files[0]);
+    expect(next.generatedAt).toBe("2027-09-01T12:00:00.000Z");
+    expect([next.players["500"].elo?.overall, next.players["501"].elo]).toEqual([2100, null]);
+    expect(next.tournament.eloMeta).toEqual({ source: "ta-board", asOf: "2027-01-19" });
+    expect(ta.fetchElo).not.toHaveBeenCalled();
   });
 
   it("refuses a backfill that names no known edition", async () => {
