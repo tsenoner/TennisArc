@@ -70,6 +70,12 @@ afterEach(async () => {
   history.replaceState(null, "", "/");      // …nor a hash/path a test pushed
 });
 
+/** Pick another draw the way a visitor does: the draw's title opens the tournament browser (outside the app
+ *  root), and the draw is a link in its season. */
+function pickDraw(root: HTMLElement, slam: string): void {
+  click(root.querySelector('[data-action="browse"]')!);
+  click(document.querySelector(`.tb a[data-tb="draw"][data-slam="${slam}"]`)!);
+}
 function click(el: Element): void {
   el.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
 }
@@ -623,6 +629,8 @@ function zoomQuarter(root: HTMLElement): void {
   click(leaf()); click(leaf());
 }
 const esc = () => window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+/** Escape pressed where the keyboard is (inside an open dialog), from where it rises to the window. */
+const escIn = () => (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
 // jsdom's history.back() traverses asynchronously — mock it so focus exits stay deterministic
 const mockBack = () => vi.spyOn(history, "back").mockImplementation(() => {});
 
@@ -897,8 +905,9 @@ describe("startup history scrub (no deep-link restore — the URL must not lie)"
 
 describe("URL routing (shareable deep links)", () => {
   const url = () => location.pathname + location.search;
+  /** The draw the header's title names, as its slug: "Roland Garros 2026" is "roland-garros". */
   const slamActive = (root: HTMLElement) =>
-    root.querySelector<HTMLElement>('[data-action="slam"].slam.active')?.dataset.slam;
+    root.querySelector('[data-action="browse"] .nm-full')?.textContent?.replace(/ \d{4}$/, "").toLowerCase().replace(/ /g, "-");
 
   it("cold-loads the full view from a deep URL (tour/slam + lens + sub) and canonicalizes it", async () => {
     history.replaceState(null, "", "/atp/2026/wimbledon?view=seed&sub=elo");
@@ -959,7 +968,7 @@ describe("URL routing (shareable deep links)", () => {
   it("a slam switch pushes a new canonical entry (Back undoes it)", async () => {
     const root = await mountApp();
     const push = vi.spyOn(history, "pushState");
-    click(root.querySelector<HTMLElement>('[data-action="slam"][data-slam="wimbledon"]')!);
+    pickDraw(root, "wimbledon");
     expect(push).toHaveBeenCalledTimes(1);
     expect(push).toHaveBeenLastCalledWith(null, "", "/atp/2026/wimbledon");
     expect(slamActive(root)).toBe("wimbledon");
@@ -993,7 +1002,7 @@ describe("URL routing (shareable deep links)", () => {
 
   it("popstate to a different slam swaps the draw (cached snapshot)", async () => {
     const root = await mountApp();
-    click(root.querySelector<HTMLElement>('[data-action="slam"][data-slam="wimbledon"]')!); // now on wimbledon
+    pickDraw(root, "wimbledon"); // now on wimbledon
     expect(slamActive(root)).toBe("wimbledon");
     history.replaceState(null, "", "/atp/2026/roland-garros");                   // Back to the original draw
     window.dispatchEvent(new PopStateEvent("popstate", { state: null }));
@@ -1040,14 +1049,14 @@ describe("URL routing (shareable deep links)", () => {
 });
 
 describe("ESC ladder (one layer per press, zoom last)", () => {
-  it("unwinds menu → card → nation → zoom, in that order", async () => {
+  it("unwinds tournament browser → card → nation → zoom, in that order", async () => {
     const root = await mountApp();
     mockBack();
     setLens(root, "country");
     zoomQuarter(root);                                                        // nation + match + zoom
-    click(root.querySelector<HTMLElement>('[data-action="toggle-menu"]')!);
+    click(root.querySelector<HTMLElement>('[data-action="browse"]')!);
 
-    esc(); expect(root.querySelector(".dd-pop")).toBeNull();
+    escIn(); expect(document.querySelector(".tb")).toBeNull();
     expect(root.querySelector(".match-card")).not.toBeNull();
     esc(); expect(root.querySelector(".match-card")).toBeNull();
     expect(root.querySelector(".ct-row.on")).not.toBeNull();
@@ -1221,48 +1230,51 @@ describe("Help modal (sourced from docs/HELP.md)", () => {
     expect(document.activeElement).toBe(helpBtn());               // focus returns to the trigger on close
   });
 
-  it("dismisses an open top-bar dropdown when Help opens (no stale menu behind the inert modal)", async () => {
+  it("does not open over the tournament browser: one dialog at a time, and no state left behind", async () => {
     const root = await mountApp();
     const helpBtn = () => root.querySelector<HTMLElement>('.ctrl.help[data-action="toggle-help"]')!;
-    const slamTrig = root.querySelector<HTMLElement>('[data-action="toggle-menu"]')!;
 
-    click(slamTrig);
-    expect(root.querySelector(".dd-pop")).not.toBeNull();         // the slam menu is open…
-
-    click(helpBtn());                                             // …and opening Help must clear it
-    await awaitOpen();
-    // The teeth: stop clearing openMenu when Help opens and this line fails — the .dd-pop is left
-    // rendered (root isn't redrawn) behind the now-inert background.
-    expect(root.querySelector(".dd-pop")).toBeNull();             // dropdown gone, not stranded behind the modal
+    click(root.querySelector<HTMLElement>('[data-action="browse"]')!);
+    expect(document.querySelector(".tb")).not.toBeNull();         // the browser is open, the page behind it inert…
     expect(root.hasAttribute("inert")).toBe(true);
 
-    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); // Escape closes Help (no second rung needed)
+    click(helpBtn());                                             // …so a press that reaches Help all the same does nothing
+    await new Promise((r) => setTimeout(r, 0));
+    await import("./help");
+    await new Promise((r) => setTimeout(r, 0));
     expect(sheet()).toBeNull();
+    expect(document.querySelector(".tb")).not.toBeNull();
+    expect(root.hasAttribute("inert")).toBe(true);
+
+    escIn();                                                      // Escape is the browser's, and the page comes back whole
+    expect(document.querySelector(".tb")).toBeNull();
+    expect(root.hasAttribute("inert")).toBe(false);
+    expect(helpBtn().getAttribute("aria-expanded")).toBe("false"); // Help was never open, and doesn't say it was
   });
 });
 
-describe("the draw picker redraws the header alone", () => {
-  const menu = (root: HTMLElement) => root.querySelector(".dd-pop");
-  const trigger = (root: HTMLElement) => root.querySelector<HTMLElement>('[data-action="toggle-menu"]')!;
+describe("the tournament browser redraws the header alone", () => {
+  const browser = () => document.querySelector(".tb");
+  const trigger = (root: HTMLElement) => root.querySelector<HTMLElement>('[data-action="browse"]')!;
 
   it("opens and closes without rebuilding the wheel", async () => {
     const root = await mountApp();
     const wheel = root.querySelector(".chart svg");
     click(trigger(root));
-    expect(menu(root)).not.toBeNull();
-    esc();
-    expect(menu(root)).toBeNull();
+    expect(browser()).not.toBeNull();
+    expect(root.contains(browser())).toBe(false);
+    escIn();
+    expect(browser()).toBeNull();
     expect(root.querySelector(".chart svg")).toBe(wheel);
   });
 
-  it("an outside press closes it and nothing else: the click it becomes doesn't also act", async () => {
+  it("a press beside it closes it and nothing else: the page under it is not pressed", async () => {
     const root = await mountApp();
-    const press = (el: Element) => { el.dispatchEvent(new Event("pointerdown", { bubbles: true })); click(el); };
     click(trigger(root));
-    press(pickArc(root));
-    expect(menu(root)).toBeNull();
+    click(document.querySelector(".tb-scrim")!);
+    expect(browser()).toBeNull();
     expect(root.querySelector(".match-card")).toBeNull();
-    press(pickArc(root));                                          // the next one does
+    click(pickArc(root));                                          // the next one is the page's
     expect(root.querySelector(".match-card")).not.toBeNull();
   });
 });

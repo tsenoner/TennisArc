@@ -1,0 +1,96 @@
+/* The tournament browser (render/browser.ts): every draw the app holds, opened from the draw's title. A panel
+   under the header on a wide screen, the whole screen on a phone. Like Help and the search it is outside the
+   page's regions, so the wheel keeps its place and its size. */
+.tb-scrim { position: fixed; inset: 0; z-index: 60; background: var(--scrim); touch-action: none; }
+.tb { position: fixed; z-index: 61; top: calc(54px + env(safe-area-inset-top)); left: max(16px, env(safe-area-inset-left));
+  display: flex; flex-direction: column; width: min(720px, 100vw - 32px);
+  max-height: min(80vh, 100dvh - 70px - env(safe-area-inset-top)); overflow: hidden;
+  border-radius: var(--r-l); background: var(--panel); color: var(--text); box-shadow: var(--pop); }
+.tb a { text-decoration: none; }
+.tb :focus-visible { outline-offset: -2px; }  /* inside a scroller, a ring outside its box would be cut */
+.tb h3 { margin: 0; }
+
+.tb-head { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 8px 8px 12px; }
+.tb-close { margin-left: auto; }
+
+/* ---- the year rail: the season's year picker ---- */
+.tb-years { flex: none; display: flex; align-items: center; gap: 2px; padding: 0 8px 8px; border-bottom: 1px solid var(--hairline); }
+.tb-step { flex: none; }
+.tb-rail { position: relative; flex: 1; min-width: 0; display: flex; align-items: center; gap: 2px; overflow-x: auto;
+  overscroll-behavior: contain; scroll-snap-type: x proximity; scrollbar-width: none;
+  /* the line of years runs on under both edges */
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 40px, #000 calc(100% - 40px), transparent);
+  mask-image: linear-gradient(90deg, transparent, #000 40px, #000 calc(100% - 40px), transparent); }
+.tb-rail::-webkit-scrollbar { display: none; }
+/* half a rail of room at each end, so the first and the last year can stand in the middle too */
+.tb-rail::before, .tb-rail::after { content: ""; flex: none; width: 50%; }
+.tb-year { flex: none; scroll-snap-align: center; min-width: 56px; height: var(--tap); padding: 0 10px; border-radius: calc(var(--r-m) - 2px);
+  color: var(--dim); font-size: var(--fs-s); font-weight: 500; font-variant-numeric: tabular-nums; }
+.tb-year.decade { color: var(--text); font-weight: 700; }   /* something to steer by in a long history */
+.tb-year[aria-checked="true"] { background: var(--on); color: var(--on-ink); font-size: var(--fs-m); font-weight: 700; }
+@media (hover: hover) { .tb-year:not([aria-checked="true"]):hover { background: var(--hover); color: var(--text); } }
+
+.tb-body { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding-bottom: max(12px, env(safe-area-inset-bottom)); }
+.tb-body:focus { outline: none; }
+.tb-none { padding: 16px 14px; color: var(--dim); font-size: var(--fs-s); }
+/* the draw on screen: a ring and a heavier hand, never a tint alone */
+.tb [aria-current="page"] { box-shadow: inset 0 0 0 2px var(--on); font-weight: 800; }
+
+/* ---- the season: its four Grand Slams, then the rest of the calendar ---- */
+.tb-slams { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; padding: 12px 12px 4px; }
+.tb-slam { display: flex; flex-direction: column; justify-content: center; gap: 2px; min-width: 0; height: 100%; min-height: 60px; padding: 8px 10px;
+  border-radius: var(--r-m); background: var(--inset); }
+.tb-slam-name { display: block; min-width: 0; color: var(--dim); font-size: var(--fs-xs); font-weight: 600; }
+.tb-slam .tb-state { display: block; min-width: 0; font-size: var(--fs-m); font-weight: 700; line-height: 1.3; }
+.tb-slam.none { background: none; box-shadow: inset 0 0 0 1px var(--hairline); }
+.tb-slam.none .tb-state { color: var(--dim); font-size: var(--fs-xs); font-weight: 500; }
+/* a finished draw whose champion the manifest doesn't name yet: a quiet way in, so the names stand out */
+.tb-view { color: var(--dim); font-weight: 500; }
+.tb-live { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+@media (hover: hover) { a.tb-slam:hover, .tb-ev:hover, .tb-cell:hover { background: var(--hover); } }
+
+.tb-tiers { margin: 10px 12px 2px; }
+.tb-tiers .ctrl { min-width: var(--tap); font-variant-numeric: tabular-nums; }
+.tb-month h3 { position: sticky; top: 0; z-index: 1; padding: 10px 14px 4px; background: var(--panel);
+  color: var(--dim); font-size: var(--fs-xs); font-weight: 700; }
+.tb-ev { display: grid; grid-template-columns: 9.5em minmax(0, 1fr) auto 3.5em minmax(0, 9.5em); align-items: center; gap: 0 10px;
+  min-height: max(40px, var(--tap)); margin: 0 6px; padding: 4px 8px; border-radius: var(--r-s); font-size: var(--fs-s); }
+.tb-when { color: var(--dim); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.tb-name { min-width: 0; font-size: var(--fs-m); font-weight: 600; }
+/* the tier is its number, in a box: read, not decoded from a colour */
+.tb-tier { justify-self: start; padding: 0 6px; border-radius: var(--r-s); box-shadow: inset 0 0 0 1px var(--line);
+  font-size: var(--fs-xs); font-weight: 700; line-height: 20px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.tb-surface { color: var(--dim); white-space: nowrap; }
+.tb-ev .tb-state { justify-self: end; min-width: 0; max-width: 100%; font-weight: 600; text-align: right; }
+.tb-ev[aria-current="page"] .tb-name { font-weight: 800; }
+
+/* ---- the Grand Slam champions: a year to a line, a champion to a cell ---- */
+.tb-board { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: var(--fs-s); }
+.tb-board th, .tb-board td { padding: 0; text-align: left; font-weight: 600; }
+.tb-board thead th { position: sticky; top: 0; z-index: 1; height: 36px; padding: 0 8px; background: var(--panel);
+  box-shadow: inset 0 -1px 0 var(--line); color: var(--dim); font-size: var(--fs-xs); }
+.tb-board thead th:first-child, .tb-board tbody th { width: 56px; padding-left: 14px; font-variant-numeric: tabular-nums; }
+.tb-board tbody th { color: var(--dim); font-weight: 700; }
+.tb-board tbody tr { box-shadow: inset 0 -1px 0 var(--hairline); }
+.tb-col { display: block; min-width: 0; }
+.tb-cell, .tb-gap { display: flex; align-items: center; min-width: 0; min-height: max(40px, var(--tap)); padding: 0 8px; }
+.tb-cell { border-radius: var(--r-s); }
+.tb-gap { color: var(--dim); }
+
+/* a phone: the whole screen, and a tournament on two lines */
+@media (max-width: 560px) {
+  .tb { inset: 0; width: auto; max-height: none; border-radius: 0; box-shadow: none;
+    padding-top: env(safe-area-inset-top); padding-inline: env(safe-area-inset-left) env(safe-area-inset-right); }
+  .tb-head { padding-left: 8px; }
+  .tb-views { order: 3; flex: 1 0 100%; display: flex; }
+  .tb-views .ctrl { flex: 1; }
+  .tb-slams { gap: 4px; padding-inline: 8px; }
+  .tb-slam { padding: 8px 6px; }
+  .tb-slam .tb-state { font-size: var(--fs-s); }
+  .tb-ev { grid-template: "name name name state" auto "when tier surface state" auto / auto auto minmax(max-content, 1fr) minmax(0, max-content); gap: 0 8px; padding-block: 6px; }
+  .tb-name { grid-area: name; } .tb-when { grid-area: when; } .tb-tier { grid-area: tier; } .tb-surface { grid-area: surface; }
+  .tb-ev .tb-state { grid-area: state; }
+  .tb-board thead th:first-child, .tb-board tbody th { width: 44px; padding-left: 8px; }
+  .tb-board thead th { padding: 0 4px; }
+  .tb-cell, .tb-gap { padding: 0 4px; }
+}

@@ -119,7 +119,6 @@ export function createNavigation(
   // and the stale hash is scrubbed so the URL stays honest. iOS back-swipe lands here too.
   window.addEventListener("popstate", (e) => {
     if (!state.index) return;   // nothing to resolve against yet
-    state.slamMenuOpen = false; // a Back/Forward navigation dismisses the open menu
     if (popping) {
       // Our own layer-closing history.back(). We stepped out to STAY on the current view, so keep all of
       // it — the layer is already gone from state — and rewrite the landed entry's URL to the current

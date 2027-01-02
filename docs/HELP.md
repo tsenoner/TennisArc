@@ -16,10 +16,23 @@
 
 ## About
 
-TennisArc shows the live draw of a Grand Slam as a radial bracket: the centre is the
+TennisArc shows the draw of a tennis tournament as a radial bracket: the centre is the
 final, and each ring outward is an earlier round. It covers both the men's (**ATP**) and
 women's (**WTA**) tours. Tap any arc to open that match, with the score and who was
 expected to win it.
+
+## Choosing a tournament
+
+The name and year at the top say which draw is on screen. Tap it to see every other one.
+
+- **Season** shows one year: pick the year on the line of years (or step with the arrows
+  beside it), then one of its four Grand Slams or any tournament in the calendar below.
+  The chips above the calendar narrow it to one tier (1000, 500 or 250).
+- **Grand Slam champions** lists every year with its four champions, newest first: the
+  quick way to an old draw. Tap a name to open that draw.
+- **ATP** and **WTA** inside the list switch between the men's and the women's draws.
+
+Every entry is a link, so it can be opened in a new tab or copied.
 
 ## Reading the wheel
 

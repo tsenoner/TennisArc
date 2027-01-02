@@ -306,7 +306,8 @@ describe("Back closes what was opened, and stays on the site", () => {
   it("Back to another draw opens the card that entry had, once its draw is there", async () => {
     await mount();
     const { card, query } = tap("r");
-    click($('[data-action="slam"][data-slam="wimbledon"]')!);
+    click($('[data-action="browse"]')!); // the draw's title opens the tournament browser, outside the app root
+    click(document.querySelector('.tb a[data-tb="draw"][data-slam="wimbledon"]')!);
     await waitFor(() => { if (url() !== "/atp/2026/wimbledon" || !$(".sunburst path.arc")) throw new Error("not switched"); });
     expect($(".card")).toBeNull();
     await traverse(() => history.back());

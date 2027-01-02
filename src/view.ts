@@ -100,7 +100,7 @@ export const renderPlaceholder = (state: AppState): View => ({
 export const renderHeader = (state: AppState): string => renderControls({
   tour: state.tour, theme: state.theme,
   index: state.index, year: state.year || undefined, slam: state.slam || undefined,
-  slamOpen: state.slamMenuOpen, helpOpen: state.helpOpen,
+  browserOpen: state.browserOpen, helpOpen: state.helpOpen,
 });
 
 /** A live draw's data older than this may have missed a result: the half-hourly refresh has skipped a turn. */

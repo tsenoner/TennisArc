@@ -2,7 +2,7 @@
 import { COLOR_DIMS, SEED_BANDS, timeBandLabels, type ColorDim } from "../color";
 import type { SeedSort } from "../derive/standings";
 import type { SlamIndex, Tour } from "../model";
-import { availableYears, SLAM_ORDER, slamsForYear } from "../slams";
+import { eventNames } from "../slams";
 import type { Theme } from "../theme";
 import { escapeHtml, icon, segBtn, sentence } from "./html";
 
@@ -11,7 +11,7 @@ const DIM_LABELS: Record<ColorDim, string> = { time: "Court time", seed: "Seeds"
 export function renderControls(opts: {
   tour: Tour; theme: Theme;
   index?: SlamIndex; year?: number; slam?: string;
-  slamOpen?: boolean; helpOpen?: boolean;
+  browserOpen?: boolean; helpOpen?: boolean;
 }): string {
   const tourBtn = (t: Tour) => segBtn("tour", "tour", t, t, opts.tour === t);
   return (
@@ -19,7 +19,7 @@ export function renderControls(opts: {
     `<a class="brand" href="/" aria-label="TennisArc home">` +
     `<img class="brand-mark" src="/logo.svg" width="28" height="28" alt="" />` +
     `<span class="brand-name">TennisArc</span></a>` +
-    renderSlamPicker(opts) +
+    renderDrawTitle(opts) +
     `<div class="seg tour-seg" role="group" aria-label="Tour">${tourBtn("ATP")}${tourBtn("WTA")}</div>` +
     `<div class="tools">` +
     // the words show where the bar has room for them (search.css); pressing "/" opens it too
@@ -32,51 +32,19 @@ export function renderControls(opts: {
   );
 }
 
-/** Where a slam sits in the calendar of every year, so two draws can be told earlier from later. */
-const calendarSlot = (year: number, slam: string): number => year * SLAM_ORDER.length + (SLAM_ORDER as readonly string[]).indexOf(slam);
-
-/** Which draw. Wide screens show the year and all four slams in the bar; narrow ones fold the same
- *  buttons into a menu whose trigger names the draw on screen, so the page always says where it is.
- *  All four slams of the year are always there. One with no draw can't be opened, and says why: it is
- *  still to come, or it is a gap (2020 had no Wimbledon). */
-function renderSlamPicker(opts: { tour: Tour; index?: SlamIndex; year?: number; slam?: string; slamOpen?: boolean }): string {
-  if (!opts.index || opts.year == null) return "";
-  const years = availableYears(opts.index, opts.tour);
-  const i = years.indexOf(opts.year);
-  const slots = slamsForYear(opts.index, opts.year, opts.tour);
-  // The same controls render twice: as a plain button group in the bar, and as ARIA menu items inside
-  // the role="menu" popover. Only the roles differ.
-  const yearStep = (dir: "left" | "right", target: number | undefined, menu: boolean) =>
-    `<button class="ctrl icon-btn"${menu ? ' role="menuitem"' : ""} data-key="year-${dir}" data-action="year" data-year="${target ?? ""}"` +
-    `${target == null ? " disabled" : ""} aria-label="${dir === "left" ? "Previous" : "Next"} year">${icon(dir)}</button>`;
-  // later than every draw the tour has: not a gap, just not played yet
-  const latest = Math.max(...opts.index.slams.filter((s) => s.tour === opts.tour).map((s) => calendarSlot(s.year, s.slam)));
-  const slamBtn = (s: (typeof slots)[number], menu: boolean) => {
-    const on = opts.slam === s.slam;
-    const a11y = menu ? ` role="menuitemradio" aria-checked="${on}"` : (on ? ' aria-current="true"' : "");
-    const live = s.entry?.status === "live" ? `<span class="live-dot" role="img" aria-label="live"></span>` : "";
-    const why = s.entry ? "" : calendarSlot(opts.year!, s.slam) > latest ? "Not played yet" : "No draw";
-    // the menu has a line for the reason; the bar has not, so there it is the button's tooltip and its
-    // name to a screen reader
-    const note = why && `<span class="${menu ? "slam-note" : "sr-only"}">${menu ? "" : ", "}${why}</span>`;
-    return `<button data-action="slam" data-slam="${s.slam}" class="ctrl slam${on ? " active" : ""}"` +
-      `${s.entry ? "" : ` disabled${menu ? "" : ` title="${why}"`}`}${a11y}>${escapeHtml(s.name)}${live}${note}</button>`;
-  };
-  const inner = (menu: boolean) =>
-    `<div class="yr-row">${yearStep("left", years[i + 1], menu)}<span class="yr">${opts.year}</span>` +
-    `${yearStep("right", years[i - 1], menu)}</div>` +
-    slots.map((s) => slamBtn(s, menu)).join("");
-  const cur = slots.find((s) => s.slam === opts.slam);
-  const title = (name: string) => `${escapeHtml(name)} ${opts.year}${icon("down")}`;
+/** Which draw: the title of the one on screen, which opens the tournament browser (render/browser.ts) where
+ *  every other draw is. The page always says where it is. */
+function renderDrawTitle(opts: { tour: Tour; index?: SlamIndex; year?: number; slam?: string; browserOpen?: boolean }): string {
+  if (!opts.index || opts.year == null || !opts.slam) return "";
+  const { name, abbr } = eventNames(opts.index, { tour: opts.tour, year: opts.year, slam: opts.slam });
+  const title = (words: string) => `${escapeHtml(words)} ${opts.year}${icon("down")}`;
   return (
-    `<div class="seg slam-switch only-wide" role="group" aria-label="Grand Slam">${inner(false)}</div>` +
-    `<div class="dd only-narrow">` +
-    `<button class="ctrl dd-trig" data-action="toggle-menu" aria-haspopup="true" aria-expanded="${!!opts.slamOpen}">` +
+    `<div class="dd">` +
+    `<button class="ctrl dd-trig" data-action="browse" aria-haspopup="dialog" aria-expanded="${!!opts.browserOpen}" title="All tournaments">` +
     // Both forms of the title, the short one first: the stylesheet shows the full one whenever it fits and
     // the short one only when it doesn't (.dd-now in base.css). A screen reader always hears the full one.
-    `<span class="dd-now"><span class="nm-short" aria-hidden="true">${title(cur?.abbr ?? "Slam")}</span>` +
-    `<span class="nm-full">${title(cur?.name ?? "Grand Slam")}</span></span></button>` +
-    (opts.slamOpen ? `<div class="dd-pop" role="menu" aria-label="Grand Slam">${inner(true)}</div>` : "") +
+    `<span class="dd-now"><span class="nm-short" aria-hidden="true">${title(abbr)}</span>` +
+    `<span class="nm-full">${title(name)}</span></span></button>` +
     `</div>`
   );
 }
