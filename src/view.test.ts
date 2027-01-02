@@ -1,6 +1,7 @@
 // The page as one function of state: what the list opens with, and what the foot says about the data.
 import { describe, expect, it } from "vitest";
 import { drawKey, initialState, type AppState } from "./controllers/state";
+import { QUALIFYING } from "./fixtures/qualifying";
 import { makeSyntheticSnapshot } from "./fixtures/synthetic";
 import type { Match, SlamStatus, Snapshot } from "./model";
 import { renderFooter, renderPlaceholder, renderView } from "./view";
@@ -61,6 +62,26 @@ describe("what the list opens with", () => {
   it("only a live draw says what is on: an upcoming one keeps to the ranking", () => {
     const snap = midSlam();
     expect(list(stateFor(snap, "upcoming"), snap)).not.toContain("on-now");
+  });
+
+  it("a draw with qualifying data has its qualifying line after the lead and ahead of the lens, in every lens; one without has none", () => {
+    const snap = makeSyntheticSnapshot({ tour: "ATP", drawSize: 8, seed: 3 });
+    const state = stateFor(snap, "complete");
+    expect(list(state, snap)).not.toContain("toggle-qualifying");
+    const fed: Snapshot = { ...snap, qualifying: QUALIFYING.map((m) => ({ ...m, winner: { ...m.winner, id: null }, loser: { ...m.loser, id: null } })) };
+    for (const colorDim of ["time", "seed", "country"] as const) {
+      const html = list({ ...state, colorDim }, fed);
+      const order = ['class="panel champion"', 'data-action="toggle-qualifying" aria-expanded="false"', 'class="legend"'].map((part) => html.indexOf(part));
+      expect(order[0]).toBeGreaterThan(-1);
+      expect(order).toEqual([...order].sort((a, b) => a - b));
+      expect(html).not.toContain("ql-list");
+    }
+    const open = list({ ...state, qualifyingOpen: true }, fed);
+    expect(open).toContain('data-action="toggle-qualifying" aria-expanded="true"');
+    expect(open.match(/class="ql-place"/g)).toHaveLength(2);
+    // a live draw keeps what is on court first
+    const live = midSlam(), liveHtml = list(stateFor(live, "live"), { ...live, qualifying: fed.qualifying });
+    expect(liveHtml.indexOf("on-now")).toBeLessThan(liveHtml.indexOf("toggle-qualifying"));
   });
 
   it("a finished draw opens with its champion, card or no card, and never says 'still in'", () => {

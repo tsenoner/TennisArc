@@ -6,6 +6,7 @@ import { formatScheduled } from "../derive/schedule";
 import type { PlayerTime } from "../derive/standings";
 import { ENTRY_WORDS, isInProgress, isUpcoming, type Match, type Snapshot } from "../model";
 import { cardHead, escapeHtml, flagImg, formatDuration, seedTag, sentence } from "./html";
+import { renderQualifyingRoad } from "./qualifying";
 import { SHARE_BUTTON, SHARE_NOTE } from "./share";
 
 /** Everything the hover layer needs to name anyone on the wheel, fixed when the wheel is drawn. */
@@ -84,6 +85,7 @@ export function renderPlayerCard(s: Snapshot, id: string, time: PlayerTime | und
     `<section class="card player-card" aria-label="${escapeHtml(p.name)}">` +
     cardHead(`${flagImg(p.country, 14, p.country)} ${escapeHtml(p.name)}`, "player") +
     `<dl class="facts">${facts.map(([k, v]) => `<div><dt>${escapeHtml(k)}</dt><dd>${escapeHtml(v)}</dd></div>`).join("")}</dl>` +
+    renderQualifyingRoad(s, id) +
     `<ol class="road-list" aria-label="Matches">${road}</ol>` +
     `<div class="card-actions">${SHARE_BUTTON}${SHARE_NOTE}</div></section>`
   );

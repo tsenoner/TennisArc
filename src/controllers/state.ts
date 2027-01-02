@@ -22,6 +22,7 @@ export interface AppState extends DrawRef { // year 0 = not resolved against the
   focusId: string | undefined;
   selected: Selection | undefined;
   selectedCountry: string | undefined;
+  qualifyingOpen: boolean;  // the list's qualifying section, folded until asked for
   theme: Theme;
   slamMenuOpen: boolean;    // the header's draw picker (narrow screens)
   pinnedId: string | undefined; // picked player: their path stays lit, and their card shows unless a match has it
@@ -39,7 +40,7 @@ export function initialState(route: Partial<Route>, theme: Theme): AppState {
     colorDim: route.view ?? "time", seedSort: route.sub ?? "seed", theme,
     focusId: undefined, selected: undefined,
     selectedCountry: undefined, pinnedId: undefined,
-    slamMenuOpen: false, helpOpen: false,
+    slamMenuOpen: false, helpOpen: false, qualifyingOpen: false,
     loadFailed: false, refreshing: undefined, refreshFailed: undefined,
   };
 }

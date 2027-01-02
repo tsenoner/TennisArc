@@ -75,3 +75,18 @@
 /* The foot of the list. The label is a flex item, so (unlike the button around it) it can take ::first-letter. */
 .status-label::first-letter { text-transform: uppercase; }
 .status-final { margin-bottom: 6px; }
+
+/* Qualifying: one line until it is opened. Then a block per qualifying place: the player (a row that picks
+   them, like a seed's), and under it the matches that got them there, set in from the name. */
+.qualifying { margin-bottom: 12px; }
+.ql-toggle { grid-template-columns: auto minmax(0, 1fr) auto; font-weight: 600; }
+.ql-count { color: var(--dim); font-size: var(--fs-s); font-weight: 400; text-align: right; }
+.ql-toggle .icon { color: var(--dim); }
+.ql-toggle[aria-expanded="true"] .icon { transform: rotate(180deg); }
+.ql-place + .ql-place { border-top: 1px solid var(--hairline); }
+.ql-who { grid-template-columns: minmax(0, 1fr); font-weight: 600; }
+.ql-steps { margin: 0 8px 6px 27px; }
+.ql-steps .road.qual { grid-template-columns: 26px minmax(0, 1fr); min-height: 0; padding: 6px 0; }
+.ql-steps .road-who { font-weight: 500; }
+.ql-hd { margin: 14px 2px 0; font-size: var(--fs-s); font-weight: 600; color: var(--dim); }
+.ql-note { margin: 0 2px 4px; font-size: var(--fs-xs); color: var(--dim); }
