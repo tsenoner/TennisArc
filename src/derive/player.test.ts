@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { ageOn, birthdayInWindow, eloProvenance, formatBirthday, nameCode, nameForms, projectFavorite, shortSurname, surfaceElo, surname, winProbability } from "./player";
-import { player } from "../fixtures/entities";
+import { match, player } from "../fixtures/entities";
 import type { EloMeta, Player, Snapshot } from "../model";
 
 const mkPlayer = (o: Partial<Player>): Player => player("x", o);
@@ -121,7 +121,7 @@ describe("eloProvenance: where a snapshot's ratings come from", () => {
     schemaVersion: 2, generatedAt: "2026-07-13T23:44:19.450Z", tour: "ATP",
     tournament: { slam: "wimbledon", name: "Wimbledon", year: 2026, surface: "Grass", sofaUniqueTournamentId: 1, sofaSeasonId: 1, drawSize: 128, eloMeta },
     players: Object.fromEntries(ratings.map((r, i) => [`p${i}`, player(`p${i}`, { elo: r === undefined ? null : elo(r) })])),
-    matches: {}, rounds: [],
+    matches: { "0-0": match({ id: "0-0" }) }, rounds: [],
   });
   const seed = (file: string): Snapshot => JSON.parse(readFileSync(new URL(`../../public/data/slams/${file}`, import.meta.url), "utf8"));
 
@@ -143,7 +143,13 @@ describe("eloProvenance: where a snapshot's ratings come from", () => {
     // every tenth, so a rating that doesn't survive the rounding check as a float would show here
     expect(eloProvenance(snap([2075.5, 1661.6, 1946.2, 1746, null, ...Array.from({ length: 10 }, (_, i) => 1600 + i / 10)])))
       .toEqual({ source: "ta-board", asOf: "2026-07-13" });
-    expect(eloProvenance(seed("2026/atp-wimbledon.json"))).toEqual({ source: "ta-board", asOf: "2026-07-13" });
+  });
+  it("says of such a snapshot with matches played that its board was read after the start", () => {
+    // before the freeze every refresh read the board again, so these ratings are the last day's
+    const played = snap([2075.5, 1661.6]);
+    played.matches["0-0"].status = "live";
+    expect(eloProvenance(played)).toEqual({ source: "ta-board", asOf: "2026-07-13", afterStart: true });
+    expect(eloProvenance(seed("2026/atp-wimbledon.json"))).toEqual({ source: "ta-board", asOf: "2026-07-13", afterStart: true });
   });
 });
 

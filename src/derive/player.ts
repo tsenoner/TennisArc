@@ -1,6 +1,6 @@
 // Facts about one player: age, ratings, display name, nation.
 import { nameTokens } from "../names";
-import type { EloMeta, Player, Side, Snapshot } from "../model";
+import { isUpcoming, type EloMeta, type Player, type Side, type Snapshot } from "../model";
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
@@ -116,13 +116,15 @@ export function surfaceElo(p: Player, surface: string): number | null {
 /** Where a snapshot's ratings come from and the day they are from; null when it has none. A snapshot written
  *  before `eloMeta` existed is told apart by its numbers: our replay writes unrounded ratings, Tennis
  *  Abstract's board has one decimal — and until the board was frozen at the first match it was read again
- *  on every refresh, so such a snapshot's ratings are as old as the snapshot itself. */
+ *  on every refresh, so such a snapshot's ratings are as old as the snapshot itself: read `afterStart`
+ *  if it holds a match that has begun. */
 export function eloProvenance(snap: Snapshot): EloMeta | null {
   if (snap.tournament.eloMeta) return snap.tournament.eloMeta;
   const rated = Object.values(snap.players).flatMap((p) => p.elo?.overall ?? []);
   if (!rated.length) return null;
   if (rated.some((v) => Math.round(v * 10) / 10 !== v)) return { source: "replay", asOf: null };
-  return { source: "ta-board", asOf: snap.generatedAt.slice(0, 10) };
+  const begun = Object.values(snap.matches).some((m) => !isUpcoming(m.status));
+  return { source: "ta-board", asOf: snap.generatedAt.slice(0, 10), ...(begun && { afterStart: true as const }) };
 }
 
 /** ELO win-probability of A over B (standard logistic, base 10 / 400). */

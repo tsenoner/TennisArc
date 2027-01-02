@@ -1,5 +1,5 @@
 import { type Snapshot, type Tour, isUpcoming, snapshotPath } from "../src/model";
-import { DRAW_SIZE, SLAMS, activeSlam, backfillTargets, drawDueAt, eventWindow, slamConfig, type SlamConfig } from "./config";
+import { DRAW_SIZE, SLAMS, activeSlam, backfillTargets, drawDueAt, inEventWindow, slamConfig, type SlamConfig } from "./config";
 import { drawGap, entrantIds, isOverdue } from "./draw-ready";
 import { openContext, fetchTournament, resolveSeasonId, fetchTeamCountry } from "./sofascore";
 import { normalizeCuptrees } from "./normalize";
@@ -91,8 +91,7 @@ async function ingestTour(cfg: SlamConfig, tour: Tour, now: Date): Promise<Snaps
  *  while `now` is inside that edition's own window — the calendar year is not enough, since a backfill of
  *  January's slam in September would be stamped with September's ratings. */
 async function attachElo(snap: Snapshot, prior: Snapshot | null, label: string, now: Date): Promise<void> {
-  const window = eventWindow(snap.tournament.slam, snap.tournament.year);
-  const inWindow = window !== null && window.from <= now.getTime() && now.getTime() < window.to;
+  const inWindow = inEventWindow(snap.tournament.slam, snap.tournament.year, now);
   const { carried, board, reason, matched, unmatched, replay, replayReason, replayMatched } = await freezeElo(snap, prior, {
     now,
     inWindow,

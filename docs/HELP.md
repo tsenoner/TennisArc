@@ -79,7 +79,9 @@ final as in the first round:
   ratings, which TennisArc used for the tournament in progress until 2027.
 
 The **Elo** list under **Seeds** says whose ratings you are looking at, and the day they
-are from.
+are from. Where that day is after the tournament began, the ratings were read from
+Tennis Abstract while it was being played — as they were before TennisArc froze them — and can
+include its results, until our replay replaces them.
 
 Our replay reproduces [Tennis Abstract's Elo](https://www.tennisabstract.com/blog/2019/12/03/an-introduction-to-tennis-elo/).
 In it, each match moves a player's rating by:

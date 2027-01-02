@@ -85,10 +85,13 @@ export interface PlayerElo {
 /** Where a snapshot's ratings come from and the day they are from. `replay` is our own replay of the match
  *  history, stopped before the tournament: every past edition, and since 2027 the one in play. `ta-board`
  *  is Tennis Abstract's weekly board, frozen once the first match began: the live source until 2027, now
- *  only the last resort. `asOf` is an ISO date ("YYYY-MM-DD"), null when it isn't known. */
+ *  only the last resort. `asOf` is an ISO date ("YYYY-MM-DD"), null when it isn't known. `afterStart`
+ *  marks a board that was read with the tournament already under way — as every refresh read it before
+ *  the freeze existed — so its ratings are not from before the tournament and can hold its own results. */
 export interface EloMeta {
   source: "ta-board" | "replay";
   asOf: string | null;
+  afterStart?: true;
   /** The day (UTC) the ingest last replayed the ratings of a tournament that has not begun; it replays
    *  them once a day until the first match, so the last results before it are in. Absent on a backfill. */
   computed?: string;
@@ -223,7 +226,7 @@ export interface Snapshot {
   tournament: {
     slam: string; name: string; year: number; surface: string;
     sofaUniqueTournamentId: number; sofaSeasonId: number; drawSize: number;
-    /** Absent on snapshots written before it existed: read it through `eloProvenance`, never directly. */
+    /** Absent on snapshots written before it existed: read a stored snapshot's through `eloProvenance`. */
     eloMeta?: EloMeta;
   };
   players: Record<string, Player>;

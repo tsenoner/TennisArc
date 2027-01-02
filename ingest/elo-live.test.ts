@@ -89,7 +89,7 @@ describe("freezeElo with our own replay", () => {
 
   it("falls back to the board for a field that has nothing, when the replay can't be used", async () => {
     const names = Array.from({ length: 200 }, (_, i) => `Player ${String.fromCharCode(65 + (i % 26))}${String.fromCharCode(97 + Math.floor(i / 26))}`);
-    const board = new Map<string, EloEntry>(names.map((n, i) => [fullKey(n), { name: n, elo: { overall: 2300 - i, hard: null, clay: null, grass: null } }]));
+    const board = new Map<string, EloEntry>(names.map((n, i) => [fullKey(n), { name: n, elo: { overall: 2300 - i, hard: 2200 - i, clay: 2100 - i, grass: 2000 - i } }]));
     const s = field(false, names.slice(0, 4));
     const res = await freezeElo(s, null, { now: MORNING, inWindow: true, loadBoard: async () => board, loadReplay: async () => ({ unusable: "the corpus is empty" }) });
     expect(res).toMatchObject({ replay: "unusable", replayReason: "the corpus is empty", board: "applied", matched: 4 });
