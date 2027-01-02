@@ -31,10 +31,36 @@ The engine is built from `JeffSackmann/tennis_atp` + `tennis_wta` yearly match C
 > mirror ([`ingest/sources.ts`](../ingest/sources.ts)), which is a different edition: it has no separate
 > qualifying rows. WTA has no mirror, so the cached WTA files can't be downloaded again.
 >
-> For the same reason don't re-run `pnpm backfill-elo` for past years without checking the diff: it reads
-> today's upstream, not this cache.
+> `pnpm backfill-elo` replays this cache, and asks upstream only for a season the cache lacks
+> (`cachedSeasons` in [`ingest/elo-rows.ts`](../ingest/elo-rows.ts); `ELO_CACHE_DIR` moves the cache,
+> `ELO_OFFLINE=1` forbids the network). With the cache in place a rerun reproduces every published rating;
+> **without it, the run would build ATP from the mirror and rewrite 68 published slams by up to 265 points,
+> and refuse WTA outright.** So check first: `pnpm backfill-elo --dry-run` reports what would change and
+> writes nothing, and every run prints a fingerprint of the files it replayed.
+>
+> A snapshot the backfill has recomputed says so in `tournament.eloMeta` (`replay`, as of the slam's start).
+> One whose ratings are already the replay's but that lacks the stamp is rewritten for the stamp alone, and
+> the run counts those apart from the snapshots whose ratings move.
 
-`npx tsx research/elo/calibrate.ts` fills the cache with whatever upstream still serves, then fits the seeds.
+Either `pnpm backfill-elo` or `npx tsx research/elo/calibrate.ts` fills the cache with whatever upstream still
+serves for the seasons it lacks, and says which files came from upstream. A file in the cache is always the
+one read and is never written over. A fetched season is kept once it is over, and only if it reads as a
+season file; the one still being played is fetched again on every run, so that a half-season is never frozen.
+
+The backfill recomputes a slam only when the corpus can vouch for it. Otherwise the slam keeps the ratings
+it has, with a warning that says why:
+
+- **The corpus has no rows for the slam** (the cache ends before it).
+- **A hole before it.** The cached 2026 files were taken in early June 2026 and stop there, for both tours. A
+  later season fetched on top of them leaves the second half of 2026 missing, and ratings computed across
+  such a hole are wrong for everyone.
+- **A season file missing, from the slam's year or an earlier one**: not in the cache on an offline run, a 404,
+  a header without a column the parser needs, or a file of another edition than the seasons before it. The
+  two editions name players differently (Sackmann by a number, the ATP mirror by the ATP's code), so a mirror
+  season replayed after cached ones would make every player somebody new.
+
+Filling a hole or a missing season is a decision about which edition of the data to trust, and is not made
+for you.
 
 License: Sackmann's data is CC BY-NC-SA 4.0; TA board content is © Tennis Abstract. Both are third-party —
 we keep only the small factual fixture in-tree and re-fetch the bulk inputs from their owners' sources.

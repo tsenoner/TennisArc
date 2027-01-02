@@ -13,7 +13,7 @@ import { whileVisible } from "./controllers/timers";
 import { ancestorId, matchNodeId, nodeAt, parentId, sectionOf } from "./derive/bracket";
 import { nationOf } from "./derive/player";
 import { msToNextSchedChange } from "./derive/schedule";
-import type { SeedSort } from "./derive/standings";
+import type { SeedSort, TimeMode } from "./derive/standings";
 import type { Snapshot, Tour } from "./model";
 import { parseRoute } from "./route";
 import { pickSlam } from "./slams";
@@ -186,6 +186,11 @@ export function createApp(root: HTMLElement): () => void {
     },
     "seed-sort"(el) { // reorders the seed panel AND recolours the wheel
       state.seedSort = el.dataset.sort as SeedSort;
+      nav.lensChanged();
+      draw();
+    },
+    "time-mode"(el) { // swaps the list under the lens AND recolours the wheel
+      state.timeMode = el.dataset.mode as TimeMode;
       nav.lensChanged();
       draw();
     },

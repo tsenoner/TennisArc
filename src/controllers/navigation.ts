@@ -50,7 +50,7 @@ export function createNavigation(
 
   const viewUrl = (): string =>
     buildRoute({
-      tour: state.tour, year: state.year, slam: state.slam, view: state.colorDim, sub: state.seedSort,
+      tour: state.tour, year: state.year, slam: state.slam, view: state.colorDim, sub: state.seedSort, time: state.timeMode,
       match: state.selected?.matchId ?? asked?.match, player: state.pinnedId ?? asked?.player,
     }) + (state.focusId ? `#${state.focusId}` : "");
   const here = (): string => location.pathname + location.search + location.hash;
@@ -128,10 +128,10 @@ export function createNavigation(
       draw();
       return;
     }
-    const { view, sub, match, player, ...to } = resolveRoute(parseRoute(location.pathname, location.search), state.index);
+    const { view, sub, time, match, player, ...to } = resolveRoute(parseRoute(location.pathname, location.search), state.index);
     const drawChanged = drawKey(to) !== drawKey(state);
     if (drawChanged) resetSelection();
-    Object.assign(state, to, { colorDim: view, seedSort: sub });
+    Object.assign(state, to, { colorDim: view, seedSort: sub, timeMode: time ?? "total" });
     const landed = e.state as { f?: string; d?: number } | null;
     state.focusId = normalizeFocus(landed?.f ?? location.hash.slice(1));
     depth = landed?.d ?? (state.focusId ? 1 : 0);

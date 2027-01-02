@@ -4,13 +4,13 @@
 // and provides name->id joins so a board player can be tied to their Sackmann matches.
 //
 // The rules that also ship (win probability, K, scope, round order) come from ingest/, never a copy.
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { resolve } from "node:path";
 import { fullKey } from "../../src/names";
 import type { Tour } from "../../src/model";
 import { winProbability } from "../../src/derive/player";
-import { AMBIGUITY_DOMINANCE, kFactor, dayNumber } from "../../ingest/historical-elo";
-import { fetchSeason, isRetirement, keepForEloScope, loadEloRows, RET_ELO_ERA_START, roundRank, type EloMatchRow, type SeasonReader } from "../../ingest/elo-rows";
+import { AMBIGUITY_DOMINANCE, kFactor } from "../../ingest/historical-elo";
+import { dayNumber, isRetirement, keepForEloScope, loadEloRows, RET_ELO_ERA_START, roundRank, type EloMatchRow } from "../../ingest/elo-rows";
 import { BOARDS_JSON, CSV_CACHE } from "../paths";
 import type { Board, BoardPlayer } from "./parse-boards";
 
@@ -28,20 +28,9 @@ export const kFactorP = (n: number, c: { kNum: number; kOff: number; kShape: num
 // seed for a never-seen player, and the max board-pair day-gap to replay.
 export const BOARD_REPLAY = { seed: 1200, maxGap: 45 } as const;
 
-/** Season files, read from disk when we have them. An unpublished season (404) is cached as an empty file so
- *  it isn't refetched every run; any other failure propagates out of fetchSeason and caches nothing. */
-const cachedSeason: SeasonReader = async (tour, year, feed) => {
-  const path = resolve(CSV_CACHE, `${tour}_${feed === "qual" ? "qc_" : ""}${year}.csv`);
-  if (existsSync(path)) return readFileSync(path, "utf8") || null;
-  const csv = await fetchSeason(tour, year, feed);
-  mkdirSync(CSV_CACHE, { recursive: true });
-  writeFileSync(path, csv ?? "");
-  return csv;
-};
-
-/** The production engine's match corpus, from the season-file cache. */
-export const loadCachedRows = (tour: Tour, maxYear: number): Promise<EloMatchRow[]> =>
-  loadEloRows(tour, maxYear, cachedSeason);
+/** The production engine's match corpus. It comes through the engine's own season-file cache
+ *  (`cachedSeasons` in ingest/elo-rows.ts), so the research replays exactly the files the backfill does. */
+export const loadCachedRows = (tour: Tour, maxYear: number): Promise<EloMatchRow[]> => loadEloRows(tour, maxYear);
 
 export interface Match {
   tourneyId: string;
@@ -155,7 +144,7 @@ export function loadMatches(tour: "ATP" | "WTA", fromYear = 2014): Match[] {
     .filter((f) => Number(f.match(/_(\d{4})\.csv$/)?.[1] ?? 0) >= fromYear)
     .sort();
   if (!files.length)
-    throw new Error(`no ${tour} season files in ${CSV_CACHE} — fetch them first: npx tsx research/elo/calibrate.ts`);
+    throw new Error(`no ${tour} season files in ${CSV_CACHE} — how to get them: "Run" in research/elo/README.md`);
   const out: Match[] = [];
   let idx = 0;
   for (const f of files) {

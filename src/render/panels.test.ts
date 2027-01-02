@@ -1,10 +1,13 @@
+// @vitest-environment jsdom
 import { describe, expect, it } from "vitest";
 import { scoreLine } from "../derive/insight";
 import { surname } from "../derive/player";
-import type { LeaderRow, NationRow, SeedProgress } from "../derive/standings";
+import { longestMatches, type LeaderRow, type LongMatchRow, type NationRow, type SeedProgress } from "../derive/standings";
 import { makeSyntheticSnapshot } from "../fixtures/synthetic";
 import { otherSide, type Match, type Snapshot } from "../model";
-import { onNow, renderChampionLine, renderCountryPanel, renderLeaderboard, renderOnNow, renderSeedPanel } from "./panels";
+import {
+  onNow, renderChampionLine, renderCountryPanel, renderLeaderboard, renderLongestMatches, renderOnNow, renderSeedPanel,
+} from "./panels";
 
 const SLAM_ROUNDS = [
   { index: 0, name: "Round of 128", size: 128, matchIds: [] },
@@ -66,6 +69,32 @@ describe("renderSeedPanel", () => {
     expect(html).toContain("unseeded");   // the unseeded ELO #1 is flagged
     expect(html).toContain('<span class="sr-only">in the </span>R32');
     expect(html).toContain('<span class="sr-only">out in the </span>R64');
+  });
+
+  it("names the ratings' source and day under the toggle of the Elo list, and only there", () => {
+    const eloList = (meta: Parameters<typeof renderSeedPanel>[4]) => renderSeedPanel({ ...prog, mode: "elo" }, SLAM_ROUNDS, null, false, meta);
+    const caption = (html: string) => /<\/div><p class="sp-src" title="([^"]+)">([^<]+)<\/p><div class="seeds-in">/.exec(html)?.slice(1);
+    expect(caption(eloList({ source: "ta-board", asOf: "2026-08-24" }))).toEqual([
+      "Tennis Abstract's weekly ratings, frozen when the first match began — they do not change during the tournament.",
+      "Elo · Tennis Abstract, as of 24 Aug",
+    ]);
+    expect(caption(eloList({ source: "replay", asOf: "2025-06-30" }))).toEqual([
+      "Our own replay of every tour match up to the day before this tournament began.",
+      "Elo · pre-tournament, as of 30 Jun",
+    ]);
+    expect(caption(eloList({ source: "replay", asOf: null }))?.[1]).toBe("Elo · pre-tournament");
+    // a board read once play was under way is dated all the same, and not called frozen or pre-tournament
+    const late = eloList({ source: "ta-board", asOf: "2026-07-13", afterStart: true });
+    expect(caption(late)).toEqual([
+      "Tennis Abstract's weekly ratings, read after this tournament had begun — they can include its results.",
+      "Elo · Tennis Abstract, as of 13 Jul",
+    ]);
+    expect(late).toContain('title="Surface Elo"');
+    expect(late).not.toContain("before the tournament");
+    expect(eloList({ source: "ta-board", asOf: "2026-08-24" })).toContain('title="Surface Elo before the tournament"');
+    expect(eloList(null)).not.toContain("sp-src");
+    expect(eloList(undefined)).not.toContain("sp-src");
+    expect(renderSeedPanel(prog, SLAM_ROUNDS, null, false, { source: "ta-board", asOf: "2026-08-24" })).not.toContain("sp-src");
   });
 });
 
@@ -250,5 +279,77 @@ describe("the lens lists of a finished draw", () => {
     for (const out of [seeds, html]) expect(out).not.toContain("still in");
     // while it is being played, both still count who is left
     expect(renderCountryPanel(nations, undefined, SLAM_ROUNDS, null)).toContain("<b>1</b> of 4 still in");
+  });
+});
+
+describe("the court-time lens's own switch", () => {
+  /** The switch as a list of [what it picks, its words, whether it is the one picked]. */
+  const toggle = (html: string) => {
+    const group = /<div class="seg wide" role="group" aria-label="Court time shows">(.*?)<\/div>/.exec(html)![1];
+    return [...group.matchAll(/data-action="time-mode" data-mode="(\w+)" aria-pressed="(\w+)">([^<]+)</g)].map((m) => [m[1], m[3], m[2]]);
+  };
+  it("heads both lists, with the list on show marked as the one picked", () => {
+    expect(toggle(renderLeaderboard(rows, null))).toEqual([["total", "Total so far", "true"], ["match", "This match", "false"]]);
+    expect(toggle(renderLongestMatches([], SLAM_ROUNDS))).toEqual([["total", "Total so far", "false"], ["match", "This match", "true"]]);
+  });
+  it("is there when the list has nothing to rank, so the other list can still be reached", () => {
+    expect(toggle(renderLeaderboard([], null))).toHaveLength(2);
+    expect(renderLeaderboard(rows, null).indexOf("Court time shows")).toBeLessThan(renderLeaderboard(rows, null).indexOf("<h2>"));
+  });
+});
+
+describe("renderLongestMatches", () => {
+  const long: LongMatchRow[] = [
+    { matchId: "6-0", roundIndex: 6, names: ["Sinner", "Zverev"], sec: 15120, provisional: false },
+    { matchId: "4-2", roundIndex: 4, names: ["<Alcaraz>", "Davidovich Fokina"], sec: 7560, provisional: true },
+    { matchId: "0-17", roundIndex: 0, names: ["Ruud", "Paul"], sec: 6000, provisional: false },
+  ];
+  const listOf = (html: string) => {
+    const el = document.createElement("div");
+    el.innerHTML = html;
+    return el;
+  };
+  it("is one row per match, in the order given: rank, the two family names, the round, a bar, the time", () => {
+    const el = listOf(renderLongestMatches(long, SLAM_ROUNDS));
+    expect(el.querySelector("h2")!.textContent).toBe("Longest matches");
+    const said = [...el.querySelectorAll("ol > li > button")].map((b) => [...b.children].map((c) => c.textContent).join(" | "));
+    expect(said).toEqual(["1 | Sinner – ZverevF |  | 4h12", "2 | <Alcaraz> – Davidovich FokinaQF |  | 2h06*", "3 | Ruud – PaulR128 |  | 1h40"]);
+    expect([...el.querySelectorAll(".lm-rd")].map((r) => r.textContent)).toEqual(["F", "QF", "R128"]);
+    expect([...el.querySelectorAll<HTMLElement>(".bar i")].map((i) => i.style.width)).toEqual(["100%", "50%", "40%"]);
+    expect(el.querySelector(".lm-names i, .lm-names alcaraz")).toBeNull(); // a name is text, never markup
+  });
+  it("lays a row out as the leaderboard lays out a player, time and star included", () => {
+    const html = renderLongestMatches(long, SLAM_ROUNDS);
+    expect((html.match(/<button class="row lb-row lm-row"/g) ?? [])).toHaveLength(3);
+    expect(html).toContain(`<span class="lb-time"><span class="lb-dur">2h06</span><span class="lb-est">*</span></span>`);
+    expect(html).toContain(`<span class="lb-time"><span class="lb-dur">4h12</span></span>`);
+  });
+  it("makes each row a button that opens its match, and says the row in a sentence", () => {
+    const buttons = [...listOf(renderLongestMatches(long, SLAM_ROUNDS)).querySelectorAll<HTMLElement>("button.lm-row")];
+    expect(buttons.map((b) => [b.dataset.action, b.dataset.match])).toEqual([["open-match", "6-0"], ["open-match", "4-2"], ["open-match", "0-17"]]);
+    expect(buttons.map((b) => b.getAttribute("aria-label"))).toEqual([
+      "Final: Sinner against Zverev, 4h12", "Quarterfinal: <Alcaraz> against Davidovich Fokina, about 2h06", "Round of 128: Ruud against Paul, 1h40",
+    ]);
+    expect(buttons.every((b) => !b.hasAttribute("data-player"))).toBe(true); // a match, not a player to pin
+  });
+  it("says there is nothing to rank when fewer than three matches have a time, as the leaderboard does", () => {
+    for (const sparse of [long.slice(0, 2), []]) {
+      const html = renderLongestMatches(sparse, SLAM_ROUNDS);
+      expect(html).not.toContain("lm-row");
+      expect(html).toContain(`<div class="panel-empty">No match times for this draw yet</div>`);
+    }
+  });
+  it("lists a real draw's matches longest first, a walkover and an untimed match left out", () => {
+    const s = makeSyntheticSnapshot({ tour: "ATP", drawSize: 16, seed: 4 });
+    const [first, second] = longestMatches(s).map((r) => r.matchId);
+    s.matches[first] = { ...s.matches[first], status: "walkover" };
+    s.matches[second] = { ...s.matches[second], durationSec: null };
+    const el = listOf(renderLongestMatches(longestMatches(s), s.rounds));
+    const ids = [...el.querySelectorAll<HTMLElement>("button.lm-row")].map((b) => b.dataset.match!);
+    expect(ids).toHaveLength(10);
+    expect(ids).not.toContain(first);
+    expect(ids).not.toContain(second);
+    const secs = ids.map((id) => s.matches[id].durationSec!);
+    expect(secs).toEqual([...secs].sort((a, b) => b - a));
   });
 });

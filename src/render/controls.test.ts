@@ -123,6 +123,19 @@ describe("renderLegend", () => {
     expect(renderLegend("time")).toContain(`<span class="sr-only">Hours on court so far: </span>`);
   });
 
+  it("court time, one match at a time: the same five swatches, each with the length of a match it stands for", () => {
+    expect(keyOf(renderLegend("time", "seed", true, "ATP", "match"))).toEqual([
+      ["legend-step t1", "Under 1h30"], ["legend-step t2", "1h30 to 2h30"], ["legend-step t3", "2h30 to 3h30"],
+      ["legend-step t4", "3h30 to 4h30"], ["legend-step t5", "4h30+"], ["legend-pending", "Not played yet"],
+    ]);
+    expect(keyOf(renderLegend("time", "seed", false, "WTA", "match")).map(([, words]) => words))
+      .toEqual(["Under 1h", "1h to 1h30", "1h30 to 2h", "2h to 2h30", "2h30+"]);
+    expect(renderLegend("time", "seed", false, "ATP", "match")).toContain(`<span class="sr-only">Length of each match: </span>`);
+    // said or not, the summed key is the one it always was; and the mode is the court-time lens's alone
+    expect(renderLegend("time", "seed", true, "ATP", "total")).toBe(renderLegend("time", "seed", true, "ATP"));
+    expect(renderLegend("seed", "seed", true, "ATP", "match")).toBe(renderLegend("seed", "seed", true, "ATP"));
+  });
+
   it("seeds: four swatches, best band first, each pointing at its own step of the ramp", () => {
     expect(keyOf(renderLegend("seed", "seed", false))).toEqual([
       ["", "Seed"], ["legend-step s4", "1–4"], ["legend-step s3", "5–8"], ["legend-step s2", "9–16"], ["legend-step s1", "17–32"],

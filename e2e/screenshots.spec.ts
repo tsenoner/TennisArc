@@ -5,10 +5,10 @@
 // presses: a picture is of the state alone, and a real press on a mouse screen would leave the pointer's tip
 // and its hover in it. That every one of these controls can be pressed is behaviour.spec.ts's to show.
 import type { Page } from "@playwright/test";
-import { DRAW_PATH, arcPoint, click, expect, open, painted, shoot, test, type Stand } from "./support/app";
+import { DRAW_PATH, arcPoint, click, expect, open, painted, shoot, test, type Staged } from "./support/app";
 import { ALL_SCREENS, SCREENS, onScreen, type ScreenName } from "./support/viewports";
 
-interface Shot { name: string; screen: ScreenName; draw?: Stand; light?: boolean; path?: string; then?: (page: Page) => Promise<void>; }
+interface Shot { name: string; screen: ScreenName; draw?: Staged; light?: boolean; path?: string; then?: (page: Page) => Promise<void>; }
 
 const arc = (id: string) => (page: Page) => click(page, `path.arc[data-id="${id}"]`);
 const browse = (view: "season" | "champions") => async (page: Page) => {

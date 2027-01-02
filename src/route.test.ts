@@ -93,6 +93,19 @@ describe("parseRoute — query (the view)", () => {
     });
   });
 
+  it("reads sub=match as the court-time lens's own value, apart from the seed sort", () => {
+    expect(parseRoute("/atp/2025/wimbledon", "?sub=match")).toEqual({ tour: "ATP", year: 2025, slam: "wimbledon", time: "match" });
+    expect(parseRoute("/atp/2025/wimbledon", "?view=time&sub=match")).toMatchObject({ view: "time", time: "match" });
+    // under another lens it is nothing at all: not a sort, and not a mode kept for later
+    for (const view of ["seed", "country"]) {
+      for (const search of [`?view=${view}&sub=match`, `?sub=match&view=${view}`]) { // whichever comes first
+        expect(parseRoute("/atp/2025/wimbledon", search)).toEqual({ tour: "ATP", year: 2025, slam: "wimbledon", view });
+      }
+    }
+    expect(parseRoute("/atp/2025/wimbledon", "?sub=total").time).toBeUndefined(); // the default has no spelling
+    expect(parseRoute("/atp/2025/wimbledon", "?view=seed&sub=elo").time).toBeUndefined();
+  });
+
   it("ignores unknown query keys", () => {
     expect(parseRoute("/atp/2025/wimbledon", "?utm_source=x&view=seed")).toEqual({
       tour: "ATP", year: 2025, slam: "wimbledon", view: "seed",
@@ -130,12 +143,34 @@ describe("buildRoute — canonical emission", () => {
   });
 });
 
+describe("buildRoute — ?sub=match, the court-time lens one match at a time", () => {
+  const base = { tour: "ATP", year: 2025, slam: "wimbledon", sub: "seed" } as const;
+
+  it("is the whole query: the lens is the default one, so it has no view beside it", () => {
+    expect(buildRoute({ ...base, view: "time", time: "match" })).toBe("/atp/2025/wimbledon?sub=match");
+  });
+  it("is left out for the summed time, said or not", () => {
+    expect(buildRoute({ ...base, view: "time", time: "total" })).toBe("/atp/2025/wimbledon");
+    expect(buildRoute({ ...base, view: "time" })).toBe("/atp/2025/wimbledon");
+  });
+  it("is never written under another lens, and never takes the seed sort's place", () => {
+    expect(buildRoute({ ...base, view: "seed", time: "match" })).toBe("/atp/2025/wimbledon?view=seed");
+    expect(buildRoute({ ...base, view: "seed", sub: "elo", time: "match" })).toBe("/atp/2025/wimbledon?view=seed&sub=elo");
+    expect(buildRoute({ ...base, view: "country", time: "match" })).toBe("/atp/2025/wimbledon?view=country");
+    expect(buildRoute({ ...base, view: "time", sub: "elo", time: "match" })).toBe("/atp/2025/wimbledon?sub=match");
+  });
+  it("comes before the card, as the seed sort does", () => {
+    expect(buildRoute({ ...base, view: "time", time: "match", match: "6-0", player: "14548" }))
+      .toBe("/atp/2025/wimbledon?sub=match&match=6-0&p=14548");
+  });
+});
+
 describe("round-trip: build∘parse is identity on canonical URLs", () => {
   // Apply the same time/seed defaults the app's resolve step uses, so a parsed
   // Partial becomes a full Route to feed back into buildRoute.
   const fill = (p: ReturnType<typeof parseRoute>): Route => ({
     tour: p.tour ?? "ATP", year: p.year ?? 2025, slam: p.slam ?? "wimbledon",
-    view: (p.view ?? "time") as ColorDim, sub: (p.sub ?? "seed") as SeedSort,
+    view: (p.view ?? "time") as ColorDim, sub: (p.sub ?? "seed") as SeedSort, time: p.time,
     match: p.match, player: p.player,
   });
   const split = (url: string): [string, string] => {
@@ -160,6 +195,8 @@ describe("round-trip: build∘parse is identity on canonical URLs", () => {
     "/wta/2026/doha?view=seed&sub=elo",
     "/atp/2026/s-hertogenbosch?view=country&match=4-1&p=14548",
     "/atp/2026/atp-finals?p=14548",
+    "/atp/2025/wimbledon?sub=match",
+    "/wta/2026/australian-open?sub=match&match=6-0",
   ];
 
   for (const url of canonical) {
@@ -197,6 +234,17 @@ describe("resolveRoute — against the manifest", () => {
       expect(got).toEqual({ tour: "ATP", year: 2026, slam: "wimbledon", view: "time", sub: "seed" });
       expect(Object.keys(got)).not.toContain("match");
     }
+  });
+  it("keeps the court-time mode it is handed (parseRoute reads it under its own lens only)", () => {
+    const manifest = index(entry("ATP", 2026, "wimbledon"));
+    const draw = { tour: "ATP" as const, year: 2026, slam: "wimbledon" };
+    expect(resolveRoute({ ...draw, time: "match" }, manifest)).toEqual({ ...draw, view: "time", sub: "seed", time: "match" });
+    expect(resolveRoute({ ...draw, view: "time", time: "match", match: "6-0" }, manifest))
+      .toEqual({ ...draw, view: "time", sub: "seed", time: "match", match: "6-0" });
+    // a fallback to another draw keeps it: it is about the lens, not about one draw
+    expect(resolveRoute({ tour: "ATP", year: 1999, slam: "us-open", time: "match" }, manifest)).toMatchObject({ year: 2026, time: "match" });
+    // and the summed time, the default, is written as it always was: not at all
+    expect(Object.keys(resolveRoute({ ...draw, time: "total" }, manifest))).not.toContain("time");
   });
   it("keeps year 0 — the loading gate — when the manifest is empty", () => {
     expect(resolveRoute({}, index())).toMatchObject({ tour: "ATP", year: 0, slam: "" });

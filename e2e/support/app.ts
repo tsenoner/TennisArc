@@ -3,11 +3,11 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test as base, expect, type BrowserContext, type Locator, type Page, type TestInfo } from "@playwright/test";
-import { DRAW_PATH, NOW_MS, PLAYERS, SNAPSHOT, served, type Draw, type Stand } from "./draws";
+import { DRAW_PATH, NOW_MS, PLAYERS, SNAPSHOT, served, type Draw, type Staged } from "./draws";
 import { installProbes } from "./probes";
 
 export { expect };
-export { DRAW_PATH, PLAYERS, type Draw, type Stand };
+export { DRAW_PATH, PLAYERS, type Draw, type Staged };
 
 /** Where the screenshots go, one folder per engine: uploaded by CI, never compared. */
 export const SHOTS = "e2e/.output/screenshots";
@@ -71,7 +71,7 @@ function startClockAt(nowMs: number): void {
  *  served, on the real clock (the smoke check, which also runs against production). Returns a way to ask,
  *  after the test, which stand-ins the page never asked for: one of those means the page read the real file
  *  instead, and the test saw another draw than the one it names. */
-export async function stage(context: BrowserContext, draw: Stand | null): Promise<() => string[]> {
+export async function stage(context: BrowserContext, draw: Staged | null): Promise<() => string[]> {
   await context.addInitScript(installProbes);
   if (!draw) return () => [];
   await context.addInitScript(startClockAt, NOW_MS);
@@ -102,7 +102,7 @@ export function errorsOf(page: Page): string[] {
 /** The pages that are on a touch screen: there a real press is a finger's. */
 const touched = new WeakSet<Page>();
 
-export const test = base.extend<{ draw: Stand | null }>({
+export const test = base.extend<{ draw: Staged | null }>({
   draw: ["done", { option: true }],
   context: async ({ context, draw }, use) => {
     const unasked = await stage(context, draw);
