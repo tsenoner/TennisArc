@@ -4,46 +4,58 @@ import type { Tour } from "../src/model";
 export type Provider = "sackmann" | "tml";
 
 /**
- * Player/match data provider per tour. Jeff Sackmann's tennis_atp / tennis_wta repos went 404
- * ~2026-07-02 (#41), silently killing birthdate enrichment (every live ingest) plus the duration /
- * seed / finals / Elo-calibration backfills. TML (stats.tennismylife.org) is a near-live ATP mirror
- * that reuses Sackmann's column names, so ATP is repointed there. WTA has no equivalent mirror, so
- * it stays on Sackmann and degrades gracefully — fetchPlayers' 404 is caught and birthdates stay
- * null — until tennis_wta returns. When the Sackmann repos come back, flip a tour to "sackmann" here.
+ * Whose PLAYER file a tour reads, which decides its schema. Jeff Sackmann's tennis_atp / tennis_wta repos
+ * were taken down in July 2026 (#41, #65) and are not coming back. What replaced them:
+ *
+ * - TML (stats.tennismylife.org): maintained, in Sackmann's column format. Men's tour seasons, Challengers
+ *   and (2007 on) tour-level qualifying; women's tour seasons from 1990, with Sackmann's WTA player ids and
+ *   `minutes`. No women's qualifying or ITF. Terms: non-commercial, and the raw files may not be
+ *   redistributed, so a cached copy is never committed.
+ * - A frozen mirror of Sackmann's repos (github.com/Aneeshers/tennis-sackmann-archive, CC BY-NC-SA, last
+ *   updated June 2026), under the original file names: the women's seasons before 1990, the women's
+ *   qualifying/ITF files and `wta_players.csv`.
  */
 export const PROVIDER: Record<Tour, Provider> = {
   ATP: "tml",
   WTA: "sackmann",
 };
 
-const sackmannBase = (tour: Tour): string =>
-  `https://raw.githubusercontent.com/JeffSackmann/tennis_${tour.toLowerCase()}/master`;
-const TML_BASE = "https://stats.tennismylife.org/data";
+export const TML_BASE = "https://stats.tennismylife.org/data";
+/** TML's list of its files with their modification times: one small request says what is new. */
+export const TML_INDEX_URL = "https://stats.tennismylife.org/api/data-files";
+const archiveBase = (tour: Tour): string =>
+  `https://raw.githubusercontent.com/Aneeshers/tennis-sackmann-archive/main/${tour.toLowerCase()}`;
+
+/** TML's first women's season, its first men's Challenger and qualifying files, and the archive's last year. */
+export const TML_WTA_FROM = 1990;
+export const TML_CHALLENGER_FROM = 1978;
+export const TML_ATP_QUALI_FROM = 2007;
+export const ARCHIVE_LAST_YEAR = 2026;
 
 /** Player metadata CSV (carries birthdate) for a tour. */
 export function playersUrl(tour: Tour): string {
-  return PROVIDER[tour] === "tml"
-    ? `${TML_BASE}/ATP_Database.csv`
-    : `${sackmannBase(tour)}/${tour.toLowerCase()}_players.csv`;
+  return tour === "ATP" ? `${TML_BASE}/ATP_Database.csv` : `${archiveBase(tour)}/wta_players.csv`;
 }
 
 /** Yearly main-draw matches CSV (carries official `minutes` on-court durations). */
 export function matchesUrl(tour: Tour, year: number): string {
-  return PROVIDER[tour] === "tml"
-    ? `${TML_BASE}/${year}.csv`
-    : `${sackmannBase(tour)}/${tour.toLowerCase()}_matches_${year}.csv`;
+  if (tour === "ATP") return `${TML_BASE}/${year}.csv`;
+  return year >= TML_WTA_FROM ? `${TML_BASE}/${year}_wta.csv` : `${archiveBase(tour)}/wta_matches_${year}.csv`;
 }
 
 /**
- * Qualifying + challenger matches CSV — used only by the offline Elo-calibration backfills, which
- * already fail soft (404 → null / caught). Sackmann bundles quali + challenger into one file
- * (`qual_chall` for ATP, `qual_itf` for WTA); TML publishes challengers as `<year>_challenger.csv`
- * (qualifying rows are not separately mirrored, so TML-sourced ATP calibration omits quallies).
+ * The lower-level files of a tour-season, which the Elo replay reads beside the main draw: none, one or
+ * two. Sackmann bundled qualifying and Challengers in one file per season (`qual_chall` for the men,
+ * `qual_itf` for the women). For the men TML splits them: `<year>_challenger.csv`, and tour-level
+ * qualifying in `atp_quali/<year>_atp_quali.csv`. The women's come from the frozen archive, which ends in
+ * 2026: nobody publishes women's qualifying or ITF results after it.
  */
-export function qualChallUrl(tour: Tour, year: number): string {
-  if (PROVIDER[tour] === "tml") return `${TML_BASE}/${year}_challenger.csv`;
-  const stem = tour === "ATP" ? "qual_chall" : "qual_itf";
-  return `${sackmannBase(tour)}/${tour.toLowerCase()}_matches_${stem}_${year}.csv`;
+export function qualChallUrls(tour: Tour, year: number): string[] {
+  if (tour === "WTA") return year <= ARCHIVE_LAST_YEAR ? [`${archiveBase(tour)}/wta_matches_qual_itf_${year}.csv`] : [];
+  return [
+    ...(year >= TML_CHALLENGER_FROM ? [`${TML_BASE}/${year}_challenger.csv`] : []),
+    ...(year >= TML_ATP_QUALI_FROM ? [`${TML_BASE}/atp_quali/${year}_atp_quali.csv`] : []),
+  ];
 }
 
 export class HttpError extends Error {
@@ -52,9 +64,11 @@ export class HttpError extends Error {
 
 /** GET a text file, throwing an HttpError (`<what> HTTP <status> for <who>`) on any non-2xx answer. */
 export async function fetchText(url: string, what: string, who: string): Promise<string> {
-  const res = await fetch(url, { headers: { "User-Agent": "Mozilla/5.0 TennisArc/1.0" } });
+  // A server that accepts the connection and then says nothing must not hold the refresh for ever.
+  const res = await fetch(url, { headers: { "User-Agent": "Mozilla/5.0 TennisArc/1.0" }, signal: AbortSignal.timeout(30_000) });
   if (!res.ok) throw new HttpError(res.status, `${what} HTTP ${res.status} for ${who}`);
-  return res.text();
+  // TML's women's files open with a byte-order mark, which would hide the first column's name.
+  return (await res.text()).replace(/^\uFEFF/, "");
 }
 
 /** One tour-year's main-draw matches CSV. */
