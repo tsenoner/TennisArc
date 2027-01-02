@@ -1,5 +1,5 @@
 import { otherTour, type SlamIndex, type Tour } from "./model";
-import { pickSlam, SLAM_ORDER } from "./slams";
+import { pickSlam } from "./slams";
 import { COLOR_DIMS, type ColorDim } from "./color";
 import type { SeedSort } from "./derive/standings";
 
@@ -21,6 +21,9 @@ export interface Route {
 
 /** What a match or player id may look like. Whether it names anything is for the loaded draw to say. */
 const ID = /^[\w.-]{1,40}$/;
+/** What a tournament's name in the address may look like: "wimbledon", "indian-wells", "s-hertogenbosch".
+ *  Whether the tour has it is for the manifest to say, as it is for the year. */
+const EVENT = /^[a-z0-9-]{2,40}$/;
 
 /**
  * Tolerant parse of `location.pathname` + `location.search` into whatever fields
@@ -39,7 +42,7 @@ export function parseRoute(pathname: string, search: string): Partial<Route> {
     if (t === "ATP" || t === "WTA") out.tour = t;
   }
   if (yearSeg && /^\d{4}$/.test(yearSeg)) out.year = Number(yearSeg);
-  if (slamSeg && (SLAM_ORDER as readonly string[]).includes(slamSeg)) out.slam = slamSeg;
+  if (slamSeg && EVENT.test(slamSeg)) out.slam = slamSeg;
 
   // Query: order-independent, unknown keys ignored. `sub` is captured even under a
   // non-seed view (inert) — buildRoute drops it on the next canonicalization.

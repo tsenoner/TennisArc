@@ -1,6 +1,8 @@
 import { describe, it, expect } from "vitest";
 import type { SlamIndex } from "./model";
 import { parseRoute, buildRoute, resolveRoute, type Route } from "./route";
+import { seasonIndex } from "./fixtures/season";
+import { pickDefaultSlam } from "./slams";
 import type { ColorDim } from "./color";
 import type { SeedSort } from "./derive/standings";
 
@@ -30,8 +32,17 @@ describe("parseRoute — path (the resource)", () => {
     expect(parseRoute("/atp/abcd/wimbledon", "").year).toBeUndefined();
   });
 
-  it("leaves an unknown slam unset", () => {
-    expect(parseRoute("/atp/2025/not-a-slam", "").slam).toBeUndefined();
+  it("reads any tournament's name: whether the tour has it is for the manifest to say", () => {
+    expect(parseRoute("/atp/2025/not-a-slam", "").slam).toBe("not-a-slam");
+    for (const slug of ["indian-wells", "s-hertogenbosch", "doha", "queens", "atp-finals", "us-open", "ab", "a".repeat(40), "500"]) {
+      expect(parseRoute(`/atp/2026/${slug}`, "")).toEqual({ tour: "ATP", year: 2026, slam: slug });
+    }
+  });
+
+  it("leaves a third segment that is not a name unset, and keeps the rest", () => {
+    for (const bad of ["A", "a", "Indian-Wells", "WIMBLEDON", "a".repeat(41), "queens!", "indian_wells", "doha.json", "d%C3%B6ha", "a b", "%3Cb%3E"]) {
+      expect(parseRoute(`/atp/2026/${bad}`, ""), bad).toEqual({ tour: "ATP", year: 2026 });
+    }
   });
 
   it("parses each path field independently (a bad middle segment doesn't poison the rest)", () => {
@@ -142,6 +153,13 @@ describe("round-trip: build∘parse is identity on canonical URLs", () => {
     "/atp/2025/wimbledon?match=5-1",
     "/atp/2025/wimbledon?p=14548",
     "/atp/2025/wimbledon?view=seed&sub=elo&match=6-0&p=14548",
+    // every Grand Slam address there ever was
+    "/atp/2009/australian-open", "/wta/2009/roland-garros", "/atp/2020/us-open", "/wta/2026/wimbledon",
+    // and the tour's other events
+    "/atp/2026/indian-wells",
+    "/wta/2026/doha?view=seed&sub=elo",
+    "/atp/2026/s-hertogenbosch?view=country&match=4-1&p=14548",
+    "/atp/2026/atp-finals?p=14548",
   ];
 
   for (const url of canonical) {
@@ -202,5 +220,33 @@ describe("the card in the query: ?match= and ?p=", () => {
     expect(buildRoute({ ...view, match: "6-0", player: "14548" })).toBe("/atp/2026/wimbledon?view=country&match=6-0&p=14548");
     expect(buildRoute({ ...view, player: "14548" })).toBe("/atp/2026/wimbledon?view=country&p=14548");
     expect(buildRoute(view)).toBe("/atp/2026/wimbledon?view=country");
+  });
+});
+
+describe("resolveRoute — the tour's other events", () => {
+  const index = seasonIndex();
+  const ATP_DEFAULT = pickDefaultSlam(index, "ATP")!;
+
+  it("honours a tour event the manifest has, on either tour", () => {
+    expect(resolveRoute(parseRoute("/atp/2026/indian-wells", "?view=seed"), index))
+      .toEqual({ tour: "ATP", year: 2026, slam: "indian-wells", view: "seed", sub: "seed" });
+    expect(resolveRoute(parseRoute("/wta/2026/doha", ""), index)).toMatchObject({ tour: "WTA", year: 2026, slam: "doha" });
+  });
+  it("falls back to the tour's default for a name the manifest has not, dropping the link's match and player", () => {
+    const got = resolveRoute(parseRoute("/atp/2026/no-such-event", "?match=6-0&p=14548"), index);
+    expect(got).toEqual({ tour: "ATP", ...ATP_DEFAULT, view: "time", sub: "seed" });
+  });
+  it("falls back for an event of another year, and for the other tour's event", () => {
+    expect(resolveRoute(parseRoute("/atp/2025/indian-wells", ""), index)).toMatchObject({ tour: "ATP", ...ATP_DEFAULT });
+    expect(resolveRoute(parseRoute("/atp/2026/wuhan", ""), index)).toMatchObject({ tour: "ATP", ...ATP_DEFAULT });
+  });
+  it("is canonical: what it resolved to builds the address it was given", () => {
+    for (const url of ["/atp/2026/indian-wells", "/wta/2026/doha", "/atp/2026/s-hertogenbosch", "/atp/2019/wimbledon", "/wta/2026/us-open"]) {
+      expect(buildRoute(resolveRoute(parseRoute(url, ""), index))).toBe(url);
+    }
+  });
+  it("a bare tour opens its default, which a finished small event has not taken", () => {
+    expect(ATP_DEFAULT).toEqual({ year: 2026, slam: "us-open" });
+    expect(buildRoute(resolveRoute(parseRoute("/atp", ""), index))).toBe("/atp/2026/us-open");
   });
 });
