@@ -326,9 +326,11 @@ export function createApp(root: HTMLElement): () => void {
       const p = shown?.snap.players[occupant ?? ""];
       if (p) state.selectedCountry = nationOf(p.country);
       state.pinnedId = undefined;
+    } else {
       // An arc nobody has won yet is drawn for the ratings' favourite, and a guess is nobody to pick: the
       // card opens on the match, and no path lights as if its player were already there.
-    } else state.pinnedId = (!el.classList.contains("projected") && occupant) || undefined;
+      state.pinnedId = (!nodeAt(shown!.tree, id)?.projected && occupant) || undefined;
+    }
     if (tick) draw();
     else select({ matchId: match, nodeId: id });
   }

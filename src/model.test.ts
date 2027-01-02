@@ -1,4 +1,5 @@
 import { describe, it, expect } from "vitest";
+import { player } from "./fixtures/entities";
 import { makeSyntheticSnapshot } from "./fixtures/synthetic";
 import { PLACEHOLDER_TEAM_NAME, isPlaceholderPlayer, roundNames, setTiebreak, setWinner, snapshotPath, withoutPlaceholders, type Player } from "./model";
 
@@ -117,8 +118,7 @@ describe("setTiebreak", () => {
 });
 
 describe("a slot code is not a player", () => {
-  const nobody = (name: string, more: Partial<Player> = {}): Player =>
-    ({ id: name, name, country: "", seed: null, entry: null, ranking: null, sofaSlug: name.toLowerCase(), elo: null, birthdate: null, ...more });
+  const nobody = (name: string, more: Partial<Player> = {}): Player => player(name.trim().toLowerCase(), { name, ...more });
 
   it("knows the codes of a slot nobody holds, with and without the W of 'winner of'", () => {
     for (const code of ["R64P3", "R16P1", "Qf1", "QF4", "SF2", "F1", "WQF3", "WSF1", "wsf2", "WR16P5", "WF1"])
@@ -139,8 +139,8 @@ describe("a slot code is not a player", () => {
   it("takes placeholders out of a draw: gone from its players, their sides left open, everything else as it was", () => {
     const s = makeSyntheticSnapshot({ tour: "ATP", drawSize: 8, seed: 3, completedRounds: 2 });
     const final = s.matches["2-0"], semi = s.matches["1-1"], kept = semi.p1;
-    s.players.wsf1 = nobody("WSF1"); s.players.wsf1.id = "wsf1";
-    s.players.wsf2 = nobody("WSF2"); s.players.wsf2.id = "wsf2";
+    s.players.wsf1 = nobody("WSF1");
+    s.players.wsf2 = nobody("WSF2");
     Object.assign(final, { p1: "wsf1", p2: "wsf2" });
     semi.p2 = "wsf2";
     const clean = withoutPlaceholders(s);
@@ -155,8 +155,8 @@ describe("a slot code is not a player", () => {
   it("gives nobody a win: a result that names a placeholder's side names no winner", () => {
     const s = makeSyntheticSnapshot({ tour: "ATP", drawSize: 8, seed: 3 });
     const m = s.matches["0-1"];
-    s.players.ghost = { ...nobody("R64P3"), id: "ghost" };
-    Object.assign(m, { p1: "ghost", winner: "p1" });
+    s.players.r64p3 = nobody("R64P3");
+    Object.assign(m, { p1: "r64p3", winner: "p1" });
     expect(withoutPlaceholders(s).matches["0-1"]).toMatchObject({ p1: null, p2: m.p2, winner: null });
     Object.assign(m, { winner: "p2" }); // the person on the other side keeps theirs
     expect(withoutPlaceholders(s).matches["0-1"]).toMatchObject({ p1: null, winner: "p2" });

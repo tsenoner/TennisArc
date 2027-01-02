@@ -1,7 +1,7 @@
 // What the pointer previews: the tip naming an arc, and the lit path through the wheel. Runs on the
 // 60–120Hz pointermove stream, so the steady state (same target as last time) only moves the tip.
 import type { Match } from "../model";
-import { isUndecidedInPlay, winnerId } from "../model";
+import { isInProgress, winnerId } from "../model";
 import { renderTip, type CardModel } from "../render/readout";
 
 /** A player id ("" = nobody), or both contenders of an in-play match. */
@@ -112,7 +112,7 @@ export function createHover(root: HTMLElement, signal: AbortSignal): Hover {
       if (tipArc) { if (model && tipArc.isConnected) fillTip(tipArc); else hideTip(); }
       if (under && !under.isConnected) under = null;
       const m = next?.match;
-      pair = m && m.p1 && m.p2 && (isUndecidedInPlay(m) || (winnerId(m) === null && !next?.pinned)) ? m : null;
+      pair = m && m.p1 && m.p2 && winnerId(m) === null && (isInProgress(m.status) || !next?.pinned) ? m : null;
       pin = pair ? [pair.p1!, pair.p2!] : next?.pinned ?? "";
       light(hoverTarget(under)); // a score arriving mid-hover leaves the hovered path lit
       const sides = (next?.outline ?? []).map((id) =>

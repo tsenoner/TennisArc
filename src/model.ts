@@ -122,10 +122,11 @@ export function withoutPlaceholders(s: Snapshot): Snapshot {
     ...s,
     players: Object.fromEntries(Object.entries(s.players).filter(([, p]) => !gone.has(p.id))),
     matches: Object.fromEntries(Object.entries(s.matches).map(([id, m]) => {
-      if (open(m.p1) === m.p1 && open(m.p2) === m.p2) return [id, m];
+      const p1 = open(m.p1), p2 = open(m.p2);
+      if (p1 === m.p1 && p2 === m.p2) return [id, m];
       // nobody holds the side any more, so nobody on it has won: a result needs a person
-      const winner = m.winner && open(m[m.winner]) === null ? null : m.winner;
-      return [id, { ...m, p1: open(m.p1), p2: open(m.p2), winner }];
+      const winner = m.winner && { p1, p2 }[m.winner] === null ? null : m.winner;
+      return [id, { ...m, p1, p2, winner }];
     })),
   };
 }

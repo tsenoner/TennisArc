@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { installDomShims, JOIN_NAMES, JOIN_RECORD, setHidden } from "./fixtures/dom";
+import { player } from "./fixtures/entities";
 import { makeSyntheticSnapshot } from "./fixtures/synthetic";
 import type { SlamIndex, Snapshot } from "./model";
 
@@ -87,6 +88,8 @@ const hover = (el: Element) => el.dispatchEvent(new PointerEvent("pointermove", 
 const zoomedTo = (root: HTMLElement) => root.querySelector(".chart nav")?.getAttribute("aria-label")?.replace("Zoomed to ", "");
 const pinnedRows = (root: HTMLElement) => root.querySelectorAll(".row-pinned");
 const litArcs = (root: HTMLElement) => root.querySelectorAll(".sunburst path.arc-hl");
+/** Whose paths are lit. */
+const litOccs = (root: HTMLElement) => new Set([...litArcs(root)].map((a) => (a as HTMLElement).dataset.occupant));
 /** Switch to a colour lens by its control button. The centre pill shows a DECIDED result on every
  *  lens; a PROJECTION (live slam) or the all-TBD section-title fallback only on Seed. */
 const setLens = (root: HTMLElement, dim: string) =>
@@ -213,8 +216,6 @@ describe("selecting an in-play match lights BOTH contenders' paths", () => {
     m.live = { set: 1, game: "30-15", server: "p1" };
     return s;
   }
-  const litOccs = (root: HTMLElement) =>
-    new Set([...litArcs(root)].map((a) => (a as HTMLElement).dataset.occupant));
   /** Serve `s`, mount, and select the semifinal by tapping its arc. */
   async function mountAndSelect(s = inPlaySnap()) {
     installFetchStub({ snap: () => s });
@@ -388,7 +389,6 @@ describe("an arc nobody has reached", () => {
 });
 
 describe("a match still to be played", () => {
-  const litOccs = (root: HTMLElement) => new Set([...litArcs(root)].map((a) => (a as HTMLElement).dataset.occupant));
   const urlPlayer = () => new URLSearchParams(location.search).get("p");
 
   it("opened from its arc picks nobody: both its players light, not the one the ratings favour", async () => {
@@ -446,7 +446,7 @@ describe("a slot code an older draw lists as a player", () => {
     const s = makeSyntheticSnapshot({ tour: "ATP", drawSize: 8, seed: 3, completedRounds: 2 });
     for (const [side, code] of [["p1", "WSF1"], ["p2", "WSF2"]] as const) {
       const id = code.toLowerCase();
-      s.players[id] = { id, name: code, country: "", seed: null, entry: null, ranking: null, sofaSlug: id, elo: null, birthdate: null };
+      s.players[id] = player(id, { name: code });
       s.matches["2-0"][side] = id;
     }
     return s;

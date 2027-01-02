@@ -4,9 +4,8 @@
 // and a mouse leave different things on the wheel (controllers/hover.ts).
 import type { Page } from "@playwright/test";
 import { expect, open, pressArc, settled, test } from "./support/app";
-import { PLAYERS, RETIRED, SNAPSHOT, served } from "./support/draws";
-import { readFileSync } from "node:fs";
-import type { Match, Snapshot } from "../src/model";
+import { PLAYERS, RETIRED, SNAPSHOT, seed, served } from "./support/draws";
+import { loserId, winnerId, type Match, type Snapshot } from "../src/model";
 import { SCREENS, onScreen } from "./support/viewports";
 
 const MID = served("mid").snapshot!;
@@ -18,7 +17,7 @@ const TO_COME: Match | undefined = Object.values(MID.matches).find((m) => m.stat
  *  score and a length left on it that belong to no play. Built in memory, like the wound-back draws. */
 const WALKOVER = "3-2";
 function walkedOver(): Snapshot {
-  const s = JSON.parse(readFileSync(new URL(`../public/data/${SNAPSHOT}`, import.meta.url), "utf8")) as Snapshot;
+  const s = seed();
   Object.assign(s.matches[WALKOVER], { status: "walkover", score: [{ p1: 0, p2: 0 }], durationSec: 5400, durationProvisional: false, stats: null });
   return s;
 }
@@ -73,7 +72,7 @@ for (const screen of ["se", "lap"] as const) {
 
     test("a walkover is said as one, and shows nothing of a match that was played", async ({ page }) => {
       const draw = walkedOver(), m = draw.matches[WALKOVER];
-      const [won, lost] = m.winner === "p1" ? [m.p1!, m.p2!] : [m.p2!, m.p1!];
+      const won = winnerId(m)!, lost = loserId(m)!;
       await page.route(`**/data/${SNAPSHOT}`, (route) => route.fulfill({ json: draw }));
       await open(page);
       await pressArc(page, `path.arc[data-match="${WALKOVER}"][data-occupant="${won}"]`);
@@ -81,8 +80,9 @@ for (const screen of ["se", "lap"] as const) {
       await expect(card.locator(".mc-state")).toHaveText("Walkover");
       await expect(card.locator(".mc-set"), "set columns of a match with no play").toHaveCount(0);
       await expect(card.locator("tr.mc-won .mc-tick")).toHaveAttribute("aria-label", "won by walkover");
-      await expect(card.locator("tr.mc-lost .mc-end")).toHaveText("w/o");
-      await expect(card.locator("tr.mc-lost .mc-end")).toHaveAttribute("aria-label", "walkover");
+      const end = card.locator("tr.mc-lost .mc-end");
+      await expect(end).toHaveText("w/o");
+      await expect(end).toHaveAttribute("aria-label", "walkover");
       await expect(card.locator(".mc-stats"), "counts of a match with no play").toHaveCount(0);
       expect(await card.innerText(), "the card of a walkover: no length of play").not.toMatch(/\d+h|\d+m\b/);
       // the road of the player who withdrew says it too, and gives no score

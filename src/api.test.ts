@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { fetchSnapshot, fetchIndex } from "./api";
+import { player } from "./fixtures/entities";
 import { makeSyntheticSnapshot } from "./fixtures/synthetic";
 
 afterEach(() => vi.unstubAllGlobals());
@@ -39,7 +40,7 @@ describe("fetchSnapshot", () => {
 
   it("shows nobody for a slot code an older draw still lists as a player", async () => {
     const snap = makeSyntheticSnapshot({ tour: "ATP", drawSize: 8, seed: 4, completedRounds: 2 });
-    snap.players.wsf1 = { id: "wsf1", name: "WSF1", country: "", seed: null, entry: null, ranking: null, sofaSlug: "wsf1", elo: null, birthdate: null };
+    snap.players.wsf1 = player("wsf1", { name: "WSF1" });
     snap.matches["2-0"].p1 = "wsf1";
     vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, json: async () => snap } as Response)));
     const got = (await fetchSnapshot("ATP", 2026, "us-open", undefined))!;

@@ -112,7 +112,7 @@ describe("normalizeCuptrees — winner-of slots (\"WSF1 — WSF2\")", () => {
 
   it("makes no player of a winner-of team: nobody is called WSF1", () => {
     expect(Object.keys(s.players).sort()).toEqual(["300", "301", "302"]);
-    expect(Object.values(s.players).map((p) => p.name).filter((name) => /^W?(?:R\d+P\d+|[QS]F\d+|F\d+)$/i.test(name))).toEqual([]);
+    expect(Object.values(s.players).map((p) => p.name)).toEqual(["Real One", "Real Two", "Real Three"]);
   });
 
   it("leaves the side such a team stood on open, as it leaves a side with nobody listed", () => {

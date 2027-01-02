@@ -47,6 +47,11 @@ export function openSlotName(s: Snapshot, m: Match, side: Side): string {
   return names.length ? `Winner of ${names[0]} v ${names[1] ?? "to be decided"}` : OPEN_SLOT;
 }
 
+/** Nothing was played in a walkover: a score, minutes or counts a feed sent along with one are no result,
+ *  and the card, the tip and a player's road all read the match through here. */
+const withoutPlay = (m: Match): Match => m.status !== "walkover" ? m
+  : { ...m, score: null, durationSec: null, durationProvisional: false, stats: null };
+
 /** One match from one player's side: whom they met, and how it went (`won` is null while undecided). */
 export interface MatchSide { rival: Player | undefined; won: boolean | null; score: string; slot: ScheduledInfo | null; }
 /** With no player the score reads from player 1's side and there is no rival to name. */
@@ -55,7 +60,7 @@ export function fromSide(s: Snapshot, m: Match, playerId: string | null, nowSec:
   return {
     rival: (playerId && knownPlayer(s, m[otherSide(me)])) || undefined,
     won: winnerId(m) === null ? null : m.winner === me,
-    score: m.status === "walkover" ? "" : scoreLine(m.score, me), // nothing was played, whatever a feed sent along
+    score: scoreLine(withoutPlay(m).score, me),
     slot: scheduledInfo(m, nowSec, s.tournament.slam),
   };
 }
@@ -95,7 +100,8 @@ function insightSide(s: Snapshot, m: Match, side: Side): InsightSide {
  *  `nowSec` is deliberately required: the one-wall-clock-capture-per-draw() invariant is enforced
  *  by the signature, not by caller discipline — a defaulted Date.now() here would let a second,
  *  drifting clock sneak into a render pass unnoticed. */
-export function matchInsight(s: Snapshot, m: Match, nowSec: number): MatchInsight {
+export function matchInsight(s: Snapshot, match: Match, nowSec: number): MatchInsight {
+  const m = withoutPlay(match);
   const surface = s.tournament.surface;
   const badges: string[] = [];
   const favourite = eloFavourite(s.players[m.p1 ?? ""], s.players[m.p2 ?? ""], surface);
@@ -105,9 +111,7 @@ export function matchInsight(s: Snapshot, m: Match, nowSec: number): MatchInsigh
   // upset, no comeback and no straight-sets win, whatever the sets read when it stopped.
   const playedOut = status === "finished";
   const upset = !!(playedOut && m.winner && favourite && m.winner !== favourite.side);
-  // Nothing was played in a walkover: a score, minutes or counts a feed sent along with one are no result.
-  const played = status !== "walkover";
-  if (played && m.winner && m.score?.length) {
+  if (m.winner && m.score?.length) {
     const took = m.score.map(setWinner); // a set cut short is nobody's
     if (playedOut && took[0] === otherSide(m.winner)) badges.push("From a set down");
     if (playedOut && took.every((side) => side === m.winner)) badges.push("Straight sets");
@@ -116,7 +120,7 @@ export function matchInsight(s: Snapshot, m: Match, nowSec: number): MatchInsigh
   }
   // Marathon/Quick describe a measured final duration — skip them while the value is provisional (a live
   // elapsed, or a suspension-healed estimate), so an estimate can't mint "Marathon" until it's confirmed.
-  if (played && m.durationSec != null && !m.durationProvisional) {
+  if (m.durationSec != null && !m.durationProvisional) {
     if (m.durationSec >= 10800) badges.push("Marathon");
     else if (m.status === "finished" && m.durationSec < 5400) badges.push("Quick");
   }
@@ -126,10 +130,10 @@ export function matchInsight(s: Snapshot, m: Match, nowSec: number): MatchInsigh
 
   return {
     roundName: s.rounds[m.roundIndex]?.name ?? "", surface,
-    status, winner: m.winner, score: played ? m.score : null,
-    durationSec: played ? m.durationSec : null, durationProvisional: played && m.durationProvisional,
+    status, winner: m.winner, score: m.score,
+    durationSec: m.durationSec, durationProvisional: m.durationProvisional,
     p1: insightSide(s, m, "p1"), p2: insightSide(s, m, "p2"), favourite, upset, badges,
-    aces: (played && m.stats?.aces) || null, doubleFaults: (played && m.stats?.doubleFaults) || null,
+    aces: m.stats?.aces ?? null, doubleFaults: m.stats?.doubleFaults ?? null,
     scheduled: scheduledInfo(m, nowSec, s.tournament.slam),
     live: m.status === "live" && !m.winner && m.flash != null ? { serving: m.serving } : null,
   };
