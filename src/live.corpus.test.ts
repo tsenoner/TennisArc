@@ -75,7 +75,8 @@ describe("the live join over every committed draw", () => {
       else { sides.shared++; namesakes.add(`${form} (${best.map((id) => snap.players[id].name).sort().join(" / ")})`); }
     }
 
-    // every match as feed records, on the draw with nothing decided yet. A batch holds one record per match, so the patch says which landed where.
+    // every match as feed records, on the draw with nothing decided yet (a match in play is never
+    // joined to a decided one). A batch holds one record per match, so the patch says which landed where.
     const open = (unpaired?: number): Snapshot => ({
       ...snap,
       matches: Object.fromEntries(Object.values(snap.matches).map((m) =>

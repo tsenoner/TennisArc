@@ -188,6 +188,20 @@ describe("joinLive", () => {
     expect(joinLive(alone, [rec({ id: "r1", home: "Ruud C.", away: "Martin A.", stage: 2 })]).patch["0-0"]!.flash)
       .toEqual({ id: "r1", homeIsP1: true });
   });
+  it("a match in play never lands on one the snapshot has already decided", () => {
+    // Rune beat Andrey Zverev in round 1 and is now playing Alexander Zverev, unpaired in this
+    // snapshot. Both answer to "Zverev A." equally, and the decided match is the only one with a Rune.
+    const s = snap("ATP",
+      [player("a", "Alexander Zverev"), player("b", "Andrey Zverev"), player("c", "Holger Rune")],
+      [match("0-0", "c", "b", { status: "finished", winner: "p1", score: [{ p1: 6, p2: 1 }, { p1: 6, p2: 1 }, { p1: 6, p2: 1 }] }),
+        match("1-0", "c", null as unknown as string)]);
+    expect(joinLive(s, [rec({ id: "r2", home: "Zverev A.", away: "Rune H.", stage: 2, sets: [[2, 1]] })])).toEqual({
+      patch: {}, unjoined: [{ id: "r2", stage: 2, home: "Zverev A.", away: "Rune H.", reason: "no-pairing" }],
+    });
+    // the result of that decided match still joins it
+    expect(joinLive(s, [rec({ id: "r1", home: "Rune H.", away: "Zverev A.", stage: 3, setsWon: [3, 0] })]).patch["0-0"])
+      .toMatchObject({ status: "finished", winner: "p1" });
+  });
   it("reports why a live record found no match: a player the draw does not hold, or a pairing it does not hold", () => {
     const s = snap("ATP",
       [player("a", "Taylor Fritz"), player("b", "Alexander Zverev"), player("c", "Holger Rune"), player("d", "Casper Ruud")],

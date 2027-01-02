@@ -231,7 +231,8 @@ returns `{ matches }` with `Cache-Control: s-maxage=10, stale-while-revalidate=1
 (`src/live.ts` + `src/controllers/data.ts`) polls `/api/live` every ~15s while viewing a LIVE slam, joins
 records to the snapshot on the pair of players (`joinLive`: each Flashscore short name is graded
 against every player of the draw by `flashNameMatch` and stands for the players at its best grade,
-and a record lands on the one match whose two players answer to its two names), and overlays live/finished status + score + winner onto the
+and a record lands on the one match whose two players answer to its two names — never a match in
+play on one the snapshot has already decided), and overlays live/finished status + score + winner onto the
 immutable snapshot at render time — the snapshot itself is never mutated.
 
 A record that is in play or over and finds no match is **not** dropped silently: the page logs one

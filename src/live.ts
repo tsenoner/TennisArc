@@ -33,8 +33,8 @@ export interface UnjoinedRecord {
   home: string;
   away: string;
   /** `unknown-player`: a side answers to nobody in the draw. `no-pairing`: both sides are in the
-   *  draw but no match holds the two (a snapshot older than the round, typically). `ambiguous`:
-   *  more than one match, or both orientations of one, fit — joined to none. */
+   *  draw but no match that could be this one holds the two (a snapshot older than the round,
+   *  typically). `ambiguous`: more than one match, or both orientations of one, fit — joined to none. */
   reason: "unknown-player" | "no-pairing" | "ambiguous";
 }
 
@@ -53,8 +53,9 @@ export interface LiveJoin {
  * one. Namesakes are settled by who is across the net, or not at all.
  *
  * The snapshot can be a round behind the feed, so the match a record belongs to may not be paired
- * yet. That is why a weaker reading of a name never stands in for a better one: the player it
- * really names is in the draw, just not across that net yet, and the record belongs nowhere.
+ * yet. Two rules keep such a record off another match: a weaker reading of a name never stands in
+ * for a better one (the player it really names is in the draw, just not across that net yet), and
+ * a match in play never lands on one the snapshot has already decided.
  *
  * Returns the patch (matchId → Partial<Match>) for LIVE (stage 2) and stage-3 records, the latter
  * splitting into FINISHED and — where the record is flagged `interrupted` — SUSPENDED (paused
@@ -101,6 +102,7 @@ export function joinLive(
 
     const fits: Array<{ m: Match; homeIsP1: boolean }> = [];
     for (const m of pairs) {
+      if (r.stage === 2 && m.winner != null) continue; // decided: whatever is in play, it is not this
       if (H.has(m.p1!) && A.has(m.p2!)) fits.push({ m, homeIsP1: true });
       if (H.has(m.p2!) && A.has(m.p1!)) fits.push({ m, homeIsP1: false });
     }
