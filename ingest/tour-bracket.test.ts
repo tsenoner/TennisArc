@@ -178,19 +178,35 @@ describe("buildBracket", () => {
     expect(buildBracket(event(sameDay)).snapshot.tournament).toMatchObject({ start: "2026-01-05", end: "2026-01-11" });
   });
 
-  it("builds the real rows of a 32-draw and of a 28-draw with four byes", () => {
+  const count = (s: Snapshot, status: string): number => Object.values(s.matches).filter((m) => m.status === status).length;
+  const shape = (s: Snapshot): number[] => [s.tournament.drawSize, Object.keys(s.matches).length, count(s, "bye"), Object.keys(s.players).length];
+
+  it("builds a season file's 32-draw and its 28-draws with four byes, whichever of the two draw_size names", () => {
     const { events } = eventsOf("ATP", parseTourCsv(fixture("2026.csv")));
-    const doha = buildBracket(events.find((e) => e.slug === "doha")!).snapshot;
-    const adelaide = buildBracket(events.find((e) => e.slug === "adelaide")!).snapshot;
-    const count = (s: Snapshot, status: string): number => Object.values(s.matches).filter((m) => m.status === status).length;
-    expect([doha.tournament.drawSize, Object.keys(doha.matches).length, count(doha, "bye"), Object.keys(doha.players).length]).toEqual([32, 31, 0, 32]);
-    expect([adelaide.tournament.drawSize, Object.keys(adelaide.matches).length, count(adelaide, "bye"), Object.keys(adelaide.players).length]).toEqual([32, 31, 4, 28]);
-    expect(doha.tournament).toMatchObject({ tier: "500", start: "2026-02-16", end: "2026-02-21", bestOf: 3 });
-    const champion = doha.matches["4-0"];
-    expect(doha.players[champion[champion.winner!]!].name).toBe("Carlos Alcaraz");
-    // seed 1 on the first line; the byes hold one player each, as p1
-    expect(linesOf(doha).get("A0E2")).toBe(1);
-    expect(Object.values(adelaide.matches).filter((m) => m.status === "bye").every((m) => m.p1 && m.p2 === null && m.winner === "p1")).toBe(true);
+    const [larkhaven, portMerrow, saltmere] = ["larkhaven", "port-merrow", "saltmere"].map((slug) => buildBracket(events.find((e) => e.slug === slug)!));
+    expect(shape(larkhaven.snapshot)).toEqual([32, 31, 0, 32]);
+    expect(shape(portMerrow.snapshot)).toEqual([32, 31, 4, 28]); // draw_size 28: the field
+    expect(shape(saltmere.snapshot)).toEqual([32, 31, 4, 28]);   // draw_size 32: the sheet
+    expect([larkhaven.notes, portMerrow.notes, saltmere.notes]).toEqual([[], [], []]);
+    expect(larkhaven.snapshot.tournament).toMatchObject({ tier: "500", start: "2026-02-16", end: "2026-02-20", bestOf: 3 });
+    expect([count(larkhaven.snapshot, "retired"), count(portMerrow.snapshot, "walkover")]).toEqual([1, 1]);
+    const champion = larkhaven.snapshot.matches["4-0"];
+    expect(larkhaven.snapshot.players[champion[champion.winner!]!].name).toBe("Arlo Alder-LK");
+    // seed 1 on the first line; the byes hold one player each, as p1, and they are the four best seeds
+    expect(linesOf(larkhaven.snapshot).get("LK01")).toBe(1);
+    const byes = Object.values(portMerrow.snapshot.matches).filter((m) => m.status === "bye");
+    expect(byes.every((m) => m.p1 && m.p2 === null && m.winner === "p1")).toBe(true);
+    expect(byes.map((m) => portMerrow.snapshot.players[m.p1!].seed).sort()).toEqual([1, 2, 3, 4]);
+  });
+
+  it("does not turn the season file's lost first-round row into a fifth bye", () => {
+    // Port Merrow as its own id holds it: the row filed under another event's id is not there
+    const rows = parseTourCsv(fixture("2026.csv")).filter((r) => r.tourneyId === "2026-8998");
+    const { snapshot: s, notes } = buildBracket(event(rows, { slug: "port-merrow" }));
+    expect(shape(s)).toEqual([32, 31, 4, 27]);
+    const lost = Object.values(s.matches).filter((m) => m.roundIndex === 0 && m.p2 === null && m.status !== "bye");
+    expect(lost.map((m) => [s.players[m.p1!].name, m.status, m.winner, m.score])).toEqual([["Lars Alder-PM", "finished", "p1", null]]);
+    expect(notes).toEqual(["no R32 result for Lars Alder-PM, and the draw's 4 byes are taken: shown as through the round with opponent and score unknown, not as a bye"]);
   });
 
   it("builds the women's 56-draw on a sheet of 64 with eight byes, countries as ISO codes", () => {
@@ -200,6 +216,12 @@ describe("buildBracket", () => {
     expect(s.rounds.map((r) => r.name)).toEqual(["Round of 64", "Round of 32", "Round of 16", "Quarterfinal", "Semifinal", "Final"]);
     expect(Object.values(s.players).every((pl) => /^[A-Z]{3}$/.test(pl.country))).toBe(true);
     expect(Object.values(s.players).some((pl) => ["SUI", "GER", "GRE", "NED", "CRO", "DEN", "LAT"].includes(pl.country))).toBe(false);
+    expect(new Set(Object.values(s.players).map((pl) => pl.country))).toContain("CHE");
+    // Quillby's best player has no seed in the file: seed 2 still ends the sheet, and is not put on line 1
+    const quillby = buildBracket(events[1]).snapshot;
+    expect(shape(quillby)).toEqual([32, 31, 2, 30]);
+    expect(Object.values(quillby.players).filter((pl) => pl.seed === 1)).toEqual([]);
+    expect([linesOf(quillby).get("204402"), linesOf(quillby).get("204401")]).toEqual([31, 1]);
   });
 });
 

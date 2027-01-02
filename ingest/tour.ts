@@ -22,7 +22,7 @@ import { eventsOf, parseTourCsv, seasonOf, type TourEvent, type TourRow } from "
 // itself, or build an event whose final has not been played (tour-bracket.ts says why).
 
 const TOURS: readonly Tour[] = ["ATP", "WTA"];
-const REQUEST_TIMEOUT_MS = 20_000; // six files at most: a dead host costs two minutes, not the cycle
+const REQUEST_TIMEOUT_MS = 20_000; // six files at most, asked for together: a dead host costs the step 20 s
 
 export interface CsvCache { dir: string; maxAgeMs: number; offline: boolean; now: number }
 
@@ -70,9 +70,13 @@ export async function cachedCsv(
 export const builtFromResults = (snap: Snapshot): boolean =>
   snap.tournament.drawOrder === "rebuilt" && snap.tournament.sofaUniqueTournamentId === 0;
 
-/** The same snapshot but for its stamp: what decides whether a rebuilt event is worth writing again. */
-const sameContent = (a: Snapshot, b: Snapshot): boolean =>
-  JSON.stringify({ ...a, generatedAt: "" }) === JSON.stringify({ ...b, generatedAt: "" });
+/** The same snapshot but for its stamp and its qualifying: what decides whether a rebuilt event is worth
+ *  writing again. The qualifying is not this builder's (the qualifying pass writes it onto the file later
+ *  in the same cycle), so its presence is no difference, and a rewrite keeps it. */
+const sameContent = (a: Snapshot, b: Snapshot): boolean => {
+  const own = (s: Snapshot): string => JSON.stringify({ ...s, generatedAt: "", qualifying: undefined });
+  return own(a) === own(b);
+};
 
 export type WriteOutcome = "written" | "unchanged" | "foreign" | "slam";
 
@@ -96,7 +100,7 @@ export async function writeEvent(snap: Snapshot, stampIso: string, dir = DATA_DI
     if (!builtFromResults(existing)) return "foreign"; // only what this builder wrote is its to replace
     if (sameContent(existing, snap)) return "unchanged";
   }
-  await writeSnapshot(file, { ...snap, generatedAt: stampIso }, dir);
+  await writeSnapshot(file, { ...snap, generatedAt: stampIso, ...(existing?.qualifying && { qualifying: existing.qualifying }) }, dir);
   return "written";
 }
 
@@ -156,12 +160,15 @@ async function main(): Promise<void> {
   let filesRead = 0;
   const total: TourTally = { built: 0, written: 0, unchanged: 0, inProgress: 0, failed: 0, kept: 0 };
   // The ongoing file is asked for once per tour and only when a season that can still be in play is wanted.
+  // Every file is asked for at once: a host that does not answer then costs the step one timeout, not six.
   const wantsOngoing = years.some((y) => y >= thisYear);
+  const urls = TOURS.flatMap((tour) => [...(wantsOngoing ? [tourOngoingUrl(tour)] : []), ...years.map((y) => tourResultsUrl(tour, y))]);
+  const files = new Map(await Promise.all(urls.map(async (url) => [url, await cachedCsv(url, cache)] as const)));
   for (const tour of TOURS) {
-    const ongoingCsv = wantsOngoing ? await cachedCsv(tourOngoingUrl(tour), cache) : null;
+    const ongoingCsv = files.get(tourOngoingUrl(tour)) ?? null;
     const ongoing = ongoingCsv ? parseTourCsv(ongoingCsv) : [];
     for (const year of years) {
-      const csv = await cachedCsv(tourResultsUrl(tour, year), cache);
+      const csv = files.get(tourResultsUrl(tour, year)) ?? null;
       if (csv !== null) filesRead++;
       const rows = mergeRows(csv ? parseTourCsv(csv) : [], ongoing, year);
       if (!rows.length) continue;

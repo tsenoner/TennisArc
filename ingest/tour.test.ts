@@ -1,10 +1,12 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { spawnSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { cp, mkdir, mkdtemp, readFile, readdir, rm, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { Snapshot } from "../src/model";
+import type { SlamIndex, Snapshot } from "../src/model";
+import { pickDefaultSlam } from "../src/slams";
 import { snap, writeSnap } from "./fixtures/snapshot";
 import { event, row } from "./fixtures/tour-rows";
 import { reindex } from "./reindex";
@@ -112,6 +114,17 @@ describe("writeEvent", () => {
     expect((await readSnapshot(file, dir)).generatedAt).toBe("2027-01-03T00:00:00.000Z");
   });
 
+  it("leaves the qualifying another pass wrote onto its file alone: no rewrite for it, and kept through one", async () => {
+    await writeEvent(built(), STAMP, dir);
+    const withQualifying = { ...(await readSnapshot(file, dir)), qualifying: [] };
+    await writeSnap(dir, 2026, "atp-testville.json", withQualifying);
+    expect(await writeEvent(built(), "2027-01-03T00:00:00.000Z", dir)).toBe("unchanged");
+    expect(await readSnapshot(file, dir)).toEqual(withQualifying);
+    const corrected = buildBracket(event([row("F", a, b, { score: "7-5 6-4" })])).snapshot;
+    expect(await writeEvent(corrected, "2027-01-04T00:00:00.000Z", dir)).toBe("written");
+    expect(await readSnapshot(file, dir)).toMatchObject({ generatedAt: "2027-01-04T00:00:00.000Z", qualifying: [] });
+  });
+
   it("never replaces a snapshot it did not build", async () => {
     const sofa = snap("ATP", 2026, "testville", "Testville", "Hard", "2026-03-01T00:00:00.000Z");
     await writeSnap(dir, 2026, "atp-testville.json", sofa);
@@ -176,6 +189,36 @@ describe("the other scripts meet a tour event", () => {
   });
 });
 
+// The page opens on a Grand Slam while none of the tour's other events is in play, and this path never
+// says one is: an event is built only once its final is in, and a built event is `complete` even while
+// its own week is still running. Both readers of the manifest are asked: slams.ts, and the script in
+// index.html that asks for the first draw before the bundle has arrived.
+describe("what the page opens on, with tour events in the manifest", () => {
+  const earlyDraw = async (index: SlamIndex): Promise<string[]> => {
+    const script = readFileSync(join(REPO_ROOT, "index.html"), "utf8").match(/<script id="early-data"[^>]*>([\s\S]*?)<\/script>/)![1];
+    const asked: string[] = [];
+    const fetch = async (url: string) => { asked.push(url); return { ok: true, json: async () => index }; };
+    new Function("document", "window", "location", "fetch", script)({ currentScript: { dataset: { base: "" } } }, {}, { pathname: "/" }, fetch);
+    await new Promise((r) => setTimeout(r, 0));
+    return asked;
+  };
+
+  it("is the last Grand Slam: not an event that ended after it, nor one whose week is not over, nor one in play", async () => {
+    const day = (d: number) => ({ tourneyId: "2099-7", date: d });
+    await writeSnap(dir, 2098, "atp-us-open.json", snap("ATP", 2098, "us-open", "US Open", "Hard", "2098-09-14T00:00:00.000Z"));
+    const later = event([row("F", a, b, { tourneyId: "2098-5", date: 20981109 })], { year: 2098, slug: "ended-later", tier: "1000" });
+    const thisWeek = event([row("F", a, b, day(20990108)), row("SF", a, { id: "c" }, day(20990107)), row("SF", b, { id: "d" }, day(20990107))], { year: 2099, slug: "this-week", tier: "500" });
+    const inPlay = event([row("SF", a, b, day(20990107))], { year: 2099, slug: "in-play" });
+    // the stamp is the clock the manifest is classified by: the day of this-week's final, inside its window
+    expect(await ingestEvents([later, thisWeek, inPlay], "2099-01-08T20:00:00.000Z", dir)).toMatchObject({ written: 2, inProgress: 1 });
+    const index = await reindex(dir);
+    expect(index.slams.map((s) => `${s.year} ${s.slam} ${s.tier ?? "slam"} ${s.status}`)).toEqual(
+      ["2099 this-week 500 complete", "2098 ended-later 1000 complete", "2098 us-open slam complete"]);
+    expect(pickDefaultSlam(index, "ATP")).toEqual({ year: 2098, slam: "us-open" });
+    expect(await earlyDraw(index)).toEqual(["/data/index.json", "/data/slams/2098/atp-us-open.json"]);
+  });
+});
+
 // The two backfills walk every snapshot of a year. A tour event has no slam name to find rows by and no
 // slam window to freeze Elo at: they must pass it by without a request and without touching the file.
 describe("the backfills pass a tour event by", () => {
@@ -200,6 +243,8 @@ describe("ingest:tour CLI", () => {
     { cwd, encoding: "utf8", env: { ...process.env, TOUR_OFFLINE: "1", TOUR_CACHE_DIR: cacheDir } },
   );
 
+  const BUILT = ["atp-larkhaven.json", "atp-port-merrow.json", "atp-saltmere.json", "wta-larkhaven.json", "wta-quillby.json"];
+
   it("builds every finished event, skips a Grand Slam, and a second run changes nothing", async () => {
     const cacheDir = join(dir, "cache"), data = join(dir, "public", "data", "slams", "2026");
     await cp(FIXTURES, cacheDir, { recursive: true });
@@ -210,15 +255,15 @@ describe("ingest:tour CLI", () => {
     if (first.error) throw first.error;
     expect(first.stderr).toBe("");
     expect(first.status).toBe(0);
-    expect((await readdir(data)).sort()).toEqual(["atp-adelaide.json", "atp-australian-open.json", "atp-doha.json", "wta-doha.json"]);
+    expect((await readdir(data)).sort()).toEqual(["atp-australian-open.json", ...BUILT]);
     expect(JSON.parse(await readFile(join(data, "atp-australian-open.json"), "utf8"))).toEqual(sofa);
-    expect(first.stdout).toMatch(/done — 3 built, 3 written, 0 unchanged/);
+    expect(first.stdout).toMatch(/done — 5 built, 5 written, 0 unchanged/);
 
-    const before = await Promise.all(["atp-adelaide.json", "atp-doha.json", "wta-doha.json"].map((f) => readFile(join(data, f), "utf8")));
+    const before = await Promise.all(BUILT.map((f) => readFile(join(data, f), "utf8")));
     const second = run(dir, cacheDir, "2026");
     expect(second.status).toBe(0);
-    expect(second.stdout).toMatch(/done — 3 built, 0 written, 3 unchanged/);
-    expect(await Promise.all(["atp-adelaide.json", "atp-doha.json", "wta-doha.json"].map((f) => readFile(join(data, f), "utf8")))).toEqual(before);
+    expect(second.stdout).toMatch(/done — 5 built, 0 written, 5 unchanged/);
+    expect(await Promise.all(BUILT.map((f) => readFile(join(data, f), "utf8")))).toEqual(before);
   }, 60_000);
 
   it("fails only when no file at all could be read", async () => {

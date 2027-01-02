@@ -7,11 +7,13 @@ const ATP = parseTourCsv(fixture("2026.csv")), WTA = parseTourCsv(fixture("2026_
 describe("parseTourCsv", () => {
   it("reads a row's players, seeds, entries, score and minutes by header name", () => {
     const final = ATP.find((r) => r.tourneyId === "2026-451" && r.round === "F")!;
-    expect(final).toMatchObject({ tourneyName: "Doha", level: "500", surface: "Hard", indoor: false, bestOf: 3 });
-    expect(final.winner).toMatchObject({ id: "A0E2", name: "Carlos Alcaraz", seed: 1, ioc: "ESP", rank: 1 });
-    expect(final.minutes).toBe(50);
-    expect(final.aces).toEqual([5, 0]);
-    expect(final.date).toBe(20260221);
+    expect(final).toMatchObject({ tourneyName: "Larkhaven", level: "500", surface: "Hard", indoor: false, bestOf: 3, drawSize: 32, score: "6-2 7-6(4)" });
+    expect(final.winner).toMatchObject({ id: "LK01", name: "Arlo Alder-LK", seed: 1, entry: null, ioc: "ESP", rank: 1 });
+    expect(final.minutes).toBe(68);
+    expect(final.aces).toEqual([5, 5]);
+    expect(final.doubleFaults).toEqual([3, 4]);
+    expect(final.date).toBe(20260220);
+    expect(new Set(ATP.flatMap((r) => [r.winner.entry, r.loser.entry]))).toEqual(new Set([null, "Q", "WC", "LL"]));
   });
 
   it("reads the women's file through its byte-order mark", () => {
@@ -65,21 +67,25 @@ describe("event identity", () => {
 
 describe("eventsOf", () => {
   it("keeps the 1000 / 500 / 250 knockouts and nothing else", () => {
-    // the fixture also holds rows of the Australian Open (G), the United Cup (A, round robin), a Davis Cup
-    // tie (D) and the ATP Finals (F)
+    // the fixture (invented rows, see fixtures/tour/generate.ts) also holds a Grand Slam (G), a team event
+    // (A, round robin), a cup tie (D) and a season finals (F)
     expect(new Set(ATP.map((r) => r.level))).toEqual(new Set(["500", "250", "G", "A", "D", "F"]));
-    const { events, skipped } = eventsOf("ATP", ATP);
-    expect(events.map((e) => `${e.year}/${e.slug}/${e.tier}/${e.rows.length}`).sort()).toEqual(["2026/adelaide/250/27", "2026/doha/500/31"]);
+    const { events, skipped, notes } = eventsOf("ATP", ATP);
+    expect(events.map((e) => `${e.year}/${e.slug}/${e.tier}/${e.rows.length}`).sort()).toEqual(
+      ["2026/larkhaven/500/31", "2026/port-merrow/250/27", "2026/saltmere/250/27"]);
     expect(skipped).toEqual([]);
+    // one Port Merrow first-round row sits under Larkhaven's id in the file: it is read where it belongs
+    expect(ATP.filter((r) => r.tourneyId === "2026-451")).toHaveLength(32);
+    expect(notes).toEqual(["a Port Merrow R32 row (Lars Alder-PM d. Eske Birch-PM) under Larkhaven's id 2026-451: read as a row of Port Merrow (2026-8998)"]);
   });
 
   it("groups by tourney id across the many dates one event's rows carry", () => {
-    const doha = WTA.filter((r) => r.tourneyId === "2026-1003");
-    expect(new Set(doha.map((r) => r.date)).size).toBeGreaterThan(3);
+    const larkhaven = WTA.filter((r) => r.tourneyId === "2026-1003");
+    expect(new Set(larkhaven.map((r) => r.date)).size).toBeGreaterThan(3);
     const { events } = eventsOf("WTA", WTA);
-    expect(events).toHaveLength(1);
-    expect(events[0]).toMatchObject({ tour: "WTA", slug: "doha", name: "Doha", tier: "1000", year: 2026 });
-    expect(events[0].rows).toHaveLength(doha.length);
+    expect(events.map((e) => e.slug)).toEqual(["larkhaven", "quillby"]);
+    expect(events[0]).toMatchObject({ tour: "WTA", slug: "larkhaven", name: "Larkhaven", tier: "1000", year: 2026 });
+    expect(events[0].rows).toHaveLength(larkhaven.length);
   });
 
   it("says why a tiered event is not a draw: round-robin rows, or a Grand Slam's slug", () => {
