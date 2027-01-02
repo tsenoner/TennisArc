@@ -365,6 +365,32 @@ describe("cachedSeasons", () => {
     expect(fetch).toHaveBeenCalledTimes(1);
   });
 
+  it("a filling cache asks once a week, not every run, for a lower-level file upstream does not have", async () => {
+    const fetch = vi.fn<SeasonReader>(async (tour, year, feed) => (feed === "qual" ? { csv: null, missing: "not published upstream (404)" } : { csv: season(tour, year) }));
+    const firstRun = cachedSeasons({ dir, fetch, ...online, budget: { left: 3 } });
+    expect(await firstRun("WTA", 1970, "qual")).toEqual({ csv: null, missing: "not published upstream (404)" });
+    const nextRun = cachedSeasons({ dir, fetch, ...online, budget: { left: 1 } });
+    expect(await nextRun("WTA", 1970, "qual")).toEqual({ csv: null, missing: "not published upstream (404)" }); // not asked, and free
+    expect(await nextRun("WTA", 1971, "main")).toEqual({ csv: season("WTA", 1971), fetched: true });
+    expect(fetch).toHaveBeenCalledTimes(2);
+    // A week on it is asked again; and last year's file, which may yet be published, is asked every run.
+    writeFileSync(join(dir, "unpublished.json"), JSON.stringify({ "WTA_qc_1970.csv": new Date(Date.now() - 8 * 86_400_000).toISOString() }));
+    const later = cachedSeasons({ dir, fetch, ...online, budget: { left: 5 } });
+    await later("WTA", 1970, "qual");
+    await later("WTA", 2026, "qual");
+    await cachedSeasons({ dir, fetch, ...online, budget: { left: 5 } })("WTA", 2026, "qual");
+    expect(fetch).toHaveBeenCalledTimes(5);
+    // A tour-level season that answers 404 is upstream failing: never written down.
+    const failing = vi.fn<SeasonReader>(async () => ({ csv: null, missing: "not published upstream (404)" }));
+    await cachedSeasons({ dir, fetch: failing, ...online, budget: { left: 5 } })("ATP", 1990, "main");
+    await cachedSeasons({ dir, fetch: failing, ...online, budget: { left: 5 } })("ATP", 1990, "main");
+    expect(failing).toHaveBeenCalledTimes(2);
+    // And a reader without a budget (backfill-elo) keeps asking, as it always has.
+    await cachedSeasons({ dir, fetch, ...online })("WTA", 1970, "qual");
+    await cachedSeasons({ dir, fetch, ...online })("WTA", 1970, "qual");
+    expect(fetch).toHaveBeenCalledTimes(7);
+  });
+
   it("leaves the seasons the top-up keeps to it, and reads what the top-up put beside a season", async () => {
     const fetch = upstream();
     const read = cachedSeasons({ dir, fetch, ...online, leftToTopUp: (_, year) => year >= 2026 });

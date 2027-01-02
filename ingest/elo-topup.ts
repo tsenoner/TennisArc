@@ -1,8 +1,8 @@
-import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Tour } from "../src/model";
 import { fullKey } from "../src/names";
-import { dayNumber, eloCacheDir, joinCsv, seasonFileName, seasonUrls, topUpFileName, type SeasonFeed } from "./elo-rows";
+import { dayNumber, eloCacheDir, joinCsv, SAME_MATCH_DAYS, seasonFileName, seasonUrls, topUpFileName, type SeasonFeed } from "./elo-rows";
 import { fetchText, TML_BASE, TML_INDEX_URL } from "./sources";
 
 // Keeping the two newest seasons of the Elo corpus current.
@@ -30,11 +30,38 @@ import { fetchText, TML_BASE, TML_INDEX_URL } from "./sources";
 const STATE_FILE = "topup-state.json";
 /** The index is not asked again sooner than this after a run that finished its list. */
 const MIN_CHECK_MS = 3 * 3_600_000;
-/** A match listed twice can be dated up to this far apart: Sackmann dates a whole event by its Monday,
- *  TML's women's files date each match by its day, and a slam lasts two weeks. */
-const SAME_MATCH_DAYS = 21;
 
-interface TopUpState { checkedAt?: string; seen: Record<string, string> }
+interface TopUpState {
+  checkedAt?: string;
+  /** Per season file: the upstream copy handled last, and the size of what the cache held once it was. */
+  seen: Record<string, string>;
+  /** Season files a run set out to bring up to date and has not finished: the corpus is between two
+   *  states while one is listed (see `pendingTopUps`). */
+  pending?: string[];
+  /** Season files whose text is TML's own copy (created from it, or replaced by it), with the size it had:
+   *  a file of another size since is somebody else's, copied over it. */
+  ours?: Record<string, number>;
+  /** When a season file, or the rows beside it, was last written (the run's `now`). */
+  wrote?: Record<string, string>;
+}
+
+/** A TML-born file is replaced by TML's newer copy unless that has shrunk by more than this share: a name
+ *  corrected upstream makes the newer copy "no superset" by the names, and must not freeze the file. */
+const MAY_SHRINK = 0.02;
+
+const readState = (dir: string): TopUpState => {
+  try { return { seen: {}, ...JSON.parse(readFileSync(resolve(dir, STATE_FILE), "utf8")) }; } catch { return { seen: {} }; }
+};
+
+/** The season files whose top-up was begun and not finished (a download failed, or the run's limit was
+ *  reached): a corpus read now has one feed or tour newer than another. Empty when the state is lost. */
+export const pendingTopUps = (dir: string = eloCacheDir()): string[] => readState(dir).pending ?? [];
+
+/** When the top-up last gave a tour new rows (an ISO time), if it ever did. */
+export function lastTopUpWrite(tour: Tour, dir: string = eloCacheDir()): string | undefined {
+  const times = Object.entries(readState(dir).wrote ?? {}).filter(([file]) => file.startsWith(`${tour}_`)).map(([, at]) => at);
+  return times.sort().at(-1);
+}
 
 export interface TopUpOptions {
   dir?: string;
@@ -43,6 +70,8 @@ export interface TopUpOptions {
   get?: (url: string) => Promise<string>;
   pauseMs?: number;
   maxFetches?: number;
+  /** No download is begun after this time (epoch ms); what is left is deferred. */
+  until?: number;
   warn?: (message: string) => void;
 }
 
@@ -118,8 +147,9 @@ export function laterRows(cached: string, upstream: string): string | null {
   const last = Math.max(0, ...old.map((l) => l.date));
   const held = new Map<string, number[]>();
   for (const { key, day } of old) held.set(key, [...(held.get(key) ?? []), day]);
+  // From the cached file's last day on: it may hold only part of that day.
   const added = lines.filter(({ key, date, day }) =>
-    date > last && !(held.get(key) ?? []).some((d) => Math.abs(d - day) <= SAME_MATCH_DAYS));
+    date >= last && !(held.get(key) ?? []).some((d) => Math.abs(d - day) <= SAME_MATCH_DAYS));
   return added.length ? `${[header, ...added.map((l) => l.line)].join("\n")}\n` : null;
 }
 
@@ -140,12 +170,14 @@ export async function topUpSeasons({
   get = getText,
   pauseMs = 400,
   maxFetches = 8,
+  until,
   warn = console.warn,
 }: TopUpOptions = {}): Promise<TopUpResult> {
   const result: TopUpResult = { asked: false, fetched: [], created: [], replaced: [], toppedUp: [], deferred: [] };
   const statePath = resolve(dir, STATE_FILE);
-  let state: TopUpState = { seen: {} };
-  try { state = { seen: {}, ...JSON.parse(readFileSync(statePath, "utf8")) }; } catch { /* first run, or unreadable: start over */ }
+  const state = readState(dir); // first run, or unreadable: starts over
+  const pending = new Set(state.pending ?? []);
+  const ours = { ...state.ours };
   if (state.checkedAt && now.getTime() - Date.parse(state.checkedAt) < MIN_CHECK_MS) return result;
 
   result.asked = true;
@@ -155,18 +187,30 @@ export async function topUpSeasons({
   if (!modified.size) throw new Error("TML's file index lists nothing");
 
   mkdirSync(dir, { recursive: true });
-  const save = (): void => writeFileSync(statePath, `${JSON.stringify(state, null, 2)}\n`);
+  const save = (): void => {
+    state.pending = [...pending];
+    state.ours = ours;
+    writeFileSync(statePath, `${JSON.stringify(state, null, 2)}\n`);
+  };
+  const size = (path: string): number | string => (existsSync(path) ? statSync(path).size : "none");
   const today = now.toISOString().slice(0, 10);
   const year = now.getUTCFullYear();
   for (const season of [year - 1, year]) {
     for (const tour of ["ATP", "WTA"] as Tour[]) {
       for (const feed of ["main", "qual"] as SeasonFeed[]) {
         const urls = tmlUrls(tour, season, feed).filter((url) => modified.has(url));
-        if (!urls.length) continue;
         const file = seasonFileName(tour, season, feed);
-        const stamp = urls.map((url) => `${url}@${modified.get(url)}`).join(" ");
-        if (state.seen[file] === stamp) continue;
-        if (result.fetched.length + urls.length > maxFetches) { result.deferred.push(file); continue; }
+        if (!urls.length) { pending.delete(file); continue; }
+        const path = resolve(dir, file);
+        const side = resolve(dir, topUpFileName(file));
+        // Handled means: this upstream copy, AND the cache still holds what it held then. A cache copied
+        // over, or a file deleted, since then is looked at again.
+        const stamp = (): string => `${urls.map((url) => `${url}@${modified.get(url)}`).join(" ")} | ${size(path)} ${size(side)}`;
+        if (state.seen[file] === stamp()) { pending.delete(file); continue; }
+        // Written down before the first download: a run that dies in it leaves the file marked unfinished.
+        pending.add(file);
+        save();
+        if (result.fetched.length + urls.length > maxFetches || (until !== undefined && Date.now() >= until)) { result.deferred.push(file); continue; }
 
         const parts: string[] = [];
         for (const url of urls) {
@@ -175,35 +219,40 @@ export async function topUpSeasons({
           result.fetched.push(url);
         }
         const upstream = joinCsv(parts);
-        const path = resolve(dir, file);
         const cached = existsSync(path) ? readFileSync(path, "utf8") : "";
         if (!cached) {
           writeFileSync(path, upstream);
           result.created.push(file);
+          ours[file] = statSync(path).size;
         } else {
           const { superset, oldRows, newRows, lost } = compareSeasons(cached, upstream);
-          if (superset) {
+          if (superset || (ours[file] === statSync(path).size && newRows >= oldRows * (1 - MAY_SHRINK))) {
             if (cached !== upstream) {
               const kept = `${path}.replaced-${today}`;
               if (!existsSync(kept)) copyFileSync(path, kept);
               writeFileSync(path, upstream);
               result.replaced.push(file);
             }
+            ours[file] = statSync(path).size;
           } else {
+            delete ours[file];
             const later = laterRows(cached, upstream);
             warn(
               `Elo top-up: ${file} kept as cached — the upstream copy is no superset (${newRows} rows against ${oldRows}, ` +
                 `${lost} cached matches not in it); ${later ? "its later rows go beside it" : "it has no later rows"}`,
             );
             if (later) {
-              const side = resolve(dir, topUpFileName(file));
               if (existsSync(side) && readFileSync(side, "utf8") !== later) copyFileSync(side, `${side}.replaced-${today}`);
               writeFileSync(side, later);
               result.toppedUp.push(file);
             }
           }
         }
-        state.seen[file] = stamp;
+        if ([result.created, result.replaced, result.toppedUp].some((files) => files.includes(file))) {
+          state.wrote = { ...state.wrote, [file]: now.toISOString() };
+        }
+        state.seen[file] = stamp();
+        pending.delete(file);
         save();
       }
     }

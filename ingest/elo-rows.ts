@@ -25,6 +25,11 @@ export type SeasonReader = (tour: Tour, year: number, feed: SeasonFeed) => Promi
 export const seasonUrls = (tour: Tour, year: number, feed: SeasonFeed): string[] =>
   feed === "main" ? [matchesUrl(tour, year)] : qualChallUrls(tour, year);
 const NO_UPSTREAM = "no upstream publishes it";
+const NOT_PUBLISHED = "not published upstream (404)";
+/** Where a reader with a budget writes down the lower-level files upstream answered 404 for, and when. */
+const UNPUBLISHED_FILE = "unpublished.json";
+/** And how long it takes that answer for good before asking again. */
+const ASK_AGAIN_MS = 7 * 86_400_000;
 
 /** Fetch one season file; it is missing when upstream hasn't published it: the current year before
  *  publication, or a qualifying file for a year before coverage. ANY other failure (429/5xx/network) must
@@ -40,7 +45,7 @@ export const fetchSeason: SeasonReader = async (tour, year, feed) => {
       if (!(err instanceof HttpError && err.status === 404)) throw err;
     }
   }
-  return parts.length ? { csv: joinCsv(parts) } : { csv: null, missing: "not published upstream (404)" };
+  return parts.length ? { csv: joinCsv(parts) } : { csv: null, missing: NOT_PUBLISHED };
 };
 
 /** Several CSVs of the same kind as one: the first one's header, and every row under it. A part whose
@@ -72,7 +77,11 @@ export const eloCacheDir = (): string => resolve(process.cwd(), process.env.ELO_
 export const seasonFileName = (tour: Tour, year: number, feed: SeasonFeed): string =>
   `${tour}_${feed === "qual" ? "qc_" : ""}${year}.csv`;
 /** The file beside a season file that holds the later rows a top-up added to it. */
-export const topUpFileName = (seasonFile: string): string => seasonFile.replace(/\.csv$/, ".topup.csv");
+const TOP_UP_SUFFIX = ".topup.csv";
+export const topUpFileName = (seasonFile: string): string => seasonFile.replace(/\.csv$/, TOP_UP_SUFFIX);
+/** A match listed by two upstreams can be dated up to this far apart: Sackmann dates a whole event by its
+ *  Monday, TML's files date each match by its day, and a slam lasts two weeks. */
+export const SAME_MATCH_DAYS = 21;
 
 export interface SeasonCache {
   dir?: string;
@@ -119,6 +128,14 @@ export function cachedSeasons({
   budget,
   pauseMs = 0,
 }: SeasonCache = {}): SeasonReader {
+  const unpublished = (): Record<string, string> => {
+    try {
+      const listed: unknown = JSON.parse(readFileSync(resolve(dir, UNPUBLISHED_FILE), "utf8"));
+      return listed && typeof listed === "object" ? (listed as Record<string, string>) : {};
+    } catch {
+      return {};
+    }
+  };
   return async (tour, year, feed) => {
     const file = seasonFileName(tour, year, feed);
     const path = resolve(dir, file);
@@ -136,10 +153,24 @@ export function cachedSeasons({
     // Nothing to ask for costs nothing: it must not use up the budget of a run, every run.
     if (budget && !seasonUrls(tour, year, feed).length) return { csv: null, missing: NO_UPSTREAM };
     if (budget && (budget.left <= 0 || (budget.until !== undefined && Date.now() >= budget.until))) return { csv: null, missing: BUDGET_SPENT };
+    // A lower-level file of a season long over that upstream did not have last time (the years before the
+    // feed began): asking for it again, every run, would spend the budget on the same 404s and the fill
+    // would never get past them. The answer is kept for a week, not for good, and never for a tour-level
+    // season, which is always published: a 404 there is upstream failing, and must be asked again.
+    const closed = budget !== undefined && feed === "qual" && year < openYear - 1;
+    if (closed && Date.now() - Date.parse(unpublished()[file] ?? "") < ASK_AGAIN_MS) return { csv: null, missing: NOT_PUBLISHED };
     if (budget) budget.left--;
     if (pauseMs) await new Promise((done) => setTimeout(done, pauseMs));
     const read = await fetch(tour, year, feed);
-    if (read.csv === null) return read;
+    if (read.csv === null) {
+      if (closed && read.missing === NOT_PUBLISHED) {
+        try {
+          mkdirSync(dir, { recursive: true });
+          writeFileSync(resolve(dir, UNPUBLISHED_FILE), `${JSON.stringify({ ...unpublished(), [file]: new Date().toISOString() }, null, 2)}\n`);
+        } catch { /* not written down: it is asked again next run */ }
+      }
+      return read;
+    }
     if (year < openYear && isSeasonFile(read.csv)) {
       mkdirSync(dir, { recursive: true });
       writeFileSync(path, read.csv);
@@ -159,6 +190,8 @@ export const OTHER_EDITION = "of another edition than the seasons before it (its
  *  top-ups join far above it (a few lower-level newcomers stay unjoined); a file that can't be joined is
  *  far below, its players being nobody the seasons before it have met. */
 const BRIDGED_SHARE = 0.5;
+/** The longest a career may pause for a name to still be the same player, in YYYYMMDD: five years. */
+const JOIN_GAP = 50000;
 
 /** A season file the corpus went without, though it should be there. */
 export interface SeasonGap {
@@ -277,11 +310,37 @@ export async function loadEloCorpus(tour: Tour, maxYear: number, read: SeasonRea
     }
   }
   for (const part of read_) hash.update(`${part.file}\n`).update(createHash("sha256").update(part.csv).digest());
-  const replayed = sortEloRows(dedupeEloRows(bridged.rows));
+  // A match a top-up added that a season file holds already: the two upstreams date it differently and may
+  // spell a player differently, so it is only known for the same once both carry the same ids. Who beat
+  // whom in which round is one match when it is at the same event within three weeks (Sackmann dates an
+  // event by its Monday, "Heilbronn CH"; TML a match by its day, "Heilbronn"), or within the same week
+  // whatever the event is called. The same two in the same round of the next event are another match.
+  // The season file's row is the one kept.
+  const matchKey = (r: EloMatchRow): string => `${r.winnerId}|${r.loserId}|${r.round}`;
+  const eventKey = (r: EloMatchRow): string => r.tourneyName.toLowerCase().replace(/[^a-z]/g, "");
+  const sameMatch = (a: { day: number; event: string }, r: EloMatchRow): boolean => {
+    const apart = Math.abs(a.day - dayNumber(r.tourneyDate));
+    const event = eventKey(r);
+    return apart < 7 || (apart <= SAME_MATCH_DAYS && (event.startsWith(a.event) || a.event.startsWith(event)));
+  };
+  const held = new Map<string, { day: number; event: string }[]>();
+  const added: boolean[] = [];
+  read_.forEach((part, i) => {
+    const topUp = part.file.endsWith(TOP_UP_SUFFIX);
+    for (let n = 0; n < inScope[i].length; n++) added.push(topUp);
+    if (topUp) return;
+    const from = added.length - inScope[i].length;
+    for (const r of bridged.rows.slice(from, added.length)) {
+      held.set(matchKey(r), [...(held.get(matchKey(r)) ?? []), { day: dayNumber(r.tourneyDate), event: eventKey(r) }]);
+    }
+  });
+  const once = !added.includes(true) ? bridged.rows : bridged.rows.filter((r, n) =>
+    !added[n] || !(held.get(matchKey(r)) ?? []).some((a) => sameMatch(a, r)));
+  const replayed = sortEloRows(dedupeEloRows(once));
   return {
     aliases: bridged.aliases,
     rows: replayed,
-    files: read_.filter((part) => !part.file.endsWith(".topup.csv")).length,
+    files: read_.filter((part) => !part.file.endsWith(TOP_UP_SUFFIX)).length,
     parsed: read_.reduce((n, part) => n + part.parsed.length, 0),
     gaps,
     holes: corpusHoles(replayed),
@@ -311,10 +370,24 @@ export function bridgeIds(rows: EloMatchRow[]): { rows: EloMatchRow[]; aliases: 
     return key;
   };
   let foreign = false;
+  /** The first day each name is seen under an ATP code. */
+  const codedFirst = new Map<string, number>();
+  // A name is one player only while his career goes on: somebody under an ATP code whose name was last
+  // seen under a number more than JOIN_GAP before is a namesake, and a newcomer. (The files replayed carry
+  // no birth date to tell the two apart by.)
+  const sameByName = (name: string): { id: string; last: number } | undefined => {
+    const key = fullKey(name);
+    const was = known.get(key);
+    return was && (codedFirst.get(key) ?? 0) - was.last <= JOIN_GAP ? was : undefined;
+  };
   for (const r of rows) {
     for (const [id, name] of sides(r)) {
-      if (!isSackmannId(id)) { foreign = true; continue; }
       const key = fullKey(name);
+      if (!isSackmannId(id)) {
+        foreign = true;
+        if (r.tourneyDate < (codedFirst.get(key) ?? Infinity)) codedFirst.set(key, r.tourneyDate);
+        continue;
+      }
       const cur = known.get(key);
       if (key && (!cur || r.tourneyDate >= cur.last)) known.set(key, { id, last: r.tourneyDate });
     }
@@ -327,6 +400,8 @@ export function bridgeIds(rows: EloMatchRow[]): { rows: EloMatchRow[]; aliases: 
   // words are all in it, when there is exactly one such player among those seen in the three years before.
   const words = (name: string): string[] =>
     name.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase().split(/[^a-z]+/).filter(Boolean);
+  /** An initial is no word to know a player by: two of them fit half the tour. */
+  const real = (ws: string[]): number => ws.filter((w) => w.length > 1).length;
   const firstSeen = new Map<string, number>();
   for (const r of rows) {
     for (const [id, name] of sides(r)) {
@@ -343,12 +418,12 @@ export function bridgeIds(rows: EloMatchRow[]): { rows: EloMatchRow[]; aliases: 
     }
     for (const [name, first] of firstSeen) {
       const mine = words(name);
-      if (mine.length < 2) continue;
+      if (real(mine) < 2) continue;
       const ids = new Map<string, string>();
       for (const candidate of sackmann.values()) {
         if (candidate.last < first - 30000) continue; // YYYYMMDD: three years
         const [few, many] = mine.length <= candidate.words.size ? [mine, candidate.words] : [[...candidate.words], new Set(mine)];
-        if (few.length >= 2 && few.every((w) => many.has(w))) ids.set(candidate.id, candidate.name);
+        if (real(few) >= 2 && few.every((w) => many.has(w))) ids.set(candidate.id, candidate.name);
       }
       if (ids.size !== 1) continue;
       const [[id, listedAs]] = ids;
@@ -358,7 +433,7 @@ export function bridgeIds(rows: EloMatchRow[]): { rows: EloMatchRow[]; aliases: 
   }
 
   const idOf = (id: string, name: string): string =>
-    isSackmannId(id) ? id : known.get(fullKey(name))?.id ?? aliases.get(name) ?? id;
+    isSackmannId(id) ? id : known.has(fullKey(name)) ? sameByName(name)?.id ?? id : aliases.get(name) ?? id;
   const bridged = rows.map((r) => {
     const winnerId = idOf(r.winnerId, r.winnerName);
     const loserId = idOf(r.loserId, r.loserName);

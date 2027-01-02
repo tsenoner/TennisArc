@@ -1,9 +1,9 @@
-import { mkdtempSync, existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { mkdtempSync, existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { cachedSeasons, loadEloCorpus, withAliases } from "./elo-rows";
-import { compareSeasons, laterRows, topUpSeasons } from "./elo-topup";
+import { compareSeasons, lastTopUpWrite, laterRows, pendingTopUps, topUpSeasons } from "./elo-topup";
 import { TML_INDEX_URL } from "./sources";
 
 const HEAD = "tourney_id,tourney_name,surface,tourney_level,tourney_date,winner_id,winner_name,loser_id,loser_name,score,round";
@@ -64,6 +64,79 @@ describe("laterRows: what a kept file gains", () => {
     );
     expect(laterRows(cached, fresh)).toBe(csv(row(20260629, "Wimbledon", a, c)));
     expect(laterRows(cached, csv(row(20260104, "Brisbane", a, b)))).toBeNull();
+  });
+});
+
+describe("laterRows: the cached file's last day", () => {
+  it("takes a match of that day the cached file does not hold, and not the one it holds", () => {
+    const fresh = csv(row(20260525, "Roland Garros", b, c, "R128"), row(20260525, "Roland Garros", a, b, "R128"));
+    expect(laterRows(cached, fresh)).toBe(csv(row(20260525, "Roland Garros", a, b, "R128")));
+  });
+});
+
+describe("topUpSeasons: what it remembers between runs", () => {
+  const LATER = new Date(NOW.getTime() + 4 * 3_600_000);
+  const grown = csv(row(20260104, "Brisbane", a, b), row(20260526, "Roland Garros", b, c, "R128"), row(20260629, "Wimbledon", a, c));
+
+  it("marks a season unfinished while its download fails, and finished once it is in", async () => {
+    const d = dir();
+    writeFileSync(join(d, "ATP_2026.csv"), cached);
+    const up = upstreamOf({ "2026.csv": grown, "2026_challenger.csv": csv(row(20260105, "Noumea", a, b)) });
+    const failing = async (url: string): Promise<string> => {
+      if (url.endsWith("2026_challenger.csv")) throw new Error("timed out");
+      return up.get(url);
+    };
+    await expect(topUpSeasons({ dir: d, now: NOW, get: failing, ...quiet })).rejects.toThrow("timed out");
+    expect(pendingTopUps(d)).toEqual(["ATP_qc_2026.csv"]); // the tour-level file is in, the lower level is not
+    await topUpSeasons({ dir: d, now: new Date(NOW.getTime() + 60_000), get: up.get, ...quiet });
+    expect(pendingTopUps(d)).toEqual([]);
+    expect(pendingTopUps(dir())).toEqual([]); // no state at all: nothing is known to be unfinished
+    // and it knows when each tour last gained rows
+    expect(lastTopUpWrite("ATP", d)).toBe(new Date(NOW.getTime() + 60_000).toISOString());
+    expect(lastTopUpWrite("WTA", d)).toBeUndefined();
+  });
+
+  it("begins no download after its time is up, and leaves the season marked unfinished", async () => {
+    const d = dir();
+    const up = upstreamOf({ "2026.csv": grown });
+    const res = await topUpSeasons({ dir: d, now: NOW, get: up.get, until: Date.now() - 1, ...quiet });
+    expect(res).toMatchObject({ fetched: [], deferred: ["ATP_2026.csv"] });
+    expect(up.asked).toEqual([TML_INDEX_URL]);
+    expect(pendingTopUps(d)).toEqual(["ATP_2026.csv"]);
+  });
+
+  it("looks at a season again when the cache no longer holds what it held, and does not take a file copied in for TML's", async () => {
+    const d = dir();
+    const up = upstreamOf({ "2026.csv": grown });
+    await topUpSeasons({ dir: d, now: NOW, get: up.get, ...quiet });                 // an empty cache: TML's copy is the season
+    writeFileSync(join(d, "ATP_2026.csv"), cached);                                   // then the June cache is copied over it
+    const again = await topUpSeasons({ dir: d, now: LATER, get: up.get, ...quiet }); // same upstream copy, another file
+    expect(again).toMatchObject({ fetched: [`${TML}/2026.csv`], replaced: ["ATP_2026.csv"] });
+    // ... and one that is no superset of the copied file is put beside it, not over it
+    const d2 = dir();
+    const other = upstreamOf({ "2026.csv": csv(row(20260104, "Brisbane", a, b), row(20260629, "Wimbledon", a, c)) });
+    await topUpSeasons({ dir: d2, now: NOW, get: other.get, ...quiet });
+    writeFileSync(join(d2, "ATP_2026.csv"), cached);
+    expect(await topUpSeasons({ dir: d2, now: LATER, get: other.get, ...quiet })).toMatchObject({ replaced: [], toppedUp: ["ATP_2026.csv"] });
+    expect(readFileSync(join(d2, "ATP_2026.csv"), "utf8")).toBe(cached);
+    // a deleted file is fetched again
+    const d3 = dir();
+    await topUpSeasons({ dir: d3, now: NOW, get: up.get, ...quiet });
+    rmSync(join(d3, "ATP_2026.csv"));
+    expect(await topUpSeasons({ dir: d3, now: LATER, get: up.get, ...quiet })).toMatchObject({ created: ["ATP_2026.csv"] });
+  });
+
+  it("replaces a file TML itself made when TML corrects a name in it, and keeps the old copy", async () => {
+    const d = dir();
+    const first = csv(row(20270104, "Brisbane", a, b), row(20270105, "Brisbane", c, b, "SF"));
+    await topUpSeasons({ dir: d, now: NOW, get: upstreamOf({ "2027.csv": first }).get, ...quiet });
+    const bea: [string, string] = ["B0BB", "Beatrice Break"];
+    const fixed = csv(row(20270104, "Brisbane", a, bea), row(20270105, "Brisbane", c, bea, "SF"), row(20270105, "Brisbane", a, c, "SF"));
+    const res = await topUpSeasons({ dir: d, now: LATER, get: upstreamOf({ "2027.csv": fixed }, "2027-01-02T01:00:00Z").get, ...quiet });
+    expect(res).toMatchObject({ replaced: ["ATP_2027.csv"], toppedUp: [] });
+    expect(readFileSync(join(d, "ATP_2027.csv"), "utf8")).toBe(fixed);
+    expect(readFileSync(join(d, "ATP_2027.csv.replaced-2027-01-02"), "utf8")).toBe(first);
+    expect(existsSync(join(d, "ATP_2027.topup.csv"))).toBe(false);
   });
 });
 
@@ -151,6 +224,39 @@ describe("a topped-up season in the corpus", () => {
       ["Brisbane", "100", "200"], ["Roland Garros", "200", "300"], ["Wimbledon", "100", "300"], ["Newport", "N0NN", "200"],
     ]);
     expect(existsSync(join(d, "ATP_2027.csv"))).toBe(false);
+  });
+
+  it("does not replay a match twice that the top-up lists under another spelling and another day", async () => {
+    const d = dir();
+    const D: [string, string] = ["400", "Daniel Merida Aguilar"], E: [string, string] = ["500", "Bu Yunchaokete"];
+    const m: [string, string] = ["M0MM", "Daniel Merida"], u: [string, string] = ["B0UU", "Yunchaokete Bu"];
+    writeFileSync(join(d, "ATP_2026.csv"), csv(
+      row(20260105, "Brisbane", D, E), row(20260525, "Roland Garros", D, E, "R32"), row(20260601, "Birmingham CH", E, D, "QF"),
+    ));
+    writeFileSync(join(d, "ATP_2026.topup.csv"), csv(
+      row(20260604, "Roland Garros", m, u, "R32"), // the cached match, by its day and in TML's spellings
+      row(20260605, "Birmingham", u, m, "QF"),     // and the Challenger one, which Sackmann calls "Birmingham CH"
+      row(20260613, "Ilkley", u, m, "QF"),         // the same two in the same round of the next event: another match
+      row(20260629, "Wimbledon", m, u, "R32"),
+    ));
+    const { rows } = await loadEloCorpus("ATP", 2026, cachedSeasons({ dir: d, offline: true }));
+    expect(rows.map((r) => `${r.tourneyDate} ${r.tourneyName} ${r.winnerId}-${r.loserId}`)).toEqual([
+      "20260105 Brisbane 400-500", "20260525 Roland Garros 400-500", "20260601 Birmingham CH 500-400",
+      "20260613 Ilkley 500-400", "20260629 Wimbledon 400-500",
+    ]);
+  });
+
+  it("takes the namesake of a player long gone for a newcomer, and knows nobody by two initials", async () => {
+    const d = dir();
+    const old: [string, string] = ["900", "Sam Old"], J: [string, string] = ["910", "J M Potro"];
+    writeFileSync(join(d, "ATP_2019.csv"), csv(row(20190107, "Brisbane", old, A)));
+    writeFileSync(join(d, "ATP_2026.csv"), csv(row(20260105, "Brisbane", A, B), row(20260112, "Adelaide", J, B)));
+    writeFileSync(join(d, "ATP_2026.topup.csv"), csv(
+      row(20260629, "Wimbledon", ["S0LD", "Sam Old"], a), // seven years after the last match of a Sam Old
+      row(20260706, "Newport", ["J0MM", "J M"], b),       // both words are in "J M Potro", and neither is a name
+    ));
+    const { rows } = await loadEloCorpus("ATP", 2026, cachedSeasons({ dir: d, offline: true }));
+    expect(rows.slice(-2).map((r) => [r.winnerId, r.loserId])).toEqual([["S0LD", "100"], ["J0MM", "200"]]);
   });
 
   it("knows a player whose name upstream shortens or turns round, when only one player fits", async () => {
