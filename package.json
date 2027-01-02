@@ -18,6 +18,7 @@
     "reindex": "tsx ingest/reindex.ts",
     "backfill-durations": "tsx ingest/backfill-durations.ts",
     "backfill-elo": "tsx ingest/backfill-elo.ts",
+    "repair-snapshots": "tsx ingest/repair-snapshots.ts",
     "elo:scatter": "tsx research/elo/parse-boards.ts && tsx research/elo/parse-yelo.ts && tsx research/elo/yelo-fit.ts ATP --scatter && tsx research/elo/yelo-fit.ts WTA --scatter && tsx research/elo/dashboard-data.ts && tsx research/points/engine.ts --emit && tsx research/elo/serve.ts",
     "elo:check-points": "tsx research/points/engine.ts --check"
   },
