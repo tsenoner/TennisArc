@@ -1,6 +1,6 @@
 // The app's single mutable state, and the questions every controller asks of it.
 import type { ColorDim } from "../color";
-import type { SeedSort } from "../derive/standings";
+import type { SeedSort, TimeMode } from "../derive/standings";
 import { applyLivePatch } from "../live";
 import type { Match, SlamIndex, Snapshot, Tour } from "../model";
 import type { Route } from "../route";
@@ -19,6 +19,7 @@ export interface AppState extends DrawRef { // year 0 = not resolved against the
   livePatch: Record<string, Record<string, Partial<Match>>>; // drawKey → matchId → live overlay
   colorDim: ColorDim;
   seedSort: SeedSort;
+  timeMode: TimeMode;       // the court-time lens: each player's time summed so far, or each match's own
   focusId: string | undefined;
   selected: Selection | undefined;
   selectedCountry: string | undefined;
@@ -32,11 +33,13 @@ export interface AppState extends DrawRef { // year 0 = not resolved against the
 }
 
 /** The view a URL asks for. The resource stays unresolved (year 0, the loading state) until the
- *  manifest can vouch for it; lens and sort were whitelisted at parse time. */
+ *  manifest can vouch for it; lens and sort were whitelisted at parse time. ?sub=match is the court-time
+ *  lens's own: under another lens it is not kept for later (resolveRoute drops it the same way). */
 export function initialState(route: Partial<Route>, theme: Theme): AppState {
+  const colorDim = route.view ?? "time";
   return {
     tour: route.tour ?? "ATP", year: 0, slam: "", index: undefined, snapshots: {}, livePatch: {},
-    colorDim: route.view ?? "time", seedSort: route.sub ?? "seed", theme,
+    colorDim, seedSort: route.sub ?? "seed", timeMode: (colorDim === "time" && route.time) || "total", theme,
     focusId: undefined, selected: undefined,
     selectedCountry: undefined, pinnedId: undefined,
     slamMenuOpen: false, helpOpen: false,

@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest";
 import { makeSyntheticSnapshot } from "./fixtures/synthetic";
 import {
   colorScale, contrast, inkOn, luminance, seedStep, seedTierColor, timeBandLabels, timeStep,
-  COLOR_DIMS, COUNTRY_HL, INK, NEUTRAL, SEED_BANDS, SEED_STEPS, TIME_BANDS, TIME_STEPS, type ArcColorInput,
+  COLOR_DIMS, COUNTRY_HL, INK, MATCH_TIME_BANDS, NEUTRAL, SEED_BANDS, SEED_STEPS, TIME_BANDS, TIME_STEPS, type ArcColorInput,
 } from "./color";
 import { cumulativeOnCourt } from "./derive/standings";
 
@@ -264,6 +264,96 @@ describe("court-time bands", () => {
       expect(timeBandLabels(tour)).toHaveLength(TIME_BANDS[tour].length + 1);
       expect(TIME_STEPS.dark).toHaveLength(TIME_BANDS[tour].length + 1);
       expect(TIME_STEPS.light).toHaveLength(TIME_BANDS[tour].length + 1);
+    }
+  });
+});
+
+describe("court time, one match at a time", () => {
+  it("men: under 1h30, then a step an hour, to 4h30 and more", () => {
+    const h = (hours: number) => timeStep(hours * 3600, "ATP", "match");
+    expect([0, 1.49, 1.5, 2.49, 2.5, 3.49, 3.5, 4.49, 4.5, 11].map(h)).toEqual([0, 0, 1, 1, 2, 2, 3, 3, 4, 4]);
+    expect(timeBandLabels("ATP", "match")).toEqual(["under 1h30", "1h30 to 2h30", "2h30 to 3h30", "3h30 to 4h30", "4h30+"]);
+  });
+  it("women: under 1h, then a step every half hour, to 2h30 and more", () => {
+    const h = (hours: number) => timeStep(hours * 3600, "WTA", "match");
+    expect([0, 0.99, 1, 1.49, 1.5, 1.99, 2, 2.49, 2.5, 5].map(h)).toEqual([0, 0, 1, 1, 2, 2, 3, 3, 4, 4]);
+    expect(timeBandLabels("WTA", "match")).toEqual(["under 1h", "1h to 1h30", "1h30 to 2h", "2h to 2h30", "2h30+"]);
+  });
+  it("has a step of the same ramp for every band, and leaves the summed bands as they are", () => {
+    for (const tour of ["ATP", "WTA"] as const) {
+      expect(MATCH_TIME_BANDS[tour]).toHaveLength(TIME_BANDS[tour].length);
+      expect(timeBandLabels(tour, "total")).toEqual(timeBandLabels(tour));
+      expect(timeStep(3 * 3600, tour, "total")).toBe(timeStep(3 * 3600, tour));
+    }
+  });
+
+  it("paints each arc by the one match its occupant played in that ring's round, in either theme", () => {
+    for (const tour of ["ATP", "WTA"] as const) {
+      const s = makeSyntheticSnapshot({ tour, drawSize: 8, seed: 1 });
+      const rounds = s.rounds.length;
+      for (const theme of ["dark", "light"] as const) {
+        const scale = colorScale("time", s, undefined, "seed", theme, "match");
+        for (const m of Object.values(s.matches)) {
+          for (const id of [m.p1!, m.p2!]) {
+            const a = arc(id, rounds - m.roundIndex);
+            expect(scale(a), `${tour} ${theme} ${m.id}`).toBe(TIME_STEPS[theme][timeStep(m.durationSec!, tour, "match")]);
+            expect(scale.pending(a)).toBe(false);
+          }
+        }
+        // the centre is the champion's: it reads as the final, the match it opens
+        const final = s.matches[`${rounds - 1}-0`];
+        expect(scale(arc(final[final.winner!]!, 0))).toBe(TIME_STEPS[theme][timeStep(final.durationSec!, tour, "match")]);
+      }
+    }
+  });
+  it("a long match after a short one is a strong arc outside a weak one: the step follows the match, not the sum", () => {
+    const s = makeSyntheticSnapshot({ tour: "ATP", drawSize: 4, seed: 1 });
+    const final = s.matches["1-0"], champ = final[final.winner!]!;
+    const first = Object.values(s.matches).find((m) => m.roundIndex === 0 && (m.p1 === champ || m.p2 === champ))!;
+    s.matches[first.id] = { ...first, durationSec: 5 * 3600 };
+    s.matches["1-0"] = { ...final, durationSec: 3600 };
+    const scale = colorScale("time", s, undefined, "seed", "dark", "match");
+    expect(scale(arc(champ, 2))).toBe(TIME_STEPS.dark[4]);
+    expect(scale(arc(champ, 1))).toBe(TIME_STEPS.dark[0]);
+    // the summed lens, on the same draw, can only climb
+    const total = colorScale("time", s);
+    expect(total(arc(champ, 1))).toBe(TIME_STEPS.dark[timeStep(6 * 3600, "ATP")]);
+  });
+  it("leaves a match with no measured time neutral: a walkover, a duration nobody has, a round not played", () => {
+    const s = makeSyntheticSnapshot({ tour: "ATP", drawSize: 8, seed: 1 });
+    const rounds = s.rounds.length;
+    const [walk, unknown] = [s.matches["0-0"], s.matches["0-1"]];
+    s.matches["0-0"] = { ...walk, status: "walkover" };            // still has a duration on it: not counted
+    s.matches["0-1"] = { ...unknown, durationSec: null };
+    const scale = colorScale("time", s, undefined, "seed", "dark", "match");
+    for (const id of [walk.p1!, walk.p2!, unknown.p1!, unknown.p2!]) {
+      expect(scale(arc(id, rounds))).toBe(NEUTRAL.dark);
+      expect(scale.pending(arc(id, rounds))).toBe(true);
+    }
+    // the one who came through the walkover played a timed match in the next round: that arc has its colour
+    const through = walk[walk.winner!]!;
+    const next = s.matches[walk.nextMatchId!];
+    expect(scale(arc(through, rounds - 1))).toBe(TIME_STEPS.dark[timeStep(next.durationSec!, "ATP", "match")]);
+    // a first-round loser has no second-round match
+    const out = unknown[unknown.winner === "p1" ? "p2" : "p1"]!;
+    expect(scale.pending(arc(out, rounds - 1))).toBe(true);
+    // a projection carries no hue; a match in play keeps a step before any time is logged
+    expect(scale.pending(arc(through, rounds - 1, true))).toBe(true);
+    expect(scale.pending(arc(walk.p1!, rounds, true, true))).toBe(false);
+  });
+  it("draws every arc of a draw in an ink that reaches 4.5:1 on its fill, as the summed lens does", () => {
+    const s = makeSyntheticSnapshot({ tour: "ATP", drawSize: 32, seed: 3 });
+    const depths = Array.from({ length: s.rounds.length + 1 }, (_, depth) => depth);
+    for (const theme of ["dark", "light"] as const) {
+      const scale = colorScale("time", s, undefined, "seed", theme, "match");
+      const known = new Set<string>([...TIME_STEPS[theme], NEUTRAL[theme]]);
+      for (const id of Object.keys(s.players)) {
+        for (const a of depths.flatMap((depth) => [arc(id, depth), arc(id, depth, true), arc(id, depth, true, true)])) {
+          const fill = scale(a);
+          expect(known.has(fill), `${theme} ${fill}`).toBe(true); // no colour the summed lens doesn't have
+          expect(contrast(INK[scale.ink(a)], fill), `${theme} ${fill}`).toBeGreaterThanOrEqual(4.5);
+        }
+      }
     }
   });
 });

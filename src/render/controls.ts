@@ -1,6 +1,6 @@
 // Page chrome: the header (which draw, which tour), and the lens switch with the key to its colours.
 import { COLOR_DIMS, SEED_BANDS, timeBandLabels, type ColorDim } from "../color";
-import type { SeedSort } from "../derive/standings";
+import type { SeedSort, TimeMode } from "../derive/standings";
 import type { SlamIndex, Tour } from "../model";
 import { availableYears, SLAM_ORDER, slamsForYear } from "../slams";
 import type { Theme } from "../theme";
@@ -88,17 +88,19 @@ export function renderLensBar(dim: ColorDim): string {
 }
 
 /** The key to the wheel's colours, heading the lens's list: every step as a swatch with its meaning in
- *  words. Court time's hours differ by tour (color.ts's TIME_BANDS), so the key prints the ones for the
- *  draw on screen. */
-export function renderLegend(dim: ColorDim, seedSort: SeedSort = "seed", hasPending = false, tour: Tour = "ATP"): string {
+ *  words. Court time's hours differ by tour and by what the lens shows (color.ts's TIME_BANDS and
+ *  MATCH_TIME_BANDS), so the key prints the ones for the draw and the mode on screen. */
+export function renderLegend(
+  dim: ColorDim, seedSort: SeedSort = "seed", hasPending = false, tour: Tour = "ATP", timeMode: TimeMode = "total",
+): string {
   const swatch = (cls: string, label: string) =>
     `<span class="legend-key"><i class="${cls}" aria-hidden="true"></i>${label}</span>`;
   // Early in a slam the wheel is mostly "not played yet" outlines: name them so the scaffold doesn't
   // read as a gap. Every lens has the pending tier: projections carry no hue anywhere.
   const pending = hasPending ? swatch("legend-pending", "Not played yet") : "";
   const key = dim === "time"
-    ? `<span class="sr-only">Hours on court so far: </span>` +
-      timeBandLabels(tour).map((label, i) => swatch(`legend-step t${i + 1}`, i ? label : sentence(label))).join("")
+    ? `<span class="sr-only">${timeMode === "match" ? "Length of each match" : "Hours on court so far"}: </span>` +
+      timeBandLabels(tour, timeMode).map((label, i) => swatch(`legend-step t${i + 1}`, i ? label : sentence(label))).join("")
     : dim === "seed"
       ? `<span class="legend-key">${seedSort === "elo" ? "Elo rank" : "Seed"}</span>` +
         SEED_BANDS.map((band) => swatch(`legend-step s${band.step + 1}`, band.label)).join("")
