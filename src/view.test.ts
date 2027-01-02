@@ -200,6 +200,9 @@ describe("while there is no draw to show", () => {
     const html = renderPlaceholder({ ...failed, archived: new Set([ARCHIVED_INDEX]) }).regions.chart;
     expect(html).toContain("Live data is unreachable, and the archived copy doesn’t have this draw.");
     expect(html).toContain('data-action="retry"');
+    // a draw the archive does list (the view is resolved) whose file didn't load is the plain failure
+    expect(renderPlaceholder({ ...failed, year: 2026, archived: new Set([ARCHIVED_INDEX]) }).regions.chart)
+      .toContain("The draw didn’t load. Check your connection, then try again.");
   });
 
   it("says which draw is loading", () => {

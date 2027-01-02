@@ -3,7 +3,7 @@ import { dataHost, fetchIndex, fetchSnapshot, type DataSource } from "../api";
 import { fetchLive, overlayLive, samePatch } from "../live";
 import { otherTour, type LiveRecord } from "../model";
 import { pickSlam, statusFor } from "../slams";
-import { ARCHIVED_INDEX, currentSnap, drawKey, isArchivedView, isLiveView, type AppState, type DrawRef } from "./state";
+import { ARCHIVED_INDEX, currentSnap, drawKey, isLiveView, type AppState, type DrawRef } from "./state";
 import { whileVisible } from "./timers";
 
 const SNAPSHOT_POLL_MS = 90_000;
@@ -87,22 +87,22 @@ export function createDataLoop(
     if (pending) return pending;
     const p = (async () => {
       const got = await (takeEarly(key) ?? fetchSnapshot(d.tour, d.year, d.slam));
-      const fresh = got?.data;
       const onScreen = drawKey(state) === key;
       const prev = state.snapshots[key];
-      if (!fresh) {
+      if (!got) {
         // only a view with nothing to show degrades to the Retry state — a failed background
         // refresh of an already-rendered draw keeps the (stale) bracket on screen, and an
         // error already on screen must not be rebuilt by every failed poll tick
         if (onScreen && !prev && !state.loadFailed) { state.loadFailed = true; draw(); }
         return false;
       }
+      const fresh = got.data;
       // Never let an older payload replace newer data: api.ts falls back to the stale origin
       // seed on a transient outage, and raw CDN edges can disagree within their TTL — either
       // would flip live scores backwards for a tick.
       const regressed = prev != null && Date.parse(fresh.generatedAt) < Date.parse(prev.generatedAt);
       const wasArchived = state.archived.has(key);
-      if (!regressed) { state.snapshots[key] = fresh; noteSource(key, got!.source); }
+      if (!regressed) { state.snapshots[key] = fresh; noteSource(key, got.source); }
       if (state.refreshFailed === key) state.refreshFailed = undefined; // data arrived — the chip's failure note is stale
       if (onScreen) {
         lastLoadMs = Date.now();
@@ -132,29 +132,31 @@ export function createDataLoop(
 
   // The live feed failing is silent by nature: the 30-minute scores stay on screen under a "live" draw.
   // So the reads are counted, per view, and past a blip the page says what it is showing.
-  let misses = 0, missesOf = "";
+  const misses = new Map<string, number>(); // by draw: leaving a view and coming back must not restart its count
   /** One live-score read for the draw `key` came back: answered or not. Returns whether the screen has
    *  to change: the notice appeared (and the last live scores, now of unknown age, were let go of, so
    *  what is shown is what the notice says) or cleared. Reads for a view since left are dropped. */
   const noteLive = (key: string, answered: boolean): boolean => {
     if (key !== drawKey(state)) return false;
-    if (missesOf !== key) { missesOf = key; misses = 0; }
-    misses = answered ? 0 : misses + 1;
-    const down = misses > LIVE_MISSES_ALLOWED;
+    const n = answered ? 0 : (misses.get(key) ?? 0) + 1;
+    misses.set(key, n);
+    const down = n > LIVE_MISSES_ALLOWED;
     if (down === (state.liveDown === key)) return false;
     state.liveDown = down ? key : undefined;
     if (down) delete state.livePatch[key];
     return true;
   };
-  /** Read the live scores of the draw on screen; null for no answer, whatever the reason. */
-  const readLive = (): Promise<LiveRecord[] | null> => fetchLive(state.tour, state.slam).catch(() => null);
+  /** Every live-score read ends here, answered (`records`) or not (null): it is counted, and an answer
+   *  is stored. Returns whether the screen has to change. */
+  const takeLive = (key: string, records: LiveRecord[] | null): boolean => {
+    const noted = noteLive(key, records != null);
+    return (records != null && storeOverlay(key, records)) || noted;
+  };
 
   const loadLive = async (): Promise<void> => {
     if (!currentSnap(state)) return; // nothing to join against yet
     const key = drawKey(state);
-    const records = await readLive();
-    const noted = noteLive(key, records != null);
-    if ((records && storeOverlay(key, records)) || noted) draw();
+    if (takeLive(key, await fetchLive(state.tour, state.slam))) draw();
   };
 
   // Fetch the live overlay ALONGSIDE the snapshot and fold it into the FIRST paint. The two are
@@ -166,7 +168,7 @@ export function createDataLoop(
   const firstPaint = async (): Promise<void> => {
     if (!isLiveView(state)) { await load(state); return; }
     const key = drawKey(state);
-    const live = readLive();
+    const live = fetchLive(state.tour, state.slam);
     // Armed HERE, beside the fetch it is capping, so it burns down DURING the snapshot round-trip:
     // the worst case is max(snapshot, cap), not snapshot + cap.
     let capTimer = 0;
@@ -174,13 +176,10 @@ export function createDataLoop(
     await load(state, true);
     const records = await Promise.race([live, cap]);
     clearTimeout(capTimer);
-    if (records) { noteLive(key, true); storeOverlay(key, records); }
+    if (records) takeLive(key, records);
     draw(); // the deferred snapshot paint, overlay included
     // Cap expired: keep the ORIGINAL request rather than firing a second one at the same endpoint.
-    if (!records) void live.then((late) => {
-      const noted = noteLive(key, late != null);
-      if ((late && storeOverlay(key, late)) || noted) draw();
-    });
+    if (!records) void live.then((late) => { if (takeLive(key, late)) draw(); });
   };
 
   // Live polling: while the manifest says the viewed slam is in play, refetch on a fixed tick. An idle
@@ -191,10 +190,9 @@ export function createDataLoop(
   // the notice goes on its own once the data host answers (the foot's own tick repaints it, app.ts).
   whileVisible(SNAPSHOT_POLL_MS, signal, () => {
     const status = statusFor(state.index, state);
-    const archived = state.year > 0 && isArchivedView(state);
-    if (status !== "live" && status !== "upcoming" && !archived) return;
-    void refreshIndex();
-    if (status === "live" || archived) void load(state);
+    // Each is asked for only when it is the one that can have moved: the manifest, the draw.
+    if (status === "live" || status === "upcoming" || state.archived.has(ARCHIVED_INDEX)) void refreshIndex();
+    if (status === "live" || (state.year > 0 && state.archived.has(drawKey(state)))) void load(state);
   });
   whileVisible(OVERLAY_POLL_MS, signal, () => { if (isLiveView(state)) void loadLive(); });
 

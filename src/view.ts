@@ -88,8 +88,9 @@ export const renderPlaceholder = (state: AppState): View => ({
   regions: {
     header: renderHeader(state),
     chart: state.loadFailed
-      ? `<div class="loading load-error"><p role="alert">${state.archived.has(ARCHIVED_INDEX)
-          // the manifest came from the archive and the draw the address names is not in it (app.ts bootstrap)
+      ? `<div class="loading load-error"><p role="alert">${!state.year && state.archived.has(ARCHIVED_INDEX)
+          // the manifest came from the archive and the draw the address names is not in it (app.ts bootstrap
+          // left the view unresolved); a draw the archive lists whose file didn't load is the plain failure
           ? "Live data is unreachable, and the archived copy doesn’t have this draw. Try again in a moment."
           : "The draw didn’t load. Check your connection, then try again."}</p>` +
         `<button class="btn retry" data-action="retry">Try again</button></div>`
