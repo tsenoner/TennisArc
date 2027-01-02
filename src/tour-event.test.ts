@@ -162,6 +162,20 @@ describe.each([["32 lines, 4 byes", sheet32, 32, 4], ["64 lines, 8 byes", sheet6
     }
   });
 
+  it("calls neither of a bye's two lines pending, in any lens, and paints the player's own without a time", () => {
+    for (const m of byesOf(s)) {
+      const [own, ghost] = nodeAt(tree, matchNodeId(tree, m.id))!.children;
+      for (const dim of ["time", "seed", "country"] as const) {
+        const paint = colorScale(dim, s);
+        expect([paint.pending(own), paint.pending(ghost)]).toEqual([false, false]);
+      }
+      expect(colorScale("time", s)(own)).toBe(NEUTRAL.dark); // no time in a round that was not played
+    }
+    // and an open slot of a draw under way still is
+    const early = makeSyntheticTourSnapshot({ tour: "ATP", drawSize: lines, byes, completedRounds: 1 });
+    expect(colorScale("seed", early).pending(buildSunburst(early))).toBe(true);
+  });
+
   it("explains a bye as no match at all, should anything ask", () => {
     const m = byesOf(s)[0];
     expect(matchInsight(s, m, NOW)).toMatchObject({

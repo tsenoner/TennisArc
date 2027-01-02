@@ -4,9 +4,10 @@ import { fromSide, openSlotName } from "../derive/insight";
 import { birthFacts, surfaceElo, surname, surnameOf } from "../derive/player";
 import { formatScheduled } from "../derive/schedule";
 import type { PlayerTime } from "../derive/standings";
-import { ENTRY_WORDS, isBye, isInProgress, isUpcoming, type Match, type Snapshot } from "../model";
+import { ENTRY_WORDS, isInProgress, isUpcoming, type Match, type Snapshot } from "../model";
 import { cardHead, escapeHtml, flagImg, formatDuration, seedTag, sentence } from "./html";
 import { SHARE_BUTTON, SHARE_NOTE } from "./share";
+import { isBye } from "../model";
 
 /** Everything the hover layer needs to name anyone on the wheel, fixed when the wheel is drawn. */
 export interface CardModel {

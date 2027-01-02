@@ -14,7 +14,7 @@ import {
 import { sofascoreMatchUrl } from "./deeplink";
 import { flagAssetUrl } from "./flags";
 import { isTick, layout, type LayoutArc } from "./layout";
-import { isBye, type Match, type Snapshot } from "./model";
+import { isBye, winnerId, type Match, type Snapshot } from "./model";
 import { renderControls, renderLegend, renderLensBar } from "./render/controls";
 import { icon, NEW_TAB } from "./render/html";
 import { renderMatchCard } from "./render/match";
@@ -34,16 +34,14 @@ export interface View { title: string; regions: Record<Region, string>; card: Ca
  *  on-arc tags always agree. `wheelPx` is the side of the square the wheel is drawn in, as it is on screen. */
 export function renderView(state: AppState, snap: Snapshot, nowMs: number, wheelPx: number): View {
   const nowSec = Math.floor(nowMs / 1000);
+  state = byeAsPlayer(state, snap);
   const time = timeOnCourt(snap);
   const tree = buildSunburst(snap);
   const arcs = layout(tree, wheelPx / 2 - 2, state.focusId); // 2px: room for the selected match's outline (.arc-sel)
   const color = colorScale(state.colorDim, snap, state.selectedCountry, state.seedSort, state.theme);
-  const picked = (state.selected && snap.matches[state.selected.matchId]) || null;
-  // A bye is no match to put on a card: whoever asks for one (a link, a press) gets the player it lets through.
-  const match = picked && isBye(picked) ? null : picked;
+  const match = (state.selected && snap.matches[state.selected.matchId]) || null;
   const focus = state.focusId ? nodeAt(tree, state.focusId) : undefined;
-  const pin = state.pinnedId ?? (picked && isBye(picked) ? picked.p1 ?? picked.p2 : null);
-  const pinned = pin && snap.players[pin] ? pin : null;
+  const pinned = state.pinnedId && snap.players[state.pinnedId] ? state.pinnedId : null;
   const wheel = renderSunburst(arcs, color, wheelPx, {
     labels: wheelLabels(state, snap, tree, nowSec),
     rings: ringLabels(arcs, snap),
@@ -58,18 +56,19 @@ export function renderView(state: AppState, snap: Snapshot, nowMs: number, wheel
       card: match ? matchCard(state.focusId, snap, tree, match, nowSec)
         : pinned ? renderPlayerCard(snap, pinned, time.get(pinned), nowSec) : "",
       list: listLead(state, snap, nowSec) +
-        // (a bye is not "not played yet", neither its empty line nor its player's own: the key names that
-        // only where a real slot is open)
-        renderLegend(state.colorDim, state.seedSort, arcs.some((a) => !byeOf(snap, a) && color.pending(a)), timeBandsOf(snap)) +
-        lensList(state, snap, time, pinned),
+        renderLegend(state.colorDim, state.seedSort, arcs.some(color.pending), timeBandsOf(snap)) + lensList(state, snap, time, pinned),
       foot: renderFooter(state, snap, nowMs),
     },
     card: { snap, tree, nowSec, pinned, match, outline: outlineOf(tree, match) },
   };
 }
 
-/** Whether an arc is one of a bye's two lines: the empty one, or the player's own first-round arc. */
-const byeOf = (snap: Snapshot, a: LayoutArc): boolean => !!a.bye || (a.opens === a.matchId && !!snap.matches[a.matchId] && isBye(snap.matches[a.matchId]));
+/** A bye is no match to put on a card: whoever asks for one (a link, a press) gets the player it lets through,
+ *  unless a player is picked already. */
+function byeAsPlayer(state: AppState, snap: Snapshot): AppState {
+  const picked = state.selected && snap.matches[state.selected.matchId];
+  return picked && isBye(picked) ? { ...state, selected: undefined, pinnedId: state.pinnedId ?? winnerId(picked) ?? undefined } : state;
+}
 
 /** A match on the wheel is its two players, side by side in its round's ring: their arcs. */
 const outlineOf = (tree: SunNode, match: Match | null): string[] =>

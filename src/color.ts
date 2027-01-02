@@ -1,4 +1,4 @@
-import { bestOfSets, type Snapshot, type Tour } from "./model";
+import { bestOfSets, isBye, winnerId, type Snapshot, type Tour } from "./model";
 import type { Theme } from "./theme";
 import { nationOf } from "./derive/player";
 import { cumulativeOnCourt, eloRank, eloTop, type SeedSort } from "./derive/standings";
@@ -92,12 +92,14 @@ export function inkOn(fill: string): Ink {
 
 /** The per-arc inputs a colour function reads: who occupies the arc, which ring (depth) it is,
  *  and whether the arc is a projection (no decided result feeding it yet). */
-export interface ArcColorInput { occupant: string | null; depth: number; projected: boolean; live?: boolean; suspended?: boolean; }
+export interface ArcColorInput { occupant: string | null; depth: number; projected: boolean; live?: boolean; suspended?: boolean; bye?: string; }
 /** Maps an arc to a fill. Every lens exposes `pending`: arcs with nothing DECIDED to colour
  *  (unknown occupant, pure projection, or zero court time on the Time lens). They get the NEUTRAL grey,
  *  and the legend names it. A projection is a guess, so it never carries a
  *  lens hue forward — the one exception is an in-play (live/suspended) arc, which is happening,
- *  not forecast. `ink` says which of the two INK colours text on that arc's fill should use. */
+ *  not forecast. A bye's two lines (the empty one, and the first-round arc of the player beside it) are
+ *  never pending: nothing is to be decided on them, so the key must not call them "not played yet".
+ *  `ink` says which of the two INK colours text on that arc's fill should use. */
 export interface ColorFn {
   (arc: ArcColorInput): string;
   pending(arc: ArcColorInput): boolean;
@@ -112,9 +114,12 @@ const undecided = (a: ArcColorInput): boolean => !a.occupant || (a.projected && 
 export function colorScale(dim: ColorDim, s: Snapshot, selectedCountry?: string, seedSort: SeedSort = "seed", theme: Theme = "dark"): ColorFn {
   const neutral = NEUTRAL[theme];
   // Pending arcs are neutral scaffold in every lens, so `paint` only ever sees a non-null occupant.
+  const rounds = s.rounds.length;
+  const through = new Set(Object.values(s.matches).filter(isBye).map(winnerId));
+  const byeLine = (a: ArcColorInput): boolean => !!a.bye || (a.depth === rounds && !!a.occupant && through.has(a.occupant));
   const lens = (paint: (a: ArcColorInput) => string, pending = undecided): ColorFn => {
     const fill = (a: ArcColorInput): string => (pending(a) ? neutral : paint(a));
-    return Object.assign(fill, { pending, ink: (a: ArcColorInput) => inkOn(fill(a)) });
+    return Object.assign(fill, { pending: (a: ArcColorInput) => pending(a) && !byeLine(a), ink: (a: ArcColorInput) => inkOn(fill(a)) });
   };
 
   if (dim === "time") {
