@@ -1,5 +1,6 @@
 // Small HTML building blocks shared by every renderer.
 import { flagAssetUrl, flagEmoji } from "../flags";
+import { ENTRY_WORDS, type EntryType } from "../model";
 
 /** Escape text that may contain user/player data before embedding in HTML. */
 export function escapeHtml(s: string): string {
@@ -7,6 +8,9 @@ export function escapeHtml(s: string): string {
     ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c] as string),
   );
 }
+
+/** Words with their first letter raised, to open a line or stand alone. */
+export const sentence = (words: string): string => words.charAt(0).toUpperCase() + words.slice(1);
 
 /** Seconds → "45m" or "2h41" (hours + zero-padded minutes). */
 export function formatDuration(sec: number): string {
@@ -64,8 +68,19 @@ export const fitName = (full: string, short: string, shorter = ""): string =>
     : `<span class="nm fit" data-short="${escapeHtml(short)}">`) +
   `<span class="nm-full">${escapeHtml(full)}</span></span>`;
 
-/** The seed that follows a name; "" for the unseeded. */
-export const seedTag = (seed: number | null | undefined): string => (seed != null ? ` <span class="seed">${seed}</span>` : "");
+/** A word or sign that stands for a longer one, which is its accessible name (and its tooltip, given one). */
+export const mark = (cls: string, name: string, text = "", title = ""): string =>
+  `<span class="${cls}" role="img" aria-label="${name}"${title && ` title="${title}"`}>${text}</span>`;
+
+/** What follows a name: the seed, or for an unseeded player how they got into the draw (Q, WC, LL…), which
+ *  a draw sheet prints in the same place. "" for a direct entrant. Either way it says what it is to a screen
+ *  reader: a bare number is not a seed, and the code is shorthand. */
+export function seedTag(who: { seed: number | null; entry: EntryType } | null | undefined): string {
+  if (!who) return "";
+  if (who.seed != null) return ` <span class="seed"><span class="sr-only">seed </span>${who.seed}</span>`;
+  const words = who.entry && ENTRY_WORDS[who.entry];
+  return words ? ` ${mark("seed", words, who.entry!, sentence(words))}` : "";
+}
 
 /** A card's top line: what it is about (`title` and `extra` are HTML) and the ✕ that puts it away. */
 export const cardHead = (title: string, about: "match" | "player", extra = ""): string =>

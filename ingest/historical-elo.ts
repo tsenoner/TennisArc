@@ -175,9 +175,10 @@ const freshState = (name: string, seed: number): RatingState => ({
 /**
  * Incremental surface-aware Elo. Each `update(row)` applies an overall update to both players (each
  * side using its OWN dynamic K from its own prior count) and, if the surface is known, a separate
- * same-surface update with separate per-surface counts. Walkovers/retirements are real results —
- * Sackmann lists a winner, so they move ratings like any other win. The optional `config` controls how
- * a new entrant's seed is assigned on first appearance (default: 1500 for every debut).
+ * same-surface update with separate per-surface counts. The engine rates EVERY row it is handed: which
+ * results count is decided before it (elo-rows.ts drops walkovers from the corpus, and the replay below
+ * leaves retirements out of a board frozen before TA began counting them). The optional `config` controls
+ * how a new entrant's seed is assigned on first appearance (default: 1500 for every debut).
  */
 export class EloEngine {
   readonly players = new Map<string, RatingState>();
@@ -308,10 +309,17 @@ export interface ComputedRatings {
  *  fullKey is ambiguous and BOTH get dropped, leaving a current top player with no Elo in the snapshot. */
 export const AMBIGUITY_DOMINANCE = 4;
 
+/** Era-gate retirements by the SNAPSHOT date: a board frozen before the spring-2025 recompute excludes RET
+ *  (TA's recompute was retroactive). When retEraStart is unset, retirements count always (legacy). */
+const countsRetirements = (config: EloConfig, cutoffDate: number): boolean =>
+  config.retEraStart === undefined || cutoffDate >= config.retEraStart;
+
 /**
  * Compute frozen ratings as of `cutoffDate` from rows ALREADY in `sortEloRows` order: feed every row
  * with `tourneyDate < cutoffDate` (strict) into a fresh engine, then resolve per-surface values.
- * The backfill pre-sorts each tour's rows once and reuses this across ~113 snapshots.
+ * One cutoff costs one replay; for many cutoffs over the same rows use {@link computeRatingsAtCutoffs}.
+ * This stays a replay of its own, and not the one-cutoff case of the sweep, because it is the reference
+ * the sweep is tested against.
  */
 export function computeRatingsAsOfSorted(
   sortedRows: EloMatchRow[],
@@ -319,15 +327,68 @@ export function computeRatingsAsOfSorted(
   config: EloConfig = DEFAULT_ELO_CONFIG,
 ): ComputedRatings {
   const engine = new EloEngine(config);
-  // Era-gate retirements by the SNAPSHOT date: a board frozen before the spring-2025 recompute excludes RET
-  // (TA's recompute was retroactive). When retEraStart is unset, retirements count always (legacy).
-  const countRet = config.retEraStart === undefined || cutoffDate >= config.retEraStart;
+  const countRet = countsRetirements(config, cutoffDate);
   for (const row of sortedRows) {
     if (row.tourneyDate >= cutoffDate) continue;
     if (!countRet && isRetirement(row)) continue;
     engine.update(row);
   }
+  return extractRatings(engine, cutoffDate, config);
+}
 
+/**
+ * Frozen ratings at EVERY date in `cutoffs` from one replay of the rows, yielded in ascending cutoff order
+ * (duplicates once). Each table is exactly what {@link computeRatingsAsOfSorted} returns for that cutoff:
+ * the rows before a cutoff are a prefix of the rows before the next one, so the engine only ever has to
+ * move forward, and reading a table out of it changes nothing in it.
+ *
+ * The cutoff reaches the result in two ways. Whether retirements count depends on it, and that changes
+ * which rows are REPLAYED, so the cutoffs before `retEraStart` and those from it on each get a replay of
+ * their own: two at most, whatever the number of cutoffs. The absence dock and its COVID suspension are
+ * judged at the cutoff too, but only when a table is read out, so they need no replay.
+ *
+ * A generator, because a table holds every player the tour has ever had: the caller uses one and lets it go.
+ */
+export function* computeRatingsAtCutoffs(
+  sortedRows: EloMatchRow[],
+  cutoffs: Iterable<number>,
+  config: EloConfig = DEFAULT_ELO_CONFIG,
+): Generator<[cutoffDate: number, ratings: ComputedRatings]> {
+  const ascending = [...new Set(cutoffs)].sort((a, b) => a - b);
+  const firstWithRet = ascending.findIndex((cutoff) => countsRetirements(config, cutoff));
+  const split = firstWithRet === -1 ? ascending.length : firstWithRet;
+  yield* sweep(sortedRows, ascending.slice(0, split), config, false);
+  yield* sweep(sortedRows, ascending.slice(split), config, true);
+}
+
+/** One forward replay, stopping at each of the ascending `cutoffs` to read the ratings out. */
+function* sweep(
+  sortedRows: EloMatchRow[],
+  cutoffs: number[],
+  config: EloConfig,
+  countRet: boolean,
+): Generator<[number, ComputedRatings]> {
+  if (!cutoffs.length) return;
+  const engine = new EloEngine(config);
+  let next = 0;
+  let lastDate = 0;
+  for (const row of sortedRows) {
+    // A row out of date order would be played into tables it has no part in, and nothing would show it.
+    if (row.tourneyDate < lastDate) throw new Error("computeRatingsAtCutoffs needs rows in sortEloRows order");
+    lastDate = row.tourneyDate;
+    while (row.tourneyDate >= cutoffs[next]) {
+      yield [cutoffs[next], extractRatings(engine, cutoffs[next], config)];
+      if (++next === cutoffs.length) return;
+    }
+    if (!countRet && isRetirement(row)) continue;
+    engine.update(row);
+  }
+  for (; next < cutoffs.length; next++) yield [cutoffs[next], extractRatings(engine, cutoffs[next], config)];
+}
+
+/** Read the ratings as of `cutoffDate` out of an engine that has replayed every row before it. Changes
+ *  nothing in the engine, so a sweep can go on replaying afterwards. */
+function extractRatings(engine: EloEngine, cutoffDate: number, config: EloConfig): ComputedRatings {
   const byId = new Map<string, ComputedElo>();
   // Per fullKey, keep the dominant id's rating + its match count + the runner-up's count. A name shared
   // by two ids resolves to the dominant record when it clearly outweighs the other (a phantom/duplicate);

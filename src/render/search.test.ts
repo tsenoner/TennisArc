@@ -64,6 +64,12 @@ describe("findPlayers", () => {
     expect(marked(s, "luk")).toEqual(["Łuk"]);
   });
 
+  it("shows how an unseeded player got in where a seed would be", () => {
+    const s = named();
+    Object.assign(s.players.p0, { seed: null, entry: "WC" });
+    const html = renderOptions(findPlayers(s, s.players.p0.name, ALL).hits, s.rounds.length, 0);
+    expect(html).toContain('<span class="seed" role="img" aria-label="wild card" title="Wild card">WC</span>');
+  });
   it("finds a seed by its number, and only that seed", () => {
     const big = named(64);
     const twelfth = Object.values(big.players).find((p) => p.seed === 12)!;
@@ -222,7 +228,7 @@ describe("the search's markup", () => {
     const html = renderOptions(findPlayers(s, "cob", ALL).hits, s.rounds.length, 0);
     expect(html).not.toContain("<img src=x");
     expect(html).toContain("&lt;img src=x onerror=alert(1)&gt;");
-    const odd = renderOptions([{ id: `"><i>`, name: "A", country: "", seed: null, alive: true, reached: 0, marks: [] }], 3, -1);
+    const odd = renderOptions([{ id: `"><i>`, name: "A", country: "", seed: null, entry: null, alive: true, reached: 0, marks: [] }], 3, -1);
     expect(odd).toContain('data-player="&quot;&gt;&lt;i&gt;"');
   });
 

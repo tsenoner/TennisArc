@@ -9,8 +9,8 @@ const base: MatchInsight = {
   roundName: "Final", surface: "Clay", status: "finished", winner: "p1",
   score: [{ p1: 4, p2: 6 }, { p1: 7, p2: 6, tb: 7, tb2: 5 }, { p1: 6, p2: 3 }],
   durationSec: 11760, durationProvisional: false,
-  p1: { id: "a", name: "Carlos Alcaraz", short: "Alcaraz", country: "ESP", seed: 2 },
-  p2: { id: "b", name: "Jannik Sinner", short: "Sinner", country: "ITA", seed: 1 },
+  p1: { id: "a", name: "Carlos Alcaraz", short: "Alcaraz", country: "ESP", seed: 2, entry: null },
+  p2: { id: "b", name: "Jannik Sinner", short: "Sinner", country: "ITA", seed: 1, entry: null },
   badges: ["From a set down", "1 tiebreak"], favourite: { side: "p2", pct: 65 }, upset: true,
   aces: [9, 12], doubleFaults: [3, 2], scheduled: null, live: null,
 };
@@ -45,7 +45,7 @@ describe("renderMatchCard — the scoreboard", () => {
     expect(name.querySelector<HTMLElement>(".fit")!.dataset.short).toBe("Alcaraz");
   });
   it("gives a family name of several parts a third form, the scoreboard's, for a row that holds neither", () => {
-    const el = card({ p2: { id: "b", name: "Alejandro Davidovich Fokina", short: "Davidovich Fokina", country: "ESP", seed: 22 } });
+    const el = card({ p2: { id: "b", name: "Alejandro Davidovich Fokina", short: "Davidovich Fokina", country: "ESP", seed: 22, entry: null } });
     const [one, two] = rows(el).map((r) => r.querySelector<HTMLElement>("button.mc-name")!);
     expect({ ...two.querySelector<HTMLElement>(".fit > .fit-less")!.dataset }).toEqual({ short: "Davidovich Fokina", shorter: "D-Fokina" });
     expect(two.querySelector<HTMLElement>(".fit")!.dataset.short).toBeUndefined(); // one place for the short form, not two
@@ -53,7 +53,7 @@ describe("renderMatchCard — the scoreboard", () => {
     expect(one.querySelector(".fit-less")).toBeNull();                              // "Alcaraz" has nothing shorter
   });
   it("makes each name a way to that player; an open slot is only text", () => {
-    const el = card({ p2: { id: null, name: "To be decided", short: "To be decided", country: "", seed: null }, winner: null, status: "scheduled", score: null });
+    const el = card({ p2: { id: null, name: "To be decided", short: "To be decided", country: "", seed: null, entry: null }, winner: null, status: "scheduled", score: null });
     expect(rows(el)[0].querySelector("button")!.dataset.player).toBe("a");
     expect(rows(el)[1].querySelector("button")).toBeNull();
     expect(rows(el)[1].textContent).toContain("To be decided");
@@ -216,10 +216,26 @@ describe("renderMatchCard — a match that wasn't played out", () => {
   });
 });
 
+describe("renderMatchCard — how an unseeded player got in", () => {
+  it("prints the draw sheet's code after the name, with its meaning in words", () => {
+    const el = card({ p2: { id: "b", name: "Jannik Sinner", short: "Sinner", country: "ITA", seed: null, entry: "Q" } });
+    const [seeded, qualifier] = rows(el).map((r) => r.querySelector<HTMLElement>(".seed")!);
+    expect(seeded.textContent).toBe("seed 2");
+    expect(seeded.hasAttribute("aria-label")).toBe(false);
+    expect(qualifier.textContent).toBe("Q");
+    expect(qualifier.getAttribute("aria-label")).toBe("qualifier");
+    expect(qualifier.title).toBe("Qualifier");
+  });
+  it("prints nothing for a direct entrant", () => {
+    const el = card({ p2: { id: "b", name: "Jannik Sinner", short: "Sinner", country: "ITA", seed: null, entry: null } });
+    expect(rows(el)[1].querySelector(".seed")).toBeNull();
+  });
+});
+
 describe("renderMatchCard — a player who isn't known yet", () => {
   it("says where they come from, as text and never as a person to open", () => {
     const el = card({ status: "scheduled", winner: null, score: null, durationSec: null, favourite: null, upset: false, badges: [],
-      p2: { id: null, name: "Winner of Zverev v Fritz", short: "Winner of Zverev v Fritz", country: "", seed: null } });
+      p2: { id: null, name: "Winner of Zverev v Fritz", short: "Winner of Zverev v Fritz", country: "", seed: null, entry: null } });
     const open = rows(el)[1];
     expect(open.querySelector(".mc-name.mc-open")!.textContent).toBe("Winner of Zverev v Fritz");
     expect(open.querySelector("button, img")).toBeNull();

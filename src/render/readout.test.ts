@@ -99,7 +99,7 @@ describe("renderPlayerCard", () => {
   it("names an undecided match's state, and where an unknown rival comes from", () => {
     const s = snap(1), sf = s.matches["1-0"], me = sf.p1!;
     Object.assign(sf, { status: "live", score: [{ p1: 4, p2: 3 }] });
-    expect(road(s, me)[0].said).toMatch(new RegExp(`^SF \\| against ${name(s, sf.p2).split(" ").pop()}( \\d+)? \\| Live 4-3$`));
+    expect(road(s, me)[0].said).toMatch(new RegExp(`^SF \\| against ${name(s, sf.p2).split(" ").pop()}( seed \\d+)? \\| Live 4-3$`));
     Object.assign(sf, { status: "suspended" });
     expect(road(s, me)[0].said).toMatch(/\| Suspended 4-3$/);
     // the rival's slot empties: the row says which match fills it, as the match card does
@@ -115,6 +115,13 @@ describe("renderPlayerCard", () => {
     Object.assign(s.players[id], { seed: null, ranking: null, elo: undefined, birthdate: null });
     const html = renderPlayerCard(s, id, undefined, NOW);
     for (const label of ["Seed", "Ranking", "Elo", "On court", "Age"]) expect(html).not.toContain(`<dt>${label}`);
+  });
+  it("says in words how an unseeded player got in, and never beside a seed", () => {
+    const s = snap(0), id = s.matches["0-0"].p1!;
+    Object.assign(s.players[id], { seed: null, entry: "LL" });
+    expect(renderPlayerCard(s, id, undefined, NOW)).toContain("<dt>Entry</dt><dd>Lucky loser</dd>");
+    Object.assign(s.players[id], { seed: 5 });
+    expect(renderPlayerCard(s, id, undefined, NOW)).not.toContain("<dt>Entry");
   });
   it("offers Share under their matches, with a place beside it to say what happened", () => {
     const s = snap(), html = renderPlayerCard(s, s.matches["0-0"].p1!, undefined, NOW);
