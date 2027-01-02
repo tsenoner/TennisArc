@@ -8,6 +8,7 @@ import {
   resolveSurfaceElo,
   EloEngine,
   computeRatingsAsOfSorted,
+  computeRatingsAtCutoffs,
   openGapDock,
   applyHistoricalElo,
   activeLayoffDays,
@@ -354,5 +355,104 @@ describe("on-return dock + combine-and-differential", () => {
     const s = e.players.get("1")!;
     expect(s.clusterDays).toBe(activeLayoffDays(20200601, 20230601)); // reset, NOT cumulative (121 + gap)
     expect(s.clusterDock).toBeGreaterThan(100); // a full fresh dock (curve caps at 150 for this long gap)
+  });
+});
+
+describe("computeRatingsAtCutoffs — many cutoffs from one replay", () => {
+  const RET_ERA = 20250418;
+  // A floor below the 1500 seed, so that layoff docks really fire on this small field.
+  const dock: LayoffDock = {
+    triggerDays: 56, minPenalty: 100, maxPenalty: 150, maxDays: 365, ratingFloor: 1400, recoveryMatches: 20,
+    recoveryMult: 1.5, comebackResetYears: 2, suspendFrom: 20200301, suspendTo: 20211231,
+  };
+  const cfg: EloConfig = { seedFor: (level) => (level === "C" ? 1300 : 1500), dock, retEraStart: RET_ERA };
+
+  /** Eight seasons of weekly matches among twelve players, some of them away for months: one over the COVID
+   *  suspension, one back after an in-season break, one twice within two years, one gone for good. Every
+   *  seventh match ends in a retirement. Seeded, so the corpus is the same on every run. */
+  const corpus = ((): EloMatchRow[] => {
+    let state = 20260102;
+    const rand = (n: number): number => {
+      state = (Math.imul(state, 1103515245) + 12345) & 0x7fffffff;
+      return state % n;
+    };
+    const away: Record<string, [from: number, to: number][]> = {
+      p0: [[20200201, 20220301]],
+      p1: [[20230401, 20230901]],
+      p2: [[20240601, 99999999]],
+      p3: [[20220401, 20220801], [20230501, 20230901]],
+    };
+    const plays = (id: string, date: number): boolean => !(away[id] ?? []).some(([from, to]) => date >= from && date < to);
+    const surfaces = ["Hard", "Clay", "Grass", null] as const;
+    const out: EloMatchRow[] = [];
+    for (let year = 2019; year <= 2026; year++) {
+      for (let month = 1; month <= (year === 2026 ? 6 : 11); month++) {
+        for (const day of [1, 8, 15, 22]) {
+          const date = year * 10000 + month * 100 + day;
+          const field = Array.from({ length: 12 }, (_, i) => `p${i}`).filter((id) => plays(id, date));
+          for (let n = 0; n < 3; n++) {
+            const w = field[rand(field.length)];
+            const l = field[rand(field.length)];
+            if (w === l) continue;
+            out.push(row({
+              tourneyDate: date, winnerId: w, loserId: l, winnerName: `Player ${w}`, loserName: `Player ${l}`,
+              surface: surfaces[rand(4)], level: rand(5) === 0 ? "C" : "A", round: ["R32", "QF", "F"][rand(3)],
+              score: out.length % 7 === 0 ? "6-3 2-1 RET" : "6-4 6-4",
+            }));
+          }
+        }
+      }
+    }
+    return sortEloRows(out);
+  })();
+
+  // Given out of order and with a repeat: before the first row, on a row's own date, inside the COVID
+  // suspension, two between the same pair of rows, either side of the retirement era, after the last row.
+  const cutoffs = [
+    20250901, 20181231, 20230620, 20190108, 20300101, 20200615, 20210910, 20230621, 20240905,
+    RET_ERA - 1, RET_ERA, 20260630, 20230620,
+  ];
+  const ascending = [...new Set(cutoffs)].sort((a, b) => a - b);
+
+  it("gives, for each cutoff, exactly the table a replay of its own gives", () => {
+    const swept = new Map(computeRatingsAtCutoffs(corpus, cutoffs, cfg));
+    expect([...swept.keys()]).toEqual(ascending);
+    for (const cutoff of ascending) {
+      const alone = computeRatingsAsOfSorted(corpus, cutoff, cfg);
+      const got = swept.get(cutoff)!;
+      expect(got).toEqual(alone);
+      // The players' order decides which of two same-name ids is met first, so it has to agree as well.
+      expect([...got.byId.keys()]).toEqual([...alone.byId.keys()]);
+      expect([...got.byName.keys()]).toEqual([...alone.byName.keys()]);
+    }
+  });
+
+  it("is put to the test by this corpus: retirements, docks and the suspension all change a table", () => {
+    const at = (cutoff: number, config: EloConfig) => computeRatingsAsOfSorted(corpus, cutoff, config).byId;
+    // Before the era retirements are left out, from it on they count: the two replays really differ.
+    expect(at(RET_ERA - 1, cfg)).not.toEqual(at(RET_ERA - 1, { ...cfg, retEraStart: undefined }));
+    expect(at(RET_ERA, cfg)).toEqual(at(RET_ERA, { ...cfg, retEraStart: undefined }));
+    // The dock moves ratings, and a board inside the suspension is read out differently.
+    expect(at(20240905, cfg)).not.toEqual(at(20240905, { ...cfg, dock: undefined }));
+    expect(at(20210910, cfg)).not.toEqual(at(20210910, { ...cfg, dock: { ...dock, suspendFrom: undefined } }));
+  });
+
+  it("agrees with a replay per cutoff when retirements always count (no era in the config)", () => {
+    const always: EloConfig = { ...cfg, retEraStart: undefined };
+    for (const [cutoff, got] of computeRatingsAtCutoffs(corpus, cutoffs, always)) {
+      expect(got).toEqual(computeRatingsAsOfSorted(corpus, cutoff, always));
+    }
+  });
+
+  it("yields nothing for no cutoffs, and an empty table for an empty corpus", () => {
+    expect([...computeRatingsAtCutoffs(corpus, [], cfg)]).toEqual([]);
+    const [[cutoff, empty]] = [...computeRatingsAtCutoffs([], [20240101], cfg)];
+    expect(cutoff).toBe(20240101);
+    expect(empty.byId.size).toBe(0);
+  });
+
+  it("refuses rows that are not in replay order, which it could not replay in one pass", () => {
+    const backwards = [row({ tourneyDate: 20240201 }), row({ tourneyDate: 20240101 })];
+    expect(() => [...computeRatingsAtCutoffs(backwards, [20250101], cfg)]).toThrow("sortEloRows order");
   });
 });
