@@ -89,9 +89,27 @@ describe("qualifyingFor", () => {
     const rows = parseQualifyingCsv(tml([
       { event: "Halle", round: "Q1", w: "Ann Archer", l: "Bea Bond" }, { event: "Halle", round: "Q2", w: "Ann Archer", l: "Cy Cole" },
     ]));
-    const q = qualifyingFor(rows, draw([entrant("7", "Ann Archer", { entry: "Q" })], { slam: "halle", name: "Halle" }))!;
+    const q = qualifyingFor(rows, draw([entrant("7", "Ann Archer", { entry: "Q" })], { slam: "halle", name: "Halle", tier: "250" }))!;
     expect(q.map((m) => [m.round, m.rounds])).toEqual([[1, 2], [2, 2]]);
     expect(qualifyingSummary(q)).toBe("2 matches over 2 rounds, 1 qualifiers (1 found in the draw), 0 lucky losers");
+  });
+
+  it("never takes the round a Grand Slam has reached for its final one: three rounds, and nobody has qualified before the third", () => {
+    const rows = parseQualifyingCsv(tml([{ round: "Q1", w: "Alison Van Uytvanck", l: "Bea Bond" }, { round: "Q2", w: "Alison Van Uytvanck", l: "Cy Cole" }]));
+    const q = qualifyingFor(rows, draw([entrant("3", "A. van Uytvanck")]))!;
+    expect(q.map((m) => [m.round, m.rounds])).toEqual([[1, 3], [2, 3]]);
+    expect(q.map((m) => m.winner.id)).toEqual([null, null]); // the looser match is for a qualifier, and she is not one yet
+    expect(qualifyingSummary(q)).toBe("2 matches over 3 rounds, 0 qualifiers (0 found in the draw), 0 lucky losers");
+  });
+
+  it("keeps nothing of another event until the file shows it is over", () => {
+    const halle = draw([], { slam: "halle", name: "Halle", tier: "250" });
+    const q1: Row[] = [{ event: "Halle", round: "Q1", w: "Ann Archer", l: "Bea Bond" }, { event: "Halle", round: "Q1", w: "Dee Dunn", l: "Eve Ellis" }];
+    expect(qualifyingFor(parseQualifyingCsv(tml(q1)), halle)).toBeUndefined(); // one round: the first of two, or all there is
+    const half: Row[] = [...q1, { event: "Halle", round: "Q2", w: "Ann Archer", l: "Cy Cole" }];
+    expect(qualifyingFor(parseQualifyingCsv(tml(half)), halle)).toBeUndefined(); // Dee has a second round still to play
+    const done: Row[] = [...half, { event: "Halle", round: "Q2", w: "Dee Dunn", l: "Fay Ford" }];
+    expect(qualifyingFor(parseQualifyingCsv(tml(done)), halle)!.map((m) => m.rounds)).toEqual([2, 2, 2, 2]);
   });
 
   it("gives a seed with a bye only the rounds they played", () => {
@@ -136,7 +154,7 @@ describe("qualifyingFor", () => {
   describe("names the sources spell differently", () => {
     const final = (w: string, wIoc = "USA"): Row[] => [{ round: "Q1", w, l: "Bea Bond", wIoc }, { round: "Q2", w, l: "Cy Cole", wIoc }];
     const idOf = (rows: Row[], players: Player[]): (string | null)[] =>
-      qualifyingFor(parseQualifyingCsv(tml(rows)), draw(players))!.map((m) => m.winner.id);
+      qualifyingFor(parseQualifyingCsv(tml(rows)), draw(players, { tier: "250" }))!.map((m) => m.winner.id); // a finished event of two rounds
 
     it("accents, hyphens and the order of the words", () => {
       expect(idOf(final("Felix Auger Aliassime"), [entrant("1", "Félix Auger-Aliassime")])).toEqual(["1", "1"]);

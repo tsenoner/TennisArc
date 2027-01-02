@@ -1,4 +1,4 @@
-import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rename, stat, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import type { Tour } from "../src/model";
 import { parseQualifyingCsv, qualifyingFor, qualifyingSummary, type QualifyingRow } from "./qualifying";
@@ -15,19 +15,28 @@ import { fetchQualifyingCsv } from "./sources";
 const CACHE_DIR = resolve(process.cwd(), "ingest/.cache/qualifying");
 const seasons = new Map<string, Promise<QualifyingRow[] | null>>();
 
-/** A past season's file no longer changes. This season's gains events as they are played, so a copy of it
- *  is good for a day: at most one request per tour and day, however often the script runs. */
+/** A past season's file no longer changes, once it was fetched after that season ended. This season's gains
+ *  events as they are played, so a copy of it is good for a day: at most one request per tour and day,
+ *  however often the script runs. A request that failed is remembered for a day too (an empty file): the
+ *  women's source has ended, and asking for a year it will never have every half hour helps nobody. */
 const DAY_MS = 86_400_000;
 
 async function seasonCsv(tour: Tour, year: number): Promise<string> {
   const path = resolve(CACHE_DIR, `${tour}_${year}.csv`);
-  const age = await stat(path).then((f) => Date.now() - f.mtimeMs, () => null);
-  const fresh = age != null && (year < new Date().getUTCFullYear() || age < DAY_MS);
-  const cached = fresh ? await readFile(path, "utf8").catch(() => null) : null;
-  if (cached) return cached;
-  const csv = await fetchQualifyingCsv(tour, year);
+  const file = await stat(path).catch(() => null);
+  const fresh = !!file && (Date.now() - file.mtimeMs < DAY_MS || file.mtimeMs >= Date.UTC(year + 1, 0, 1));
+  if (fresh) {
+    const cached = await readFile(path, "utf8");
+    if (!cached) throw new Error("not there when last asked for, less than a day ago");
+    return cached;
+  }
   await mkdir(CACHE_DIR, { recursive: true });
-  await writeFile(path, csv);
+  // written beside the file and moved into place: a run that is cut off leaves no half file to be read later
+  const keep = async (text: string): Promise<void> => { await writeFile(`${path}.part`, text); await rename(`${path}.part`, path); };
+  const csv = await fetchQualifyingCsv(tour, year).catch(async (err) => { await keep(""); throw err; });
+  // an answer that is not the file (an error page sent as 200) is not kept as the file
+  if (!csv.split("\n", 1)[0].includes("tourney_name")) { await keep(""); throw new Error("the answer is not a results file"); }
+  await keep(csv);
   return csv;
 }
 

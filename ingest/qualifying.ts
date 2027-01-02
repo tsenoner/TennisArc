@@ -1,4 +1,4 @@
-import type { Player, QualifyingMatch, QualifyingSide, SetScore, Snapshot } from "../src/model";
+import { tierOf, type Player, type QualifyingMatch, type QualifyingSide, type SetScore, type Snapshot } from "../src/model";
 import { TOURNEY, fullKey, nameTokens, sigKey } from "../src/names";
 import { MAX_SANE_SEC } from "./durations";
 
@@ -120,7 +120,17 @@ export function qualifyingFor(rows: QualifyingRow[], snapshot: Snapshot): Qualif
   const names = eventNames(snapshot);
   const own = rows.filter((r) => names.has(r.tourney)).sort((a, b) => a.round - b.round);
   if (!own.length) return undefined;
-  const rounds = Math.max(...own.map((r) => r.round));
+  // How many rounds the event plays is not the highest round the file has so far: while a qualifying is
+  // being played that would call its first round the final one, and its winners qualifiers. A Grand Slam
+  // plays three, so what has been played is kept under that number, and only a winner of the third round
+  // has qualified. Any other event is kept once the file shows it is over (two rounds or more, and every
+  // winner of a round in the next one), and not at all before: its number of rounds is only known then.
+  const played = Math.max(...own.map((r) => r.round));
+  const inRound = (n: number): Set<string> => new Set(own.filter((r) => r.round === n).flatMap((r) => [r.winner.name, r.loser.name]));
+  const over = played >= 2 && own.every((r) => r.round === played || inRound(r.round + 1).has(r.winner.name));
+  const slam = tierOf(snapshot.tournament) === "slam";
+  if (!slam && !over) return undefined;
+  const rounds = slam ? Math.max(3, played) : played;
 
   const { players } = snapshot;
   const field = new Map<string, { qualified: boolean; country: string }>();
