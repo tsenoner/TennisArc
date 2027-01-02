@@ -143,7 +143,8 @@ for (const screen of ALL_SCREENS) {
       // The rail is full of years: as many as its line holds, with the latest, the one chosen, against its
       // end and whole. On the wide panel that is a dozen seasons one press away.
       const rail = await railNow(page);
-      expect(rail.whole, `years whole in sight on a rail ${rail.width}px wide that has room for ${rail.held} of ${rail.all}`).toBeGreaterThanOrEqual(Math.min(rail.held, rail.all));
+      // (the chosen year is set larger than the rest, and in a wide font takes the room of one more)
+      expect(rail.whole, `years whole in sight on a rail ${rail.width}px wide that has room for ${rail.held} of ${rail.all}`).toBeGreaterThanOrEqual(Math.min(rail.held, rail.all) - 1);
       expect(rail.atEnd, `the rail is at its end with the latest year, ${YEAR}, chosen`).toBe(true);
       expect(rail.empty, "pixels of the rail that hold no year, with the latest year chosen").toBeLessThanOrEqual(1);
       if (SCREENS[screen].width >= 752) expect(rail.whole, "years whole in sight on the rail of the wide panel").toBeGreaterThanOrEqual(12);

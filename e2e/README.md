@@ -163,7 +163,10 @@ browser's step of the keyboard test and its state of the walk were written the n
 none of them has been run against a deliberate break of `src/` yet ("Adding or changing a check" asks for
 one per check). Until that is done they are only known to pass and to report the faults listed with the
 pull request. The breaks recorded further down that name the draw menu or a year step in the header were
-made against the picker the browser replaced.
+made against the picker the browser replaced. One of its checks has been tried since: with the rail given
+back half a rail of empty room at each end (the chosen year always centred), "the year rail steps through
+the seasons" failed on all nine screens in words ("years whole in sight on a rail 212px wide that has room
+for 4 of 18": 2).
 
 Left open, in plain words. Each was tried as a break of the app and went unseen, or was measured.
 
