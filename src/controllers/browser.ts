@@ -22,11 +22,23 @@ export function createBrowser(
   let view: BrowserView = "season", tour: Tour = "ATP", year = 0, tier: TierFilter = "all";
   const $ = <T extends HTMLElement = HTMLElement>(sel: string) => host.querySelector<T>(sel);
 
-  /** Bring the chosen year to the middle of the rail. At once: the rail is drawn anew with every choice, and
-   *  a smooth scroll on a new element starts from its beginning in WebKit, sweeping the whole history past. */
-  function centreYear(): void {
+  /** Keep the chosen year in view on a rail that is full of years: in the middle while there are years on
+   *  both sides to fill it, and against the end it belongs to when it is the latest or the oldest (the rail
+   *  never scrolls past its years, so no half of it stands empty). At once: the rail is drawn anew with
+   *  every choice, and a smooth scroll on a new element starts from its beginning in WebKit, sweeping the
+   *  whole history past. */
+  function placeYear(): void {
     const rail = $(".tb-rail"), on = $('.tb-year[aria-checked="true"]');
-    if (rail && on) rail.scrollLeft = on.offsetLeft - (rail.clientWidth - on.offsetWidth) / 2; // the rail is the years' offset parent
+    if (!rail || !on) return;
+    const middle = on.offsetLeft - (rail.clientWidth - on.offsetWidth) / 2; // the rail is the years' offset parent
+    rail.scrollLeft = Math.max(0, Math.min(rail.scrollWidth - rail.clientWidth, middle));
+    markEdges(rail);
+  }
+  /** Which ends of the rail have years out of sight: those fade out (browser.css), an end that is reached
+   *  does not, so the latest year is never dimmed for a year that does not exist. */
+  function markEdges(rail: HTMLElement): void {
+    rail.classList.toggle("more-before", rail.scrollLeft > 1);
+    rail.classList.toggle("more-after", rail.scrollLeft < rail.scrollWidth - rail.clientWidth - 1);
   }
 
   /** Draw it again after a choice, with focus on the control that made it: `focusKey` names it (Safari does
@@ -39,7 +51,7 @@ export function createBrowser(
       index: state.index, view, tour, year, tier, here: state,
       href: (d) => buildRoute({ ...d, view: state.colorDim, sub: state.seedSort }),
     });
-    centreYear();
+    placeYear();
     const to = (held && $(`[data-fk="${held}"]:not([disabled])`)) || $('[data-fk="year"]') || $(".tb-body");
     to?.focus({ preventScroll: true });
   }
@@ -113,6 +125,13 @@ export function createBrowser(
   };
   host.addEventListener("wheel", ownScroll, { passive: false, signal });
   host.addEventListener("touchmove", ownScroll, { passive: false, signal });
+
+  // the rail moved by hand (a scroll does not bubble: it is caught on its way down)
+  host.addEventListener("scroll", (e) => {
+    if (e.target instanceof HTMLElement && e.target.matches(".tb-rail")) markEdges(e.target);
+  }, { capture: true, passive: true, signal });
+  // a rail that changes width (a phone turned) holds another number of years: the chosen one is placed again
+  window.addEventListener("resize", () => { if (state.browserOpen) placeYear(); }, { signal });
 
   host.addEventListener("keydown", (e) => {
     if (!state.browserOpen) return;

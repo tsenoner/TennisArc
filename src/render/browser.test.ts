@@ -30,6 +30,7 @@ describe("dateRange", () => {
   it("writes both months when the event runs across two", () => {
     expect(dateRange("2026-06-29", "2026-07-12")).toBe("29 Jun – 12 Jul");
     expect(dateRange("2026-12-28", "2027-01-03")).toBe("28 Dec – 3 Jan");
+    expect(dateRange("2026-09-30", "2026-10-06")).toBe("30 Sep – 6 Oct"); // never "Sept": the same in every engine
   });
   it("writes one day for a first day alone, or a one-day event", () => {
     expect(dateRange("2026-01-12")).toBe("12 Jan");

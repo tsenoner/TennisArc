@@ -1,6 +1,6 @@
 // The tournament browser: every draw the app holds, as a season's calendar and as the Grand Slams' roll of
 // champions. Pure: a model in, the dialog's HTML out (controllers/browser.ts owns what is open and chosen).
-import { shortSurname, nameCode, surname } from "../derive/player";
+import { formatBirthday, shortSurname, nameCode, surname } from "../derive/player";
 import { lazyFormat } from "../derive/schedule";
 import { tierOf, type AvailableSlam, type SlamIndex, type Tier, type Tour } from "../model";
 import { availableYears, missingSlam, slamsForYear, startDay, tourEventsForYear, type SlamSlot } from "../slams";
@@ -24,9 +24,10 @@ export interface BrowserModel {
 
 // Days and months as the rest of the app writes them (en-GB: "12 Jan"). A manifest's days are calendar days
 // at the venue, so they are read in UTC and never move with the viewer's zone.
-const DAY = lazyFormat({ day: "numeric", month: "short", timeZone: "UTC" }), MONTH = lazyFormat({ month: "long", timeZone: "UTC" });
+// The short month is the app's own table, not the engine's: "Sept" in Chromium is "Sep" in WebKit.
+const MONTH = lazyFormat({ month: "long", timeZone: "UTC" });
 const utc = (iso: string): Date => new Date(`${iso}T00:00:00Z`);
-const day = (iso: string): string => DAY.format(utc(iso));
+const day = formatBirthday; // "12 Jan" from an ISO day, read in UTC
 const monthName = (iso: string): string => MONTH.format(utc(iso));
 
 /** "12–18 Jan", or "29 Jun – 12 Jul" across two months; the first day alone when the last isn't known. */
@@ -61,8 +62,9 @@ const press = (what: string, value: string, label: string, on: boolean): string 
 
 // ---- the season ----
 
-/** The year rail: every year with a draw on one line, oldest first, the chosen one in the middle
- *  (controllers/browser.ts scrolls it there). One tab stop: the arrow keys, Home and End move the choice. */
+/** The year rail: every year with a draw on one line, oldest first, as many as the line holds, the chosen
+ *  one kept in view (controllers/browser.ts scrolls it there). One tab stop: the arrow keys, Home and End
+ *  move the choice. */
 function yearRail(years: number[], year: number): string {
   const at = years.indexOf(year);
   const step = (dir: "left" | "right", to: number | undefined) =>

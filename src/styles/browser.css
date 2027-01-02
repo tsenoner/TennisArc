@@ -16,15 +16,18 @@
 /* ---- the year rail: the season's year picker ---- */
 .tb-years { flex: none; display: flex; align-items: center; gap: 2px; padding: 0 8px 8px; border-bottom: 1px solid var(--hairline); }
 .tb-step { flex: none; }
+/* As many years as the line holds: a dozen on the wide panel. The rail ends where its years end, so the
+   latest year stands against its right edge with the years before it filling the line. */
 .tb-rail { position: relative; flex: 1; min-width: 0; display: flex; align-items: center; gap: 2px; overflow-x: auto;
   overscroll-behavior: contain; scroll-snap-type: x proximity; scrollbar-width: none;
-  /* the line of years runs on under both edges */
-  -webkit-mask-image: linear-gradient(90deg, transparent, #000 40px, #000 calc(100% - 40px), transparent);
-  mask-image: linear-gradient(90deg, transparent, #000 40px, #000 calc(100% - 40px), transparent); }
+  /* the line of years runs on under an edge that has more of them (controllers/browser.ts says which) */
+  --before: 0px; --after: 0px;
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 var(--before), #000 calc(100% - var(--after)), transparent);
+  mask-image: linear-gradient(90deg, transparent, #000 var(--before), #000 calc(100% - var(--after)), transparent); }
+.tb-rail.more-before { --before: 32px; }
+.tb-rail.more-after { --after: 32px; }
 .tb-rail::-webkit-scrollbar { display: none; }
-/* half a rail of room at each end, so the first and the last year can stand in the middle too */
-.tb-rail::before, .tb-rail::after { content: ""; flex: none; width: 50%; }
-.tb-year { flex: none; scroll-snap-align: center; min-width: 56px; height: var(--tap); padding: 0 10px; border-radius: calc(var(--r-m) - 2px);
+.tb-year { flex: none; scroll-snap-align: center; min-width: 48px; height: var(--tap); padding: 0 6px; border-radius: calc(var(--r-m) - 2px);
   color: var(--dim); font-size: var(--fs-s); font-weight: 500; font-variant-numeric: tabular-nums; }
 .tb-year.decade { color: var(--text); font-weight: 700; }   /* something to steer by in a long history */
 .tb-year[aria-checked="true"] { background: var(--on); color: var(--on-ink); font-size: var(--fs-m); font-weight: 700; }

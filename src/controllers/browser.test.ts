@@ -259,6 +259,78 @@ describe("choosing inside it", () => {
   });
 });
 
+// jsdom lays nothing out, so the rail is given a size here: years 48px wide and 2px apart on a line that
+// holds six of them, which is what the controller reads to place the chosen year.
+describe("the rail's place", () => {
+  const YEAR = 48, GAP = 2, RAIL = 6 * (YEAR + GAP) - GAP;
+  const years = availableYears(seasonIndex(), "ATP").reverse();
+  const FULL = years.length * (YEAR + GAP) - GAP, END = FULL - RAIL;
+  const sized = <K extends "offsetLeft" | "offsetWidth" | "clientWidth" | "scrollWidth">(prop: K, of: (el: HTMLElement) => number) =>
+    vi.spyOn(HTMLElement.prototype, prop, "get").mockImplementation(function (this: HTMLElement) { return of(this); });
+  beforeEach(() => {
+    sized("offsetLeft", (el) => (el.matches(".tb-year") ? years.indexOf(Number(el.dataset.year)) * (YEAR + GAP) : 0));
+    sized("offsetWidth", (el) => (el.matches(".tb-year") ? YEAR : 0));
+    sized("clientWidth", (el) => (el.matches(".tb-rail") ? RAIL : 0));
+    sized("scrollWidth", (el) => (el.matches(".tb-rail") ? FULL : 0));
+    browser.toggle();
+  });
+  afterEach(() => vi.restoreAllMocks());
+  const rail = () => $(".tb-rail");
+  const more = () => ["more-before", "more-after"].filter((c) => rail().classList.contains(c)).join(" ");
+  /** Where the chosen year's middle is on the rail's line, from its left edge. */
+  const middleOfChosen = () => years.indexOf(Number(chosenYear())) * (YEAR + GAP) + YEAR / 2 - rail().scrollLeft;
+
+  it("the latest year stands against the end of a full rail: no half of it is left empty", () => {
+    expect(chosenYear()).toBe("2026");
+    expect(rail().scrollLeft).toBe(END);                    // as far as the rail goes, and no further
+    expect(middleOfChosen()).toBe(RAIL - YEAR / 2);         // the last year, whole, at the right edge
+    expect(more()).toBe("more-before");                     // years run on to the left only
+  });
+  it("a year with years on both sides to fill the rail stands in its middle", () => {
+    press($('.tb-year[data-year="2017"]'));
+    expect(middleOfChosen()).toBe(RAIL / 2);
+    expect(more()).toBe("more-before more-after");
+  });
+  it("the oldest year stands against the start", () => {
+    press($(`.tb-year[data-year="${years[0]}"]`));
+    expect(rail().scrollLeft).toBe(0);
+    expect(middleOfChosen()).toBe(YEAR / 2);
+    expect(more()).toBe("more-after");
+  });
+  it("a year near an end stays whole in view, as near the middle as the end allows", () => {
+    press($(`.tb-year[data-year="${years[1]}"]`));
+    expect(rail().scrollLeft).toBe(0);
+    press($(`.tb-year[data-year="${years[years.length - 2]}"]`));
+    expect(rail().scrollLeft).toBe(END);
+  });
+  it("a rail moved by hand fades the ends that have years out of sight", () => {
+    rail().scrollLeft = 0;
+    rail().dispatchEvent(new Event("scroll"));
+    expect(more()).toBe("more-after");
+    rail().scrollLeft = 100;
+    rail().dispatchEvent(new Event("scroll"));
+    expect(more()).toBe("more-before more-after");
+  });
+  it("a rail that changes width places the chosen year again (a phone turned)", () => {
+    rail().scrollLeft = 0; // as a narrower rail leaves it: the latest year out of sight
+    window.dispatchEvent(new Event("resize"));
+    expect(rail().scrollLeft).toBe(END);
+    expect(more()).toBe("more-before");
+    browser.toggle();
+    expect(() => window.dispatchEvent(new Event("resize"))).not.toThrow(); // closed: nothing to place
+  });
+  it("a tour with fewer years than the rail holds is not scrolled or faded at all", () => {
+    ac.abort(); document.body.replaceChildren();
+    const index = seasonIndex();
+    index.slams = index.slams.filter((s) => s.year >= 2024);
+    mount(index);
+    vi.spyOn(HTMLElement.prototype, "scrollWidth", "get").mockImplementation(function (this: HTMLElement) { return this.matches(".tb-rail") ? RAIL : 0; });
+    browser.toggle();
+    expect(rail().scrollLeft).toBe(0);
+    expect(more()).toBe("");
+  });
+});
+
 describe("the keyboard", () => {
   beforeEach(() => browser.toggle());
   const years = availableYears(seasonIndex(), "ATP").reverse();

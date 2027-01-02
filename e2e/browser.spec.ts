@@ -30,18 +30,39 @@ const focus = (page: Page): Promise<{ inside: boolean; on: string }> => page.eva
   return { inside: !!el?.closest(".tb"), on: el ? window.e2e.label(el) : "nothing" };
 });
 
-/** How far the middle of the chosen year is from the middle of the rail, in pixels. */
-const offCentre = (page: Page): Promise<number> => page.evaluate(() => {
-  const rail = document.querySelector(".tb-rail")!.getBoundingClientRect();
-  const on = document.querySelector('.tb-year[aria-checked="true"]')!.getBoundingClientRect();
-  return Math.round(Math.abs(on.left + on.width / 2 - (rail.left + rail.width / 2)));
+/** Where the chosen year stands on the rail, and what the rail shows round it. */
+const railNow = (page: Page) => page.evaluate(() => {
+  const rail = document.querySelector<HTMLElement>(".tb-rail")!, box = rail.getBoundingClientRect();
+  const years = [...rail.querySelectorAll<HTMLElement>(".tb-year")].map((y) => y.getBoundingClientRect());
+  const on = rail.querySelector('.tb-year[aria-checked="true"]')!.getBoundingClientRect();
+  const end = rail.scrollWidth - rail.clientWidth;
+  return {
+    // how far the chosen year's middle is right (+) or left (-) of the rail's
+    off: Math.round(on.left + on.width / 2 - (box.left + box.width / 2)),
+    cut: Math.round(Math.max(box.left - on.left, on.right - box.right, 0)),
+    atStart: rail.scrollLeft <= 1, atEnd: rail.scrollLeft >= end - 1,
+    // room on the line that holds no year, at either end of it
+    empty: Math.round(Math.max(years[0].left - box.left, 0) + Math.max(box.right - years[years.length - 1].right, 0)),
+    whole: years.filter((y) => y.left >= box.left - 0.5 && y.right <= box.right + 0.5).length,
+    held: Math.floor((box.width + 2) / (years[0].width + 2)), // years of this size the line has room for
+    all: years.length, width: Math.round(box.width),
+  };
 });
-/** The rail has one year chosen, it is `year`, and it stands in the middle of the rail (a step is seen to
+/** The rail has one year chosen, it is `year`, and it is in view on a rail full of years: in the middle of
+ *  it, or as near the middle as the end of the years allows, with no room left empty (a step is seen to
  *  move there, so it is waited for). */
 async function chosen(page: Page, year: number, after: string): Promise<void> {
   await expect(checked(page), `years the rail shows as chosen, after ${after}`).toHaveCount(1);
   await expect(checked(page), `the year the rail shows as chosen, after ${after}`).toHaveAttribute("data-year", String(year));
-  await expect.poll(() => offCentre(page), { message: `pixels the chosen year is from the middle of the rail, after ${after}` }).toBeLessThanOrEqual(3);
+  await expect.poll(async () => {
+    const r = await railNow(page);
+    return [
+      r.cut && `${r.cut}px of the chosen year are outside the rail`,
+      r.empty > 1 && r.all > r.held && `${r.empty}px of the rail hold no year, with ${r.all - r.whole} years out of sight`,
+      r.off > 3 && !r.atEnd && `the chosen year is ${r.off}px right of the middle and the rail can still move on`,
+      r.off < -3 && !r.atStart && `the chosen year is ${-r.off}px left of the middle and the rail can still move back`,
+    ].filter(Boolean).join("; ");
+  }, { message: `what is wrong with the place of the chosen year on the rail, after ${after}` }).toBe("");
 }
 
 /** Everything that is scrolled behind the browser: the page, the stage and the side column. */
@@ -62,7 +83,7 @@ for (const screen of ALL_SCREENS) {
       await expect(dialog, "the browser's name").toHaveAttribute("aria-label", "Tournaments");
       await expect(page.locator("#app"), "the page behind the open browser can't be pressed or read (inert)").toHaveAttribute("inert", "");
       await expect(page.locator(TITLE), "the draw's title says the browser is open").toHaveAttribute("aria-expanded", "true");
-      // the season view, at the year of the draw on screen, which stands in the middle of the rail
+      // the season view, at the year of the draw on screen, which is in view on the rail
       await expect(page.locator('[data-tb="view"][aria-pressed="true"]'), "the view the browser opens with").toHaveAttribute("data-view", "season");
       await expect(page.locator('[data-tb="tour"][aria-pressed="true"]'), "the tour the browser opens with").toHaveAttribute("data-tour", TOUR);
       await chosen(page, YEAR, "opening the browser");
@@ -119,6 +140,13 @@ for (const screen of ALL_SCREENS) {
       expect(new Set(months).size, "each month heads the season once").toBe(months.length);
       await expect(page.locator(".tb-slams > li"), "the four Grand Slams of the season").toHaveCount(4);
       await expect(on, `"Next year" in the latest year, ${YEAR}: nothing to step to`).toBeDisabled();
+      // The rail is full of years: as many as its line holds, with the latest, the one chosen, against its
+      // end and whole. On the wide panel that is a dozen seasons one press away.
+      const rail = await railNow(page);
+      expect(rail.whole, `years whole in sight on a rail ${rail.width}px wide that has room for ${rail.held} of ${rail.all}`).toBeGreaterThanOrEqual(Math.min(rail.held, rail.all));
+      expect(rail.atEnd, `the rail is at its end with the latest year, ${YEAR}, chosen`).toBe(true);
+      expect(rail.empty, "pixels of the rail that hold no year, with the latest year chosen").toBeLessThanOrEqual(1);
+      if (SCREENS[screen].width >= 752) expect(rail.whole, "years whole in sight on the rail of the wide panel").toBeGreaterThanOrEqual(12);
 
       // the chips: one tier alone, and all of them again
       for (const tier of ["1000", "500", "250"] as const) {
@@ -157,6 +185,9 @@ for (const screen of ALL_SCREENS) {
         await chosen(page, year, `${key} on the rail`);
         await expect(checked(page), `keyboard focus on the chosen year, after ${key} on the rail`).toBeFocused();
         await expect(page.locator(".tb-slams"), `the Grand Slams shown after ${key} on the rail`).toHaveAttribute("aria-label", `Grand Slams, ${year}`);
+        // a step that has nowhere to go can't be pressed: Previous at the oldest year, Next at the latest
+        await expect(back, `"Previous year" after ${key} on the rail, at ${year}`).toBeEnabled({ enabled: year !== YEARS[0] });
+        await expect(on, `"Next year" after ${key} on the rail, at ${year}`).toBeEnabled({ enabled: year !== YEAR });
       }
       await expect(page.locator('.tb-year[tabindex="0"]'), "years of the rail the Tab key stops at").toHaveCount(1);
       await expect(rows, `tournaments listed for ${YEAR}, back at the latest year`).toHaveCount(EVENTS.length);
