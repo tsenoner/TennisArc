@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { joinLive, overlayLive, applyLivePatch, fetchLive, fetchPbp, samePatch } from "./live";
+import { joinLive, applyLivePatch, fetchLive, fetchPbp, samePatch } from "./live";
 import { match as entityMatch, player as entity } from "./fixtures/entities";
 import type { LiveRecord, Match, Player, Snapshot } from "./model";
 
@@ -15,10 +15,13 @@ const rec = (o: Partial<LiveRecord> & Pick<LiveRecord, "home" | "away" | "stage"
   id: "x", setsWon: [0, 0], sets: [], ...o,
 });
 
+/** The patch alone, for the cases that are about what lands on the match. */
+const overlayLive = (...args: Parameters<typeof joinLive>): Record<string, Partial<Match>> => joinLive(...args).patch;
+
 afterEach(() => vi.restoreAllMocks());
 
-describe("overlayLive", () => {
-  it("joins by surname-pair and overlays a live score, oriented to p1/p2", () => {
+describe("joinLive", () => {
+  it("joins on the pair of players and overlays a live score, oriented to p1/p2", () => {
     const s = snap("ATP", [player("a", "Taylor Fritz"), player("b", "Alexander Zverev")], [match("0-0", "a", "b")]);
     // Flashscore lists Zverev as home, Fritz as away → must orient to p1=Fritz(a)
     const r = rec({ id: "x", home: "Zverev A.", away: "Fritz T.", stage: 2, setsWon: [0, 1], sets: [[4, 6], [2, 3]] });
@@ -90,7 +93,7 @@ describe("overlayLive", () => {
     const s = snap("ATP", [player("a", "Daniil Medvedev"), player("b", "Holger Rune")], [match("0-0", "a", "b")]);
     expect(overlayLive(s, [rec({ home: "Medvedev D.", away: "Rune H.", stage: 1 })])).toEqual({});
   });
-  it("drops ambiguous surname-pairs rather than mis-joining", () => {
+  it("drops a record two matches answer to rather than mis-joining", () => {
     const s = snap("ATP",
       [player("a", "Taylor Fritz"), player("b", "Alexander Zverev"), player("c", "Tommy Fritz"), player("d", "Andrey Zverev")],
       [match("0-0", "a", "b"), match("0-1", "c", "d")]);

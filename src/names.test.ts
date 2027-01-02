@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { flashNameMatch, fullKey, nameTokens, pairKey, parseFlashName, sigKey, TOURNEY } from "./names";
+import { flashNameMatch, fullKey, nameTokens, pairKey, parseFlashName, parseFullName, sigKey, TOURNEY } from "./names";
 
 describe("nameTokens", () => {
   it("lowercases, strips accents, and splits on spaces and hyphens", () => {
@@ -64,7 +64,7 @@ describe("parseFlashName", () => {
 });
 
 describe("flashNameMatch", () => {
-  const grade = (flash: string, full: string): number => flashNameMatch(parseFlashName(flash)!, full);
+  const grade = (flash: string, full: string): number => flashNameMatch(parseFlashName(flash)!, parseFullName(full));
 
   it("grades the plain shapes as a full match", () => {
     expect(grade("Fritz T.", "Taylor Fritz")).toBe(3);

@@ -1,7 +1,7 @@
 import { isPlaceholderPlayer } from "./model";
 import type { CurrentGame, LiveRecord, Match, SetScore, Snapshot, Tour } from "./model";
 import { tryFetch } from "./api";
-import { flashNameMatch, fullNameTokens, parseFlashName } from "./names";
+import { flashNameMatch, parseFlashName, parseFullName } from "./names";
 import { bestOfForTour, isTiebreak, setsToWin } from "./points";
 
 /** Fetch the same-origin live overlay for a view. Null on any failure (dev server has no function,
@@ -66,7 +66,7 @@ export function joinLive(
   snap: Snapshot, records: LiveRecord[], nowSec = Math.floor(Date.now() / 1000),
 ): LiveJoin {
   const names = Object.values(snap.players).filter((p) => !isPlaceholderPlayer(p))
-    .map((p) => [p.id, fullNameTokens(p.name)] as const);
+    .map((p) => [p.id, parseFullName(p.name)] as const);
   /** playerId → grade, for the players who could be this Flashscore name. A player is in the feed
    *  once per round played, so a name is graded against the draw once. */
   const graded = new Map<string, Map<string, number>>();
@@ -75,8 +75,8 @@ export function joinLive(
     if (out) return out;
     graded.set(raw, out = new Map());
     const flash = parseFlashName(raw);
-    if (flash) for (const [id, tokens] of names) {
-      const g = flashNameMatch(flash, tokens);
+    if (flash) for (const [id, full] of names) {
+      const g = flashNameMatch(flash, full);
       if (g) out.set(id, g);
     }
     return out;
@@ -151,16 +151,9 @@ export function joinLive(
   return { patch: out, unjoined };
 }
 
-/** joinLive's patch alone — for callers that only draw. */
-export function overlayLive(
-  snap: Snapshot, records: LiveRecord[], nowSec = Math.floor(Date.now() / 1000),
-): Record<string, Partial<Match>> {
-  return joinLive(snap, records, nowSec).patch;
-}
-
 /** Order-insensitive equality of two live-patch maps. Flashscore can reorder matches between polls
  *  with no score change; JSON.stringify would read that as different and trigger a redraw that wipes
- *  panel scroll / focus. Compare by sorted match id + per-match value (overlayLive builds each
+ *  panel scroll / focus. Compare by sorted match id + per-match value (joinLive builds each
  *  Partial<Match> with a fixed key order, so JSON.stringify of a value is stable for its content). */
 export function samePatch(a: Record<string, Partial<Match>>, b: Record<string, Partial<Match>>): boolean {
   const ka = Object.keys(a).sort(), kb = Object.keys(b).sort();

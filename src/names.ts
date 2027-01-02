@@ -1,5 +1,6 @@
-// Names as join keys. Every source spells players and tournaments its own way, so the ingest (SofaScore ↔
-// Sackmann ↔ Tennis Abstract), the api/ functions and the client's live join all match on these.
+// Names across sources. Every source spells players and tournaments its own way. The ingest joins
+// (SofaScore ↔ Sackmann ↔ Tennis Abstract) and the api/ functions match on the KEYS below; the
+// client's live join compares names instead (the Flashscore section at the end).
 // Imports nothing: api/ loads this file unbundled.
 
 /** Slam-name variants per slam key, compared lowercased (2024 Sackmann files say "Us Open"). Read by
@@ -49,14 +50,16 @@ export const pairKey = (roundIndex: number, a: string, b: string): string =>
 // against it.
 
 /** Name particles: never enough to identify a surname on their own ("De Minaur" ↔ "de Minaur"). */
-const PARTICLES = new Set([
+export const PARTICLES: ReadonlySet<string> = new Set([
   "de", "del", "della", "di", "da", "do", "dos", "das", "du", "la", "le", "van", "von", "der", "den", "ter", "ten",
 ]);
 /** Generational suffixes, dropped on both sides ("Damm Jr. M." ↔ "Martin Damm Jr"). */
-const SUFFIXES = new Set(["jr", "sr", "ii", "iii"]);
+export const SUFFIXES: ReadonlySet<string> = new Set(["jr", "sr", "ii", "iii"]);
 
 const withoutSuffixes = (tokens: string[]): string[] => tokens.filter((t) => !SUFFIXES.has(t));
-/** The tokens that can identify a surname: particles dropped, unless that leaves nothing. */
+/** The tokens that can identify a name: particles dropped, unless that leaves nothing. So a surname
+ *  is never matched on "de" alone, and the given names left once a surname is taken out of a full
+ *  name are "alex" for "Alex de Minaur" but "di" for "Di Wu". */
 const significant = (tokens: readonly string[]): readonly string[] => {
   if (!tokens.some((t) => PARTICLES.has(t))) return tokens;
   const s = tokens.filter((t) => !PARTICLES.has(t));
@@ -90,36 +93,29 @@ export function parseFlashName(raw: string): FlashName | null {
   return surname.length ? { surname, given } : null;
 }
 
-/** A full name's tokens as flashNameMatch compares them. A caller grading one name against many
- *  short names (a whole draw, every poll) tokenizes once and passes the tokens. */
-export const fullNameTokens = (fullName: string): string[] => withoutSuffixes(nameTokens(fullName));
+/** A full name as flashNameMatch compares it: folded tokens without a generational suffix, and the
+ *  same run together. Read once per player — a draw is graded against every name of a feed. */
+export interface FullName {
+  tokens: string[];
+  whole: string;
+}
 
-/** A token list run together, kept per list: a draw's players are graded against every name of a
- *  feed, and building the string again each time is most of that cost. */
-const joinedTokens = new WeakMap<readonly string[], string>();
-const joined = (tokens: readonly string[]): string => {
-  let w = joinedTokens.get(tokens);
-  if (w === undefined) joinedTokens.set(tokens, w = tokens.join(""));
-  return w;
-};
+export function parseFullName(name: string): FullName {
+  const tokens = withoutSuffixes(nameTokens(name));
+  return { tokens, whole: tokens.join("") };
+}
 
 /** An abbreviation fits a given name when either is a prefix of the other ("st" ↔ "stefanos", and
  *  "ka" ↔ "k" for a name we only hold as "K. Pliskova"). */
 const prefixFits = (abbr: string, token: string): boolean => token.startsWith(abbr) || abbr.startsWith(token);
 
-/** The most abbreviations that can each be paired with a DIFFERENT token of `rest`. */
-function givenHits(given: readonly string[], rest: readonly string[], i = 0, used = 0): number {
-  if (i === given.length) return 0;
-  let best = givenHits(given, rest, i + 1, used);
-  rest.forEach((t, j) => {
-    if (!(used & (1 << j)) && prefixFits(given[i], t)) best = Math.max(best, 1 + givenHits(given, rest, i + 1, used | (1 << j)));
-  });
-  return best;
-}
+/** Whether EVERY abbreviation can be paired with a different token of `rest`. */
+const allPair = (given: readonly string[], rest: readonly string[]): boolean =>
+  !given.length ||
+  rest.some((t, j) => prefixFits(given[0], t) && allPair(given.slice(1), rest.filter((_, x) => x !== j)));
 
-/** Given-name candidates left over once the surname is taken out: particles only count when nothing
- *  else is left ("Alex de Minaur" minus "minaur" → ["alex"], but "Di Wu" minus "wu" → ["di"]). */
-const givenTokens = (rest: readonly string[]): readonly string[] => significant(rest);
+const anyPair = (given: readonly string[], rest: readonly string[]): boolean =>
+  given.some((g) => rest.some((t) => prefixFits(g, t)));
 
 /**
  * How well a full name answers a Flashscore short name — 0 means it is not that player:
@@ -138,31 +134,29 @@ const givenTokens = (rest: readonly string[]): readonly string[] => significant(
  * Minaur"). A grade is a CANDIDATE, not a verdict: namesakes grade alike, and the caller settles
  * them with the other side of the match (see joinLive).
  */
-export function flashNameMatch(flash: FlashName, fullName: string | readonly string[]): 0 | 1 | 2 | 3 {
-  const T = typeof fullName === "string" ? fullNameTokens(fullName) : fullName;
+export function flashNameMatch(flash: FlashName, { tokens: T, whole }: FullName): 0 | 1 | 2 | 3 {
   if (!T.length) return 0;
   const { surname: S, given: G } = flash;
   const sig = significant(S);
   // Every reading below needs a significant surname token somewhere in the folded name: most of a
   // draw leaves here, which is what keeps grading a whole draw per name cheap.
-  const whole = joined(T);
   if (!sig.some((t) => whole.includes(t))) return 0;
   const targets = [S.join(""), sig.join("")];
 
   let best: 0 | 1 | 2 | 3 = 0;
-  const grade = (rest: readonly string[], full: 2 | 3): void => {
-    const R = givenTokens(rest);
-    const hits = givenHits(G, R);
-    const g: 0 | 1 | 2 | 3 = G.length === 0 ? 1 : hits === G.length ? full : hits > 0 ? 1 : 0;
+  /** One reading: `rest` is what the name has left once the surname is taken out, `full` the grade
+   *  the reading is worth when every abbreviation pairs. */
+  const grade = (rest: readonly string[], full: 1 | 2 | 3): void => {
+    const R = significant(rest);
+    const g = G.length === 0 ? 1 : allPair(G, R) ? full : anyPair(G, R) ? 1 : 0;
     if (g > best) best = g;
   };
   for (let k = 1; k <= T.length; k++) {
     if (targets.includes(T.slice(T.length - k).join(""))) grade(T.slice(0, T.length - k), 3);
     if (targets.includes(T.slice(0, k).join(""))) grade(T.slice(k), 2);
   }
-  if (best === 0 && G.length) {
-    const rest = T.filter((t) => !sig.includes(t));
-    if (rest.length < T.length && givenHits(G, givenTokens(rest)) > 0) best = 1;
-  }
+  // the surnames only share a token
+  const rest = T.filter((t) => !sig.includes(t));
+  if (G.length && rest.length < T.length) grade(rest, 1);
   return best;
 }
