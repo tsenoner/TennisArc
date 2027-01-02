@@ -48,14 +48,17 @@ export function createDataLoop(
     lastIndexMs = Date.now();
     // The archived manifest is weeks old: it must not take the place of a newer one already here (the
     // draw on screen may not even be in it). Then nothing archived is shown, and nothing is said.
-    const older = state.index != null && Date.parse(got.data.generatedAt) < Date.parse(state.index.generatedAt);
+    const older = isArchive(got.source) && state.index != null &&
+      Date.parse(got.data.generatedAt) < Date.parse(state.index.generatedAt);
     if (!older) { state.index = got.data; noteSource(ARCHIVED_INDEX, got.source); }
   };
 
+  /** Only a configured data host makes the site's own copy an archive: without one it is the data. */
+  const isArchive = (source: DataSource): boolean => source === "seed" && dataHost() != null;
   /** Keep `state.archived` true to what is held: `what` (the manifest, or a draw) was just stored from
-   *  `source`. Only a configured data host makes the site's own copy an archive. */
+   *  `source`. */
   const noteSource = (what: string, source: DataSource): void => {
-    if (source === "seed" && dataHost()) state.archived.add(what);
+    if (isArchive(source)) state.archived.add(what);
     else state.archived.delete(what);
   };
 
