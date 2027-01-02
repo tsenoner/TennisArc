@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { player } from "../src/fixtures/entities";
 import type { PlayerElo, Snapshot, Tour } from "../src/model";
-import { applyRatings, backfillElo, slamCutoff, type Backfill } from "./backfill-elo";
+import { applyRatings, backfillElo, corpusHoles, slamCutoff, type Backfill } from "./backfill-elo";
 import { ELO_CONFIG } from "./elo-config";
 import { RET_ELO_ERA_START, sortEloRows, type EloCorpus, type EloMatchRow } from "./elo-rows";
 import { applyHistoricalElo, computeRatingsAsOfSorted, type ComputedElo } from "./historical-elo";
@@ -59,6 +59,21 @@ describe("slamCutoff", () => {
     expect(slamCutoff(rows, "us-open", 2025)).toBeNull();
     expect(slamCutoff(rows, "wimbledon", 2024)).toBeNull();
     expect(slamCutoff(rows, "no-such-slam", 2024)).toBeNull();
+  });
+});
+
+describe("corpusHoles", () => {
+  const played = (...dates: number[]) => dates.map((tourneyDate) => row({ tourneyDate }));
+
+  it("finds a stretch of more than two months with no match, and nothing in a full history", () => {
+    expect(corpusHoles(history)).toEqual([]);
+    expect(corpusHoles(played(20260518, 20260601, 20260601, 20270104, 20270111))).toEqual([{ from: 20260601, to: 20270104 }]);
+  });
+
+  it("lets an off-season pass, and the 2020 shutdown", () => {
+    expect(corpusHoles(played(20141121, 20150104))).toEqual([]); // 44 days: the longest off-season on record
+    expect(corpusHoles(played(20200309, 20200817))).toEqual([]); // 161 days, but nobody played
+    expect(corpusHoles(played(20190309, 20190817))).toEqual([{ from: 20190309, to: 20190817 }]); // the same silence a year earlier
   });
 });
 
@@ -168,7 +183,7 @@ describe("backfillElo", () => {
     expect(lines.log).toContain(
       `slams/2024/atp-wimbledon.json: cutoff=20240701 matched=2/2 would change 2 players, max |Δ| ${(frozen - 1000).toFixed(1)} (dry run — not written)`,
     );
-    expect(lines.log.at(-1)).toBe("backfill-elo (dry run): 1 would change, 0 unchanged, 0 kept (no rows), 0 refused (empty corpus)");
+    expect(lines.log.at(-1)).toBe("backfill-elo (dry run): 1 would change, 0 unchanged, 0 kept (no rows, or a hole), 0 refused (empty corpus)");
   });
 
   it("keeps a snapshot's ratings when the corpus has no rows for its slam, and says why", async () => {
@@ -182,6 +197,28 @@ describe("backfillElo", () => {
     expect(write).not.toHaveBeenCalled();
     expect(lines.warn).toEqual([
       "slams/2026/atp-wimbledon.json: kept existing elo — no wimbledon 2026 rows in the ATP corpus, which ends 20251223",
+    ]);
+  });
+
+  it("keeps the ratings of a slam that comes after a hole in the corpus, and still does the slams before it", async () => {
+    // The cache stops in 2025 and a later season was fetched on top of it: 2026 is missing in between.
+    const holed = sortEloRows([
+      ...history,
+      row({ tourneyDate: 20270104 }),
+      row({ tourneyName: "Australian Open", tourneyDate: 20270118, round: "F", level: "G" }),
+    ]);
+    const ao27 = snapshot("ATP", "australian-open", 2027);
+    ao27.players.p0.elo = { overall: 2100, hard: 2050, clay: 2000, grass: 2080 };
+    disk.set("slams/2025/atp-wimbledon.json", snapshot("ATP", "wimbledon", 2025)).set("slams/2027/atp-australian-open.json", ao27);
+
+    const { result } = await run({ ATP: holed });
+
+    expect(result.kept).toEqual(["slams/2027/atp-australian-open.json"]);
+    expect(result.changed).toEqual(["slams/2025/atp-wimbledon.json"]);
+    expect(disk.get("slams/2027/atp-australian-open.json")).toEqual(ao27);
+    expect(lines.warn).toEqual([
+      "ATP corpus: nothing between 20251223 and 20270104, the seasons in between are missing",
+      "slams/2027/atp-australian-open.json: kept existing elo — the ATP corpus has a hole before it, from 20251223 to 20270104",
     ]);
   });
 

@@ -1,7 +1,7 @@
 import type { PlayerElo, Snapshot, Tour } from "../src/model";
 import { runMain } from "./main-guard";
 import { TOURNEY } from "../src/names";
-import { applyHistoricalElo, computeRatingsAtCutoffs, type ComputedRatings } from "./historical-elo";
+import { applyHistoricalElo, computeRatingsAtCutoffs, dayNumber, type ComputedRatings } from "./historical-elo";
 import { corpusWarnings, loadEloCorpus, type EloCorpus, type EloMatchRow } from "./elo-rows";
 import { ELO_CONFIG } from "./elo-config";
 import { DATA_DIR, listSnapshots, readSnapshot, writeSnapshot, yearArgs } from "./snapshots";
@@ -18,6 +18,10 @@ import { DATA_DIR, listSnapshots, readSnapshot, writeSnapshot, yearArgs } from "
 // mirror has no separate qualifying files, so replayed against today's upstream 68 published ATP
 // slams changed, by up to 265 points. Each run prints a fingerprint of the files it replayed; two
 // runs with the same fingerprint and the same code give the same ratings.
+//
+// A slam the corpus can't vouch for keeps the ratings it has, with a warning that says why: the corpus
+// has no rows for it yet, or has a hole before it (see `corpusHoles`). A tour with no rows at all is
+// refused, and the run fails.
 //
 // Don't write past years without reading what would change: run with --dry-run first.
 //   pnpm backfill-elo                 # all years on disk
@@ -38,6 +42,30 @@ export function slamCutoff(rows: EloMatchRow[], slam: string, year: number): num
     cutoff = cutoff === null ? r.tourneyDate : Math.min(cutoff, r.tourneyDate);
   }
   return cutoff;
+}
+
+/** The longest either tour has gone between two matches is an off-season of 44 days, but for the 2020
+ *  shutdown. A longer silence is not tennis resting: it is seasons missing from the corpus. */
+const MAX_QUIET_DAYS = 60;
+/** March to August 2020, when COVID stopped both tours: the one real silence in the history. */
+const SHUTDOWN_2020 = { from: 20200301, to: 20200831 };
+
+/**
+ * The stretches of a sorted corpus in which nothing was played, because the seasons in between are
+ * missing: a cache that stops mid-year with a later season fetched on top of it, or a lost season file.
+ * Every rating after a hole is wrong, and not by a little: the whole field seems to come back from a long
+ * layoff and the best players are docked for it. So a slam after a hole is not recomputed.
+ */
+export function corpusHoles(sortedRows: EloMatchRow[]): { from: number; to: number }[] {
+  const holes: { from: number; to: number }[] = [];
+  for (let i = 1; i < sortedRows.length; i++) {
+    const from = sortedRows[i - 1].tourneyDate;
+    const to = sortedRows[i].tourneyDate;
+    if (to === from || dayNumber(to) - dayNumber(from) <= MAX_QUIET_DAYS) continue;
+    if (from >= SHUTDOWN_2020.from && to <= SHUTDOWN_2020.to) continue;
+    holes.push({ from, to });
+  }
+  return holes;
 }
 
 /** What a recompute did to one snapshot's ratings. */
@@ -90,7 +118,7 @@ export interface BackfillResult {
   /** Rewritten, or in a dry run: would be. */
   changed: string[];
   unchanged: string[];
-  /** The corpus has no rows for this slam, so the ratings it already had stay. */
+  /** The corpus has no rows for this slam, or a hole before it, so the ratings it already had stay. */
   kept: string[];
   /** The tour's corpus is empty: nothing was computed for these, and nothing written. */
   refused: string[];
@@ -123,12 +151,19 @@ export async function backfillElo({ files, read, write, corpus, dryRun = false }
       continue;
     }
 
+    const holes = corpusHoles(rows);
+    for (const { from, to } of holes) console.warn(`${tour} corpus: nothing between ${from} and ${to}, the seasons in between are missing`);
+
     const atCutoff = new Map<number, { file: string; snap: Snapshot }[]>();
     for (const item of snapshots) {
       const { slam, year } = item.snap.tournament;
       const cutoff = slamCutoff(rows, slam, year);
-      if (cutoff === null) {
-        console.warn(`${item.file}: kept existing elo — no ${slam} ${year} rows in the ${tour} corpus, which ends ${rows.at(-1)!.tourneyDate}`);
+      const hole = cutoff === null ? undefined : holes.find(({ from }) => from < cutoff);
+      if (cutoff === null || hole) {
+        const why = hole
+          ? `the ${tour} corpus has a hole before it, from ${hole.from} to ${hole.to}`
+          : `no ${slam} ${year} rows in the ${tour} corpus, which ends ${rows.at(-1)!.tourneyDate}`;
+        console.warn(`${item.file}: kept existing elo — ${why}`);
         result.kept.push(item.file);
         continue;
       }
@@ -158,7 +193,7 @@ export async function backfillElo({ files, read, write, corpus, dryRun = false }
   const { changed, unchanged, kept, refused } = result;
   console.log(
     `backfill-elo${dryRun ? " (dry run)" : ""}: ${changed.length} ${dryRun ? "would change" : "rewritten"}, ` +
-      `${unchanged.length} unchanged, ${kept.length} kept (no rows), ${refused.length} refused (empty corpus)`,
+      `${unchanged.length} unchanged, ${kept.length} kept (no rows, or a hole), ${refused.length} refused (empty corpus)`,
   );
   return result;
 }

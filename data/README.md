@@ -42,5 +42,10 @@ Either `pnpm backfill-elo` or `npx tsx research/elo/calibrate.ts` fills the cach
 serves for the seasons it lacks. A season is kept once it is over; the one still being played is fetched
 again on every run, so that a half-season is never frozen.
 
+The cached 2026 files were taken in early June 2026 and stop there, for both tours. A later season fetched on
+top of them leaves the second half of 2026 missing, and ratings computed across such a hole are wrong for
+everyone. The backfill finds the hole and leaves the ratings of any slam after it as they are, with a warning
+that names it; filling the hole is a decision about which edition of the data to trust, and is not made for you.
+
 License: Sackmann's data is CC BY-NC-SA 4.0; TA board content is © Tennis Abstract. Both are third-party —
 we keep only the small factual fixture in-tree and re-fetch the bulk inputs from their owners' sources.
