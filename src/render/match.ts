@@ -41,6 +41,7 @@ export function matchState(ins: MatchInsight, nowSec: number): string {
         ? `Suspended, resumes ${slotWords(ins.scheduled.start, nowSec).replace(/^Today /, "").replace(/^Tomorrow/, "tomorrow")}`
         : "Suspended";
     case "walkover": return "Walkover";
+    case "bye": return "Bye, no match";
     case "retired": return `Retired${took}`;
     case "finished": return ins.winner ? `Final score${took}` : "Finished, result not known";
     default: return ins.scheduled ? slotWords(ins.scheduled.start, nowSec) : "Not scheduled yet";
@@ -64,13 +65,21 @@ function setCell(score: SetScore[], i: number, side: Side): string {
   return `<td class="mc-set${winner === side ? " won" : ""}">${set[side]}${loser != null ? `<sup>${loser}</sup>` : ""}</td>`;
 }
 
+/** A match that stopped before its end: the word for the player who stopped, its short form on their row,
+ *  and how the other one won. */
+const ENDED_EARLY = {
+  retired: { word: "retired", short: "ret.", by: "retirement" },
+  walkover: { word: "walkover", short: "w/o", by: "walkover" },
+} as const;
+
 function playerRow(ins: MatchInsight, side: Side): string {
   const p = ins[side], name = escapeHtml(p.name);
   const won = ins.winner === side, lost = ins.winner === otherSide(side);
   // How it ended, where the winner's tick would be, on the row of the player who stopped. With the tick on
-  // the other row, a retirement or a walkover never reads as an ordinary win.
-  const end = !lost ? "" : ins.status === "retired" ? mark("mc-end", "retired", "ret.")
-    : ins.status === "walkover" ? mark("mc-end", "walkover", "w/o") : "";
+  // the other row, a retirement or a walkover never reads as an ordinary win; and the tick says how it was
+  // won as well: it is the only mark on the winner's row.
+  const early = ins.status === "retired" || ins.status === "walkover" ? ENDED_EARLY[ins.status] : null;
+  const end = lost && early ? mark("mc-end", early.word, early.short) : "";
   // nothing was played in a walkover, so it has no set columns, whatever the feed sent along
   const score = ins.status === "walkover" ? [] : ins.score ?? [];
   return (
@@ -88,7 +97,7 @@ function playerRow(ins: MatchInsight, side: Side): string {
       : `<span class="mc-name mc-open">${name}</span>`) +
     seedTag(p) +
     (ins.live?.serving === side ? mark("mc-serve", "serving") : "") +
-    (won ? mark("mc-tick", "won") : "") + end +
+    (won ? mark("mc-tick", early ? `won by ${early.by}` : "won") : "") + end +
     `</span></th>` +
     score.map((_, i, all) => setCell(all, i, side)).join("") +
     // the current game, written IN PLACE by controllers/points.ts (data-side addressing)

@@ -2,12 +2,12 @@
 // same moment, the in-page probes, and a failure for anything the page logs as an error.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { test as base, expect, type BrowserContext, type Locator, type Page, type TestInfo } from "@playwright/test";
+import { test as base, expect, type BrowserContext, type Locator, type Page, type Route, type TestInfo } from "@playwright/test";
 import { DRAW_PATH, NOW_MS, PLAYERS, SNAPSHOT, served, type Draw, type Staged } from "./draws";
 import { installProbes } from "./probes";
 
 export { expect };
-export { DRAW_PATH, PLAYERS, type Draw };
+export { DRAW_PATH, PLAYERS, type Draw, type Staged };
 
 /** Where the screenshots go, one folder per engine: uploaded by CI, never compared. */
 export const SHOTS = "e2e/.output/screenshots";
@@ -25,6 +25,13 @@ const FONT_DIR = process.env.E2E_FONT_DIR;
 export type Font = "apple" | "liberation" | "dejavu";
 const asOnCI = process.platform === "linux" || !!FONT_DIR;
 export const fontOf = (browserName: string): Font => (!asOnCI ? "apple" : browserName === "webkit" ? "dejavu" : "liberation");
+
+/** Hold a request for the page's data back until a rehearsed font is in; a run without one has nothing to
+ *  wait for. For a stand-in that is registered after the fixture's own (in a test's `beforeEach`), which is
+ *  asked before `rehearseFont`'s hold and so has to keep it itself. */
+export const fontIn = async (route: Route): Promise<void> => {
+  if (FONT_DIR) await route.request().frame().waitForFunction(() => (window as unknown as { e2eFont?: boolean }).e2eFont === true);
+};
 
 /** Write the whole page in DejaVu Sans, the wheel's own text too, and hold the page's data back until the
  *  font is in: the app measures text when it draws, so nothing may be drawn in the machine's font first. */
@@ -49,7 +56,7 @@ async function rehearseFont(context: BrowserContext, dir: string): Promise<void>
   });
   // (registered after every stand-in, so asked first: they and the real files answer once the font is there)
   await context.route("**/data/**", async (route) => {
-    await route.request().frame().waitForFunction(() => (window as unknown as { e2eFont?: boolean }).e2eFont === true);
+    await fontIn(route);
     await route.fallback();
   });
 }
@@ -155,8 +162,7 @@ export const boxOf = (page: Page, selector: string): Promise<string> =>
 export const arcPoint = (page: Page, selector: string, nth = 0): Promise<{ x: number; y: number }> =>
   page.locator(selector).nth(nth).evaluate((arc) => window.e2e.arcMiddle(arc as SVGGeometryElement));
 
-/** The first of these that is on screen. The header holds its draw picker twice, as a bar and as a menu,
- *  and shows one of them (header.css): a selector alone finds both. */
+/** The first of these that is on screen: a selector alone also finds what the page holds and does not show. */
 export const firstShown = (page: Page, selector: string): Locator => page.locator(selector).locator("visible=true").first();
 
 /** A real press at a point of the screen: the tap of a finger on a touch screen, a click of the mouse on any

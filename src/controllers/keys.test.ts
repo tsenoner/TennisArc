@@ -305,7 +305,8 @@ describe("live results", () => {
     index = indexOf("live");
     served["roland-garros"] = beforeFinal(); // wimbledon is the same draw with its final played
     await mountApp();
-    click(root.querySelector('[data-action="slam"][data-slam="wimbledon"]')!);
+    click(root.querySelector('[data-action="browse"]')!); // the draw's title opens the tournament browser, outside the app root
+    click(document.querySelector('.tb a[data-tb="draw"][data-slam="wimbledon"]')!);
     await waitFor(() => { if (!document.title.startsWith("Wimbledon")) throw new Error("not switched yet"); });
     expect(news().textContent).toBe("");
   });

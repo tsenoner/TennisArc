@@ -10,8 +10,8 @@ export interface Search {
 }
 
 export function createSearch(
-  { root, state, signal, drawHeader, show }:
-    { root: HTMLElement; state: AppState; signal: AbortSignal; drawHeader: () => void; show: (playerId: string) => void },
+  { root, state, signal, show }:
+    { root: HTMLElement; state: AppState; signal: AbortSignal; show: (playerId: string) => void },
 ): Search {
   const host = document.createElement("div"); // in the page only while the search is open
 
@@ -51,8 +51,7 @@ export function createSearch(
 
   function open(): void {
     if (isOpen) return;
-    // over the draw picker? put that away first, as Help does
-    if (state.slamMenuOpen) { state.slamMenuOpen = false; drawHeader(); }
+    if (state.browserOpen) return; // one dialog at a time
     const held = document.activeElement;
     opener = held instanceof HTMLElement && root.contains(held) ? held : null;
     isOpen = true;
@@ -131,7 +130,7 @@ export function createSearch(
       if (e.key === "Escape" && !e.isComposing) { e.preventDefault(); e.stopPropagation(); close(); }
       return;
     }
-    if (e.key !== "/" || e.ctrlKey || e.metaKey || e.altKey || state.helpOpen) return;
+    if (e.key !== "/" || e.ctrlKey || e.metaKey || e.altKey || state.helpOpen || state.browserOpen) return;
     if ((e.target as Element | null)?.closest?.("input, textarea, select, [contenteditable]")) return;
     e.preventDefault(); // or the "/" lands in the field it opens
     open();

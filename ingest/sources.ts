@@ -38,13 +38,25 @@ export function matchesUrl(tour: Tour, year: number): string {
  * Qualifying + challenger matches CSV — used only by the offline Elo-calibration backfills, which
  * already fail soft (404 → null / caught). Sackmann bundles quali + challenger into one file
  * (`qual_chall` for ATP, `qual_itf` for WTA); TML publishes challengers as `<year>_challenger.csv`
- * (qualifying rows are not separately mirrored, so TML-sourced ATP calibration omits quallies).
+ * (its qualifying rows are in files of their own, `qualifyingUrl` below, which the calibration does not
+ * read: TML-sourced ATP calibration omits quallies).
  */
 export function qualChallUrl(tour: Tour, year: number): string {
   if (PROVIDER[tour] === "tml") return `${TML_BASE}/${year}_challenger.csv`;
   const stem = tour === "ATP" ? "qual_chall" : "qual_itf";
   return `${sackmannBase(tour)}/${tour.toLowerCase()}_matches_${stem}_${year}.csv`;
 }
+
+const ARCHIVE_BASE = "https://raw.githubusercontent.com/Aneeshers/tennis-sackmann-archive/main";
+/**
+ * One tour-year's file with the qualifying of its tour-level events in it (#1). Men: TennisMyLife's
+ * `atp_quali` files (2007 on). Women: the frozen mirror of Sackmann's archive, whose `qual_itf` files hold
+ * tour-level qualifying beside the ITF circuit and end in spring 2026. Not `qualChallUrl`: that one follows
+ * PROVIDER, and the repo it names for the women is gone.
+ */
+export const qualifyingUrl = (tour: Tour, year: number): string => (tour === "ATP"
+  ? `${TML_BASE}/atp_quali/${year}_atp_quali.csv`
+  : `${ARCHIVE_BASE}/wta/wta_matches_qual_itf_${year}.csv`);
 
 export class HttpError extends Error {
   constructor(readonly status: number, message: string) { super(message); }
@@ -73,3 +85,7 @@ export async function fetchText(url: string, what: string, who: string, timeoutM
 /** One tour-year's main-draw matches CSV. */
 export const fetchMatchesCsv = (tour: Tour, year: number): Promise<string> =>
   fetchText(matchesUrl(tour, year), "matches CSV", `${tour} ${year}`);
+
+/** One tour-year's qualifying CSV. */
+export const fetchQualifyingCsv = (tour: Tour, year: number): Promise<string> =>
+  fetchText(qualifyingUrl(tour, year), "qualifying CSV", `${tour} ${year}`);

@@ -3,14 +3,19 @@
 // touched: the wound-back ones are built in memory and handed to the page in place of the files (app.ts).
 import { readFileSync } from "node:fs";
 import { isPlayed, snapshotPath, winnerId, type LiveRecord, type Match, type MatchStatus, type SlamIndex, type Snapshot } from "../../src/model";
+import { seasonIndex } from "../../src/fixtures/season";
 import { SLAM_ORDER } from "../../src/slams";
 
 /** `done`: every match played. `mid`: the round of 16 part-played, with matches live, suspended and still to
  *  start. `early`: day one, most of the first round still to come. */
 export type Draw = "done" | "mid" | "early";
-/** What a page can be served: one of those three states of the tournament, or `timed`, which is `done` with
- *  a time for every set (court-time.spec.ts). */
-export type Staged = Draw | "timed";
+/** What a page can be served: one of those three states of the tournament; `timed`, which is `done` with
+ *  a time for every set (court-time.spec.ts); or `season`, which is the finished draw again in a manifest
+ *  that holds a whole season round it (src/fixtures/season.ts): both tours' 2026 calendars down to the 250s,
+ *  with their tiers, days and champions, on top of the Grand Slams from 2009 that have none of those. Only
+ *  the Grand Slams have a draw in the seed, so only they can be opened; and the manifest holds all of 2026
+ *  though the page's clock says July, which the tournament browser never reads. */
+export type Staged = Draw | "timed" | "season";
 
 /** The one draw the suite shows, the page it is opened at, and its file under the data root. */
 const DRAW = { tour: "ATP", year: 2026, slam: "wimbledon" } as const;
@@ -25,7 +30,11 @@ const NOW = NOW_MS / 1000;
 const HOUR = 3600, DAY = 86400;
 
 const DATA = new URL("../../public/data/", import.meta.url);
-const read = <T>(file: string): T => JSON.parse(readFileSync(new URL(file, DATA), "utf8")) as T;
+/** A file of the seed in public/data, read fresh: the caller may change what it gets. */
+export const read = <T>(file: string): T => JSON.parse(readFileSync(new URL(file, DATA), "utf8")) as T;
+
+/** The seed's finished draw, read afresh: for a test that serves it with something of its own changed. */
+export const seed = (): Snapshot => read<Snapshot>(SNAPSHOT);
 
 /** Take a match's result away and give it another state. */
 const undecide = (m: Match, status: MatchStatus, extra: Partial<Match> = {}): void => {
@@ -36,7 +45,7 @@ const undecide = (m: Match, status: MatchStatus, extra: Partial<Match> = {}): vo
  *  itself. The rest of that round is three matches live (one, two and three sets in), one suspended, and the
  *  others scheduled for later today. Every round after it is still to come, fed by whoever has won so far. */
 function rewind(round: number, share: number): Snapshot {
-  const s = read<Snapshot>(SNAPSHOT);
+  const s = seed();
   s.generatedAt = new Date((NOW - 12 * 60) * 1000).toISOString();
   for (const r of s.rounds) {
     for (const [i, id] of r.matchIds.entries()) {
@@ -141,6 +150,7 @@ export function served(draw: Staged): Served {
   let stand = built.get(draw);
   if (!stand) {
     built.set(draw, stand = draw === "done" ? { index: manifest() }
+      : draw === "season" ? { index: seasonIndex() }
       : draw === "timed" ? { index: manifest(), snapshot: timed() }
       : serve(draw === "mid" ? rewind(3, 0.25) : rewind(0, 0.3)));
   }

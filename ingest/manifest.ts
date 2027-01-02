@@ -2,6 +2,7 @@ import { type AvailableSlam, type Match, type SlamStatus, type MatchStatus, type
 import { eventWindow } from "./config";
 
 const decided = (status: MatchStatus): boolean => isPlayed(status) || status === "walkover";
+/** The final: the one match that leads nowhere. */
 const finalOf = (snap: Snapshot): Match | undefined => Object.values(snap.matches).find((m) => m.nextMatchId === null);
 const DAY = 86_400_000;
 
@@ -57,7 +58,6 @@ export function availableSlamOf(snap: Snapshot, now: Date): AvailableSlam {
 function optional(snap: Snapshot): Pick<AvailableSlam, "tier" | "start" | "end" | "champion"> {
   const { tier, start, end } = snap.tournament;
   const final = finalOf(snap);
-  const won = final ? winnerId(final) : null; // the player's id: `winner` itself is only the side, "p1" or "p2"
-  const champion = won ? snap.players[won]?.name : undefined;
+  const champion = snap.players[(final && winnerId(final)) ?? ""]?.name;
   return { ...(tier && { tier }), ...(start && { start }), ...(end && { end }), ...(champion && { champion }) };
 }

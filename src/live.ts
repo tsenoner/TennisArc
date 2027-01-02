@@ -1,16 +1,20 @@
+import { bestOfSets, isPlaceholderPlayer } from "./model";
 import type { CurrentGame, LiveRecord, Match, SetScore, Snapshot, Tour } from "./model";
 import { tryFetch } from "./api";
-import { flashSigKey, sigKey, sortedPairKey } from "./names";
-import { bestOfForTour, isTiebreak, setsToWin } from "./points";
+import { flashNameMatch, parseFlashName, parseFullName } from "./names";
+import { isTiebreak, setsToWin } from "./points";
 
 /** Fetch the same-origin live overlay for a view. Null on any failure (dev server has no function,
- *  network error, non-JSON) → the caller simply applies no overlay. Always same-origin (the Vercel
+ *  network error, non-JSON, or an answer that names an `upstream` failure) → the caller applies no
+ *  overlay, and counts the miss (controllers/data.ts). Always same-origin (the Vercel
  *  function is co-deployed) — NOT VITE_DATA_BASE_URL, which points at the data branch. `no-store`
  *  because live scores must bypass the browser HTTP cache (the function's own s-maxage coalesces upstream). */
 export async function fetchLive(tour: Tour, slam: string): Promise<LiveRecord[] | null> {
   const url = `/api/live?tour=${tour.toLowerCase()}&slam=${encodeURIComponent(slam)}`;
-  const data = await tryFetch<{ matches: LiveRecord[] }>(url, (d) => Array.isArray(d?.matches), "no-store");
-  return data ? data.matches : null;
+  const data = await tryFetch<{ matches: LiveRecord[]; upstream?: unknown }>(url, (d) => Array.isArray(d?.matches), "no-store");
+  // `upstream` is the function saying its own source failed (a status, or "error"): the empty list beside
+  // it is not "nothing in play", and joining it would wipe the scores on screen. It counts as no answer.
+  return data && data.upstream == null ? data.matches : null;
 }
 
 /** The selected live match's current-game points, from the same-origin /api/pbp proxy.
@@ -25,45 +29,89 @@ export async function fetchPbp(mid: string): Promise<CurrentGame | null> {
   );
 }
 
-/**
- * Join Flashscore live records onto snapshot matches by sorted surname-pair (unique within a live
- * singles draw). Returns matchId → Partial<Match> for LIVE (stage 2) and stage-3 records, the latter
- * splitting into FINISHED and — where the record is flagged `interrupted` — SUSPENDED (paused
- * mid-play and held over: partial score, no result). Orientation (which Flashscore side is p1) is
- * resolved per record. Ambiguous pairs — two matches sharing a key — are dropped rather than
- * mis-joined. Winner is set on a FINISHED match ONLY when a side reached the sets-to-win threshold
- * (ATP best-of-5 → 3, WTA best-of-3 → 2); otherwise it is left to the snapshot (the
- * retirement/walkover shape). A suspended record never awards one, and carries its RESUME slot
- * (Flashscore AD) onto the match when that slot is still ahead. `nowSec` is the wall-clock
- * reference for that one guard.
- */
-export function overlayLive(
-  snap: Snapshot, records: LiveRecord[], nowSec = Math.floor(Date.now() / 1000),
-): Record<string, Partial<Match>> {
-  const keyOf = (m: Match): string | null => {
-    const n1 = m.p1 ? snap.players[m.p1]?.name : undefined;
-    const n2 = m.p2 ? snap.players[m.p2]?.name : undefined;
-    if (!n1 || !n2) return null;
-    const a = sigKey(n1), b = sigKey(n2);
-    return a && b ? sortedPairKey(a, b) : null;
-  };
-  const index = new Map<string, Match | null>(); // null = ambiguous
-  for (const m of Object.values(snap.matches)) {
-    const k = keyOf(m);
-    if (k) index.set(k, index.has(k) ? null : m);
-  }
+/** A feed record that is in play or over (stage 2/3) and was NOT joined onto the draw. */
+export interface UnjoinedRecord {
+  id: string;
+  stage: 2 | 3;
+  home: string;
+  away: string;
+  /** `unknown-player`: a side answers to nobody in the draw. `no-pairing`: both sides are in the
+   *  draw but no match that could be this one holds the two (a snapshot older than the round,
+   *  typically). `ambiguous`: more than one match, or both orientations of one, fit — joined to none. */
+  reason: "unknown-player" | "no-pairing" | "ambiguous";
+}
 
-  const toWin = setsToWin(bestOfForTour(snap.tour));
+export interface LiveJoin {
+  patch: Record<string, Partial<Match>>; // matchId → live overlay
+  unjoined: UnjoinedRecord[];
+}
+
+/**
+ * Join Flashscore live records onto snapshot matches. A match is two players, so the join is made on
+ * the PAIR: each side of a record is graded against every player of the draw (flashNameMatch — it
+ * tolerates two initials, compound surnames, particles, and a player known by a later given name),
+ * a name stands for the players at its BEST grade, and a record lands on the match whose two players
+ * answer to its two names. Where several matches fit, or one match fits both ways round, the record
+ * is joined to NOTHING and reported `ambiguous` — a live score on the wrong arc is worse than a stale
+ * one. Namesakes are settled by who is across the net, or not at all.
+ *
+ * The snapshot can be a round behind the feed, so the match a record belongs to may not be paired
+ * yet. Two rules keep such a record off another match: a weaker reading of a name never stands in
+ * for a better one (the player it really names is in the draw, just not across that net yet), and
+ * a match in play never lands on one the snapshot has already decided.
+ *
+ * Returns the patch (matchId → Partial<Match>) for LIVE (stage 2) and stage-3 records, the latter
+ * splitting into FINISHED and — where the record is flagged `interrupted` — SUSPENDED (paused
+ * mid-play and held over: partial score, no result), plus every stage-2/3 record that found no
+ * match, with why. Orientation (which Flashscore side is p1) is resolved per record. Winner is set
+ * on a FINISHED match ONLY when a side reached the sets-to-win threshold (ATP best-of-5 → 3, WTA
+ * best-of-3 → 2); otherwise it is left to the snapshot (the retirement/walkover shape). A suspended
+ * record never awards one, and carries its RESUME slot (Flashscore AD) onto the match when that
+ * slot is still ahead. `nowSec` is the wall-clock reference for that one guard.
+ */
+export function joinLive(
+  snap: Snapshot, records: LiveRecord[], nowSec = Math.floor(Date.now() / 1000),
+): LiveJoin {
+  const names = Object.values(snap.players).filter((p) => !isPlaceholderPlayer(p))
+    .map((p) => [p.id, parseFullName(p.name)] as const);
+  /** The players a Flashscore name could be: everyone at its best grade. A player is in the feed
+   *  once per round played, so a name is graded against the draw once. */
+  const read = new Map<string, Set<string>>();
+  const candidates = (raw: string): Set<string> => {
+    let out = read.get(raw);
+    if (out) return out;
+    read.set(raw, out = new Set());
+    const flash = parseFlashName(raw);
+    let top = 0;
+    if (flash) for (const [id, full] of names) {
+      const g = flashNameMatch(flash, full);
+      if (g > top) { top = g; out.clear(); }
+      if (g && g === top) out.add(id);
+    }
+    return out;
+  };
+  const pairs = Object.values(snap.matches).filter((m) => m.p1 && m.p2);
+
+  const toWin = setsToWin(bestOfSets(snap));
   const out: Record<string, Partial<Match>> = {};
+  const unjoined: UnjoinedRecord[] = [];
   for (const r of records) {
     if (r.stage !== 2 && r.stage !== 3) continue;
-    const hk = flashSigKey(r.home), ak = flashSigKey(r.away);
-    if (!hk || !ak) continue;
-    const m = index.get(sortedPairKey(hk, ak));
-    if (!m) continue; // unmatched or ambiguous
+    const miss = (reason: UnjoinedRecord["reason"]): void => {
+      unjoined.push({ id: r.id, stage: r.stage as 2 | 3, home: r.home, away: r.away, reason });
+    };
+    const H = candidates(r.home), A = candidates(r.away);
+    if (!H.size || !A.size) { miss("unknown-player"); continue; }
 
-    const p1name = m.p1 ? snap.players[m.p1]?.name : undefined;
-    const homeIsP1 = p1name != null && hk === sigKey(p1name);
+    const fits: Array<{ m: Match; homeIsP1: boolean }> = [];
+    for (const m of pairs) {
+      if (r.stage === 2 && m.winner != null) continue; // decided: whatever is in play, it is not this
+      if (H.has(m.p1!) && A.has(m.p2!)) fits.push({ m, homeIsP1: true });
+      if (H.has(m.p2!) && A.has(m.p1!)) fits.push({ m, homeIsP1: false });
+    }
+    if (fits.length !== 1) { miss(fits.length ? "ambiguous" : "no-pairing"); continue; }
+    const { m, homeIsP1 } = fits[0];
+
     const score: SetScore[] = r.sets.map(([h, a]) => (homeIsP1 ? { p1: h, p2: a } : { p1: a, p2: h }));
     // `interrupted` (see LiveRecord) is a match paused mid-play and held over: a partial score, no
     // result, so it overlays as SUSPENDED — never as a winnerless "finished" that blanks the arc.
@@ -103,12 +151,12 @@ export function overlayLive(
     }
     out[m.id] = patch;
   }
-  return out;
+  return { patch: out, unjoined };
 }
 
 /** Order-insensitive equality of two live-patch maps. Flashscore can reorder matches between polls
  *  with no score change; JSON.stringify would read that as different and trigger a redraw that wipes
- *  panel scroll / focus. Compare by sorted match id + per-match value (overlayLive builds each
+ *  panel scroll / focus. Compare by sorted match id + per-match value (joinLive builds each
  *  Partial<Match> with a fixed key order, so JSON.stringify of a value is stable for its content). */
 export function samePatch(a: Record<string, Partial<Match>>, b: Record<string, Partial<Match>>): boolean {
   const ka = Object.keys(a).sort(), kb = Object.keys(b).sort();

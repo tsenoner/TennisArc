@@ -4,6 +4,7 @@
 import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { fetchIndex, fetchSnapshot } from "./api";
+import { seasonIndex } from "./fixtures/season";
 import { makeSyntheticSnapshot } from "./fixtures/synthetic";
 import { snapshotPath, type AvailableSlam, type SlamIndex, type Tour } from "./model";
 import { parseRoute, resolveRoute } from "./route";
@@ -54,6 +55,9 @@ function appAsksFor(pathname: string, index: SlamIndex, base: string): string[] 
 const PATHS = [
   "/", "/atp", "/wta", "/WTA/", "/atp/2026", "/wta/2025/wimbledon", "/ATP/2026/us-open/", "/atp/2026/wimbledon/extra",
   "/atp/2031/wimbledon", "/atp/2026/queens", "/nope/2025/roland-garros", "/nope", "/atp/0000/wimbledon", "/wta/26/wimbledon",
+  // the tour's other events: any name of the right shape, whether or not the tour has it
+  "/atp/2026/indian-wells", "/wta/2026/doha", "/atp/2026/no-such-event", "/WTA/2026/s-hertogenbosch/", "/atp/2025/indian-wells",
+  "/nope/2026/indian-wells", "/atp/2026/Indian-Wells", "/atp/2026/a", "/wta/2026/queens!", `/atp/2026/${"a".repeat(41)}`, "/atp/indian-wells",
 ];
 const MANIFESTS: Record<string, SlamIndex> = {
   "the shipped manifest": realIndex,
@@ -63,6 +67,18 @@ const MANIFESTS: Record<string, SlamIndex> = {
   ]),
   "nothing finished yet": indexOf([entry("ATP", 2027, "australian-open", "upcoming"), entry("ATP", 2026, "us-open", "upcoming")]),
   "one tour only": indexOf([entry("WTA", 2025, "roland-garros"), entry("WTA", 2025, "wimbledon")]),
+  // a whole season down to the 250s (fixtures/season.ts): the default must be the same draw on both sides
+  "a finished season": seasonIndex(),
+  "a 1000 and a 250 in play the same week": seasonIndex({ status: { "ATP:2026:paris": "live", "ATP:2026:stockholm": "live", "WTA:2026:wuhan": "live" } }),
+  "only a 250 in play": seasonIndex({ status: { "ATP:2026:stockholm": "live" } }),
+  "two 250s in play": seasonIndex({ status: { "ATP:2026:lyon": "live", "ATP:2026:almaty": "live", "ATP:2026:brussels": "live" } }),
+  "a Grand Slam and a 250 in play": seasonIndex({ status: { "ATP:2026:us-open": "live", "ATP:2026:winston-salem": "live" } }),
+  "the next season announced": seasonIndex({ status: { "ATP:2026:atp-finals": "upcoming", "WTA:2026:wta-finals": "upcoming" } }),
+  "tour events and no Grand Slam": indexOf(seasonIndex().slams.filter((s) => s.tier && s.tier !== "slam")),
+  "dated and undated entries of one day": indexOf([
+    entry("ATP", 2026, "wimbledon"), { ...entry("ATP", 2026, "eastbourne"), tier: "250", start: "2026-07-01" },
+    { ...entry("ATP", 2026, "halle", "live"), tier: "500", start: "2026-06-15" }, { ...entry("ATP", 2026, "queens-club", "live"), tier: "500", start: "2026-06-15" },
+  ]),
   "no draws at all": indexOf([]),
 };
 
@@ -104,11 +120,11 @@ describe("the app adopts them", () => {
   it("each answer once, so a cold load fetches the manifest and the draw exactly once", async () => {
     const { fetch } = await runPage("/", { "/data/index.json": realIndex, [drawUrl("/data")]: snap });
     expect(fetch).toHaveBeenCalledTimes(2);
-    expect(await fetchIndex(undefined)).toEqual(realIndex);
+    expect((await fetchIndex(undefined))?.data).toEqual(realIndex);
     expect(fetch).toHaveBeenCalledTimes(2); // adopted, not asked again
     await fetchIndex(undefined);            // a second read, even before the draw is asked for, is a real request
     expect(fetch).toHaveBeenCalledTimes(3);
-    expect(await fetchSnapshot(pick.tour, pick.year, pick.slam, undefined)).toEqual(snap);
+    expect((await fetchSnapshot(pick.tour, pick.year, pick.slam, undefined))?.data).toEqual(snap);
     expect(fetch).toHaveBeenCalledTimes(3);
     await fetchSnapshot(pick.tour, pick.year, pick.slam, undefined); // and so is the next poll of the draw
     expect(fetch).toHaveBeenCalledTimes(4);
@@ -119,8 +135,8 @@ describe("the app adopts them", () => {
     const { fetch } = await runPage("/atp/2026/wimbledon", {
       "https://cdn.example/index.json": realIndex, "/data/slams/2026/atp-wimbledon.json": snap,
     }, built);
-    expect(await fetchIndex("https://cdn.example")).toEqual(realIndex);
-    expect(await fetchSnapshot("ATP", 2026, "wimbledon", "https://cdn.example")).toEqual(snap);
+    expect(await fetchIndex("https://cdn.example")).toEqual({ data: realIndex, source: "branch" });
+    expect(await fetchSnapshot("ATP", 2026, "wimbledon", "https://cdn.example")).toEqual({ data: snap, source: "seed" });
     expect(fetch.mock.calls.map(([url]) => url)).toEqual([
       "https://cdn.example/index.json", "https://cdn.example/slams/2026/atp-wimbledon.json", // the page
       "/data/slams/2026/atp-wimbledon.json",                                                 // the app's fallback

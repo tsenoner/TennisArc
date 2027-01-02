@@ -1,7 +1,7 @@
 // One draw, start to finish: app state + snapshot → the HTML of each page region, plus what the hover layer
 // needs to name people on the wheel. Pure — createApp swaps the results in and owns every side effect.
-import { colorScale } from "./color";
-import { drawKey, isFinishedView, isLiveView, type AppState } from "./controllers/state";
+import { colorScale, timeBandsOf } from "./color";
+import { ARCHIVED_INDEX, drawKey, isArchivedView, isFinishedView, isLiveView, type AppState } from "./controllers/state";
 import {
   buildSunburst, labelAnchors, matchNodeId, nodeAt, parentId, quarterOwners, roundAbbrev, sectionName, sectionOf, siblingId, type SunNode,
 } from "./derive/bracket";
@@ -14,13 +14,14 @@ import {
 import { sofascoreMatchUrl } from "./deeplink";
 import { flagAssetUrl } from "./flags";
 import { isTick, layout, type LayoutArc } from "./layout";
-import type { Match, Snapshot } from "./model";
+import { isBye, winnerId, type Match, type Snapshot } from "./model";
 import { renderControls, renderLegend, renderLensBar } from "./render/controls";
 import { icon, NEW_TAB } from "./render/html";
 import { renderMatchCard } from "./render/match";
 import {
   renderChampionLine, renderCountryPanel, renderLeaderboard, renderLongestMatches, renderOnNow, renderSeedPanel,
 } from "./render/panels";
+import { renderQualifyingPanel } from "./render/qualifying";
 import { renderQuarterCorners, renderZoomCorners } from "./render/quarters";
 import { renderCenterId, renderCenterSection, renderPlayerCard, type CardModel } from "./render/readout";
 import { renderSunburst, type RingLabel, type SunburstLabels } from "./render/sunburst";
@@ -36,6 +37,7 @@ export interface View { title: string; regions: Record<Region, string>; card: Ca
  *  on-arc tags always agree. `wheelPx` is the side of the square the wheel is drawn in, as it is on screen. */
 export function renderView(state: AppState, snap: Snapshot, nowMs: number, wheelPx: number): View {
   const nowSec = Math.floor(nowMs / 1000);
+  state = byeAsPlayer(state, snap);
   const time = timeOnCourt(snap);
   const tree = buildSunburst(snap);
   const arcs = layout(tree, wheelPx / 2 - 2, state.focusId); // 2px: room for the selected match's outline (.arc-sel)
@@ -56,13 +58,20 @@ export function renderView(state: AppState, snap: Snapshot, nowMs: number, wheel
       lens: renderLensBar(state.colorDim),
       card: match ? matchCard(state.focusId, snap, tree, match, nowSec)
         : pinned ? renderPlayerCard(snap, pinned, time.get(pinned), nowSec) : "",
-      list: listLead(state, snap, nowSec) +
-        renderLegend(state.colorDim, state.seedSort, arcs.some(color.pending), snap.tour, state.timeMode) +
+      list: listLead(state, snap, nowSec) + renderQualifyingPanel(snap, state.qualifyingOpen, pinned) +
+        renderLegend(state.colorDim, state.seedSort, arcs.some(color.pending), timeBandsOf(snap), state.timeMode) +
         lensList(state, snap, time, pinned),
       foot: renderFooter(state, snap, nowMs),
     },
-    card: { snap, tree, nowSec, pinned, match, outline: outlineOf(tree, match) },
+    card: { snap, tree, nowSec, pinned, match, lens: state.colorDim, outline: outlineOf(tree, match) },
   };
+}
+
+/** A bye is no match to put on a card: whoever asks for one (a link, a press) gets the player it lets through,
+ *  unless a player is picked already. */
+function byeAsPlayer(state: AppState, snap: Snapshot): AppState {
+  const picked = state.selected && snap.matches[state.selected.matchId];
+  return picked && isBye(picked) ? { ...state, selected: undefined, pinnedId: state.pinnedId ?? winnerId(picked) ?? undefined } : state;
 }
 
 /** A match on the wheel is its two players, side by side in its round's ring: their arcs. */
@@ -91,7 +100,11 @@ export const renderPlaceholder = (state: AppState): View => ({
   regions: {
     header: renderHeader(state),
     chart: state.loadFailed
-      ? `<div class="loading load-error"><p role="alert">The draw didn’t load. Check your connection, then try again.</p>` +
+      ? `<div class="loading load-error"><p role="alert">${!state.year && state.archived.has(ARCHIVED_INDEX)
+          // the manifest came from the archive and the draw the address names is not in it (app.ts bootstrap
+          // left the view unresolved); a draw the archive lists whose file didn't load is the plain failure
+          ? "Live data is unreachable, and the archived copy doesn’t have this draw. Try again in a moment."
+          : "The draw didn’t load. Check your connection, then try again."}</p>` +
         `<button class="btn retry" data-action="retry">Try again</button></div>`
       : `<div class="loading" role="status">${RINGS}` +
         `<p class="loading-note">Loading the ${state.tour === "WTA" ? "women’s" : "men’s"} draw</p></div>`,
@@ -103,21 +116,30 @@ export const renderPlaceholder = (state: AppState): View => ({
 export const renderHeader = (state: AppState): string => renderControls({
   tour: state.tour, theme: state.theme,
   index: state.index, year: state.year || undefined, slam: state.slam || undefined,
-  slamOpen: state.slamMenuOpen, helpOpen: state.helpOpen,
+  browserOpen: state.browserOpen, helpOpen: state.helpOpen,
 });
 
 /** A live draw's data older than this may have missed a result: the half-hourly refresh has skipped a turn. */
 const STALE_AFTER_MS = 45 * 60_000;
 
-// Built on first use, like the order-of-play formatters (derive/schedule.ts), and viewer-local like them.
-let clockFmt: Intl.DateTimeFormat | undefined, dayFmt: Intl.DateTimeFormat | undefined;
+/** Past this a time of day says nothing: data that old is told by its date alone. */
+const DATE_ONLY_AFTER_MS = 48 * 3_600_000;
 
-/** When the data was written, on the viewer's clock: "14:32", or "24 Dec at 14:32" once that is another day. */
+// Built on first use, like the order-of-play formatters (derive/schedule.ts), and viewer-local like them.
+let clockFmt: Intl.DateTimeFormat | undefined, dayFmt: Intl.DateTimeFormat | undefined, dateFmt: Intl.DateTimeFormat | undefined;
+
+/** A day with its year, on the viewer's calendar: "13 Jul 2026". */
+const fullDate = (at: number): string =>
+  (dateFmt ??= new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric" })).format(new Date(at));
+
+/** When the data was written, on the viewer's clock: "14:32", "24 Dec at 14:32" once that is another day,
+ *  and the date alone ("24 Dec", with its year once that is another year) beyond two days. */
 function updatedAt(at: number, nowMs: number): string {
-  const then = new Date(at);
+  const then = new Date(at), now = new Date(nowMs);
+  const day = (): string => (dayFmt ??= new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short" })).format(then);
+  if (nowMs - at > DATE_ONLY_AFTER_MS) return then.getFullYear() === now.getFullYear() ? day() : fullDate(at);
   const time = (clockFmt ??= new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", hour12: false })).format(then);
-  return then.toDateString() === new Date(nowMs).toDateString() ? time
-    : `${(dayFmt ??= new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short" })).format(then)} at ${time}`;
+  return then.toDateString() === now.toDateString() ? time : `${day()} at ${time}`;
 }
 
 /** The status chip's copy: manual-refresh state wins over when the data was written. That is a clock time,
@@ -127,21 +149,43 @@ function freshnessLabel(state: AppState, snap: Snapshot, nowMs: number): string 
   const key = drawKey(state);
   if (state.refreshing === key) return "updating…";
   if (state.refreshFailed === key) return "update failed";
+  if (isArchivedView(state)) return "Try again"; // the notice above says what; this is what to do about it
   const at = Date.parse(snap.generatedAt);
   if (!Number.isFinite(at)) return "Refresh"; // no usable timestamp: just offer the action
   const stale = isLiveView(state) && nowMs - at > STALE_AFTER_MS;
   return `Updated ${updatedAt(at, nowMs)}${stale ? ", may be out of date" : ""}`;
 }
 
+/** What a draw whose line order was reconstructed says about itself (Snapshot.tournament.drawOrder). */
+export const DRAW_ORDER_NOTE = "Line order rebuilt from results: every matchup is exact, the positions on the sheet are reconstructed.";
+
+/** What the page has to own up to, in words, above the chip: the data host didn't answer and this is the
+ *  copy that ships with the site; or the live feed stopped answering and a live draw is showing the
+ *  half-hourly scores. The first covers the second. Nothing to say → "". */
+function statusNotice(state: AppState, snap: Snapshot): string {
+  const at = Date.parse(snap.generatedAt);
+  const text = isArchivedView(state)
+    ? `Live data is unreachable. This is an archived copy${Number.isFinite(at) ? ` from ${fullDate(at)}` : ""}.`
+    : isLiveView(state) && state.liveDown === drawKey(state)
+      ? "Live scores are unavailable. The scores here update every 30 minutes."
+      : "";
+  return text && `<p class="status-note" role="status">${text}</p>`;
+}
+
 /** How fresh the scores are, and where they come from. A finished draw no longer changes, so an age would
- *  only look like a fault: it says "Final results", and the chip returns only to report a refresh. */
+ *  only look like a fault: it says "Final results" and the day they were last written, and the chip
+ *  returns only to report a refresh, or to offer one when the draw came from the archived copy. */
 export function renderFooter(state: AppState, snap: Snapshot, nowMs: number): string {
   const key = drawKey(state);
-  const chip = !isFinishedView(state) || state.refreshing === key || state.refreshFailed === key
+  const at = Date.parse(snap.generatedAt);
+  const chip = !isFinishedView(state) || isArchivedView(state) || state.refreshing === key || state.refreshFailed === key
     ? `<button class="status-refresh" data-action="refresh" title="Refresh now"><span class="status-label">${freshnessLabel(state, snap, nowMs)}</span>${icon("refresh")}</button>`
-    : `<p class="status-final">Final results</p>`;
+    : `<p class="status-final">Final results${Number.isFinite(at) ? `, as of ${fullDate(at)}` : ""}</p>`;
   // CC BY-NC-SA: historical durations + ELO + birthdates come from Jeff Sackmann's data
-  return chip + `<p class="credits">Match times and ratings from <a href="https://www.tennisabstract.com/" ${NEW_TAB}>Tennis Abstract</a>, ` +
+  // Said once, where the sources are: the order of the lines is a reconstruction, the matches are not.
+  const order = snap.tournament.drawOrder === "rebuilt"
+    ? `<p class="credits draw-order">${DRAW_ORDER_NOTE}</p>` : "";
+  return statusNotice(state, snap) + chip + order + `<p class="credits">Match times and ratings from <a href="https://www.tennisabstract.com/" ${NEW_TAB}>Tennis Abstract</a>, ` +
     `live scores from <a href="https://www.flashscore.com/" ${NEW_TAB}>Flashscore</a>. ` +
     `<a href="https://github.com/tsenoner/TennisArc/issues" ${NEW_TAB}>Report a problem</a></p>`;
 }

@@ -11,7 +11,7 @@ const entryFiles = (command: string) => [...command.matchAll(/\btsx (\S+\.ts)/g)
 it("publish-data.sh only calls npm scripts whose entry file exists", () => {
   const code = readFileSync(at("scripts/publish-data.sh"), "utf8").replace(/^\s*#.*$/gm, "");
   const called = [...new Set([...code.matchAll(/\bpnpm ([a-z][\w:-]*)/g)].map((m) => m[1]))].sort();
-  expect(called).toEqual(["backfill-durations", "ingest", "ingest:tour", "reindex"]);
+  expect(called).toEqual(["backfill-durations", "backfill-qualifying", "ingest", "ingest:tour", "reindex"]);
   for (const name of called) expect(entryFiles(scripts[name]), name).toHaveLength(1);
   expect(existsSync(at("scripts/check-manifest.sh"))).toBe(true);
 });

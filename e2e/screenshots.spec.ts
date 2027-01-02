@@ -5,12 +5,17 @@
 // presses: a picture is of the state alone, and a real press on a mouse screen would leave the pointer's tip
 // and its hover in it. That every one of these controls can be pressed is behaviour.spec.ts's to show.
 import type { Page } from "@playwright/test";
-import { DRAW_PATH, arcPoint, click, expect, open, painted, shoot, test, type Draw } from "./support/app";
+import { DRAW_PATH, arcPoint, click, expect, open, painted, shoot, test, type Staged } from "./support/app";
 import { ALL_SCREENS, SCREENS, onScreen, type ScreenName } from "./support/viewports";
 
-interface Shot { name: string; screen: ScreenName; draw?: Draw; light?: boolean; path?: string; then?: (page: Page) => Promise<void>; }
+interface Shot { name: string; screen: ScreenName; draw?: Staged; light?: boolean; path?: string; then?: (page: Page) => Promise<void>; }
 
 const arc = (id: string) => (page: Page) => click(page, `path.arc[data-id="${id}"]`);
+const browse = (view: "season" | "champions") => async (page: Page) => {
+  await click(page, '[data-action="browse"]');
+  if (view === "champions") await click(page, '[data-tb="view"][data-view="champions"]');
+  await expect(page.locator(view === "season" ? ".tb-slams" : ".tb-board")).toBeVisible();
+};
 const card = async (page: Page) => { await expect(page.locator(".match-card")).toHaveCount(1); };
 
 const SHOTS: Shot[] = [
@@ -46,10 +51,9 @@ const SHOTS: Shot[] = [
   { name: "zoom-phone", screen: "phone", then: (page) => click(page, ".corner") },
   { name: "zoom-desk", screen: "desk", then: (page) => click(page, ".corner") },
   { name: "zoom3-phone", screen: "phone", then: async (page) => { await arc("r.0.1.1")(page); await arc("r.0.1.1")(page); } },
-  // a picked player, the draw menu, a nation, Help, the tip under the pointer, the end of the list
+  // a picked player, a nation, Help, the tip under the pointer, the end of the list
   { name: "player-phone", screen: "phone", then: (page) => click(page, ".lb-row") },
   { name: "player-desk", screen: "desk", then: (page) => click(page, ".lb-row") },
-  { name: "menu-phone", screen: "phone", then: (page) => click(page, '.only-narrow [data-action="toggle-menu"]') },
   { name: "nation-desk", screen: "desk", path: `${DRAW_PATH}?view=country`, then: (page) => click(page, ".ct-row") },
   {
     name: "help-phone", screen: "phone",
@@ -63,6 +67,18 @@ const SHOTS: Shot[] = [
       await expect(page.locator(".tip")).toBeVisible();
     },
   },
+  // the tournament browser, with a whole season to show: its season view and its Grand Slam champions
+  ...(["se", "phone", "tab", "lap"] as const).flatMap((screen): Shot[] => [
+    { name: `browser-season-${screen}`, screen, draw: "season", then: browse("season") },
+    { name: `browser-champions-${screen}`, screen, draw: "season", then: browse("champions") },
+  ]),
+  { name: "browser-season-phone-light", screen: "phone", draw: "season", light: true, then: browse("season") },
+  { name: "browser-champions-phone-light", screen: "phone", draw: "season", light: true, then: browse("champions") },
+  { name: "browser-season-lap-light", screen: "lap", draw: "season", light: true, then: browse("season") },
+  { name: "browser-champions-lap-light", screen: "lap", draw: "season", light: true, then: browse("champions") },
+  // and as the seed's own manifest has it: Grand Slams alone, with no champion named
+  { name: "browser-slams-only-phone", screen: "phone", then: browse("season") },
+  { name: "browser-slams-only-champions-phone", screen: "phone", then: browse("champions") },
   { name: "listend-phone", screen: "phone", then: (page) => page.locator(".stage").evaluate((stage) => stage.scrollTo(0, 99999)) },
 ];
 

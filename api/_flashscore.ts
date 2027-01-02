@@ -79,7 +79,7 @@ export function parseLiveFeed(text: string, opts: { tour: Tour; slam: string }):
     };
     // AC is the sub-stage. AB=3 covers everything "neither scheduled nor live": a genuine result
     // (AC 3), but also a match stopped mid-play and held over (HELD_OVER_SUB_STAGES). Flagging the
-    // latter is what lets overlayLive tell a pause from a result. AD is the record's start, but on a
+    // latter is what lets joinLive tell a pause from a result. AD is the record's start, but on a
     // held-over record Flashscore REWRITES it to the resume slot (AO keeps the original) — that is
     // the resume time carried by the very source that reported the stoppage, so take it here rather
     // than hoping SofaScore's independent stamp agrees.
