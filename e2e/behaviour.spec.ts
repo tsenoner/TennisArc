@@ -12,10 +12,6 @@ import { SHORT, fills } from "./support/wheel";
  *  is handed to the one check that finds it, on the screens, the engine and the states of the page where it
  *  happens. Take each away with its fix. */
 const KNOWN = {
-  // In the header's bar the two year steps are 30px wide (header.css): enough under a pointer, which needs
-  // 24px, and too narrow under a finger, which needs 44px. The bar shows from 900px up, and the one touch
-  // screen that wide is the tablet held sideways: there the steps are found in every state of the page.
-  yearSteps: { finding: /^button\.ctrl\.icon-btn "(?:Previous|Next) year" 30x44$/ },
   // On a tablet held upright the side column is 640px wide, and wider while it holds a card, with the card
   // and the list side by side (stage.css: the rules that begin .side:has(> [data-region="card"]:not(:empty))).
   // When the card's region fills, WebKit gives the card its half and leaves the column and the list as they
@@ -70,7 +66,7 @@ const STATE = {
   elo: "with the Elo list",
   nations: "with the nations list",
   nation: "with a nation's players",
-  menu: "with the draw menu open",
+  browser: "with the tournament browser open",
   search: "with the search open and its suggestions",
   // (these two are the wheel test's own to reach, from the search: the others are walk()'s)
   found: "with the match of a player found in the search",
@@ -162,17 +158,14 @@ async function walk(page: Page, screen: ScreenName, draw: Draw, at: (state: Stat
   await expect(page.locator(".ct-expand"), "nations opened (.ct-expand) after a press on the second nation").toHaveCount(1);
   await at(STATE.nation, ".ct-expand button");
 
-  // the draw picker is a menu where the header has no room for its bar
-  const menu = firstShown(page, ".only-narrow [data-action=toggle-menu]");
-  if (await menu.count()) {
-    await press(page, menu);
-    await expect(page.locator(".dd-pop"), "draw menus (.dd-pop) after a press on the menu's button").toHaveCount(1);
-    await at(STATE.menu, ".dd-pop button");
-    await page.keyboard.press("Escape");
-    await expect(page.locator(".dd-pop"), "draw menus (.dd-pop) after Escape").toHaveCount(0);
-  }
-  // every wider screen has to have the bar instead, or neither was looked at
-  else await expect(page.locator(".slam-switch.only-wide"), "the header's bar of slams, on a screen that has no draw menu").toBeVisible();
+  // the draw's title opens the tournament browser, on every screen: a panel under the header, or the whole
+  // of a phone's screen. The finished draw's manifest holds Grand Slams alone, so this is its season view
+  // with no other tournaments in it; browser.spec.ts shows it a whole season.
+  await press(page, page.locator('[data-action="browse"]'));
+  await expect(page.locator(".tb"), "tournament browsers (.tb) after a press on the draw's title").toHaveCount(1);
+  await at(STATE.browser, ".tb :is(a, button)");
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".tb"), "tournament browsers (.tb) after Escape").toHaveCount(0);
 
   await press(page, firstShown(page, '[data-action="find-player"]'));
   // (15 seconds and words of its own, as a press has: left to itself, fill() waits for its field for the
@@ -390,9 +383,8 @@ for (const screen of ALL_SCREENS) {
           expect(found.coarse, "the page takes the screen for a touch screen").toBe(SCREENS[screen].touch);
           expect(found.checked, `controls on screen, ${state}`).toBeGreaterThan(5);
           expect.soft(found.among, `controls measured of the kind this state is about (${of}), ${state}`).toBeGreaterThan(0);
-          // where the known findings are (README): the year steps of the header's bar, in every state; the
-          // corners of the smallest wheel, where they are measured
-          only(found.small, [...(screen === "tabland" ? [KNOWN.yearSteps] : []), ...(screen === "se" && corners ? [KNOWN.corner] : [])],
+          // where the known finding is (README): the corners of the smallest wheel, where they are measured
+          only(found.small, screen === "se" && corners ? [KNOWN.corner] : [],
             `controls under ${found.least}px`, state);
           expect.soft(found.covered, `controls that something else takes a part of, ${state}`).toEqual([]);
           // a link in a sentence is not measured: these three, and no other link, are left out for that
@@ -765,71 +757,62 @@ for (const screen of ALL_SCREENS) {
             { on: '[data-region="header"] [data-action="find-player"]', pressed: "gone" }, count(".find", 0)), "the search's cross");
         });
 
-        await test.step("the draw picker", async () => {
-          // a menu on a narrow screen, a row of buttons in the bar on a wide one
-          // The menu takes the keyboard in with it, to the slam on screen (menus.ts): its trigger is still
-          // there, and rightly without the focus.
-          const trigger = first(".only-narrow [data-action=toggle-menu]");
-          const inMenu: Lands = { on: '.dd-pop .slam.active[aria-checked="true"]', pressed: "still there" };
-          const menu = await enter(trigger, "opening the draw menu", inMenu, count(".dd-pop", 1));
-          const slam = `${menu ? ".dd-pop" : ".slam-switch"} .slam.active`;
-          const step = (dir: "left" | "right", lands: Lands, how: "Enter" | "a press" = "Enter") => async (): Promise<boolean> => {
-            const control = first(`[data-key="year-${dir}"]:not([disabled])`);
-            const year = (await control.count()) ? await control.getAttribute("data-year") : null;
-            // the other year's draw has to be fetched: the page is settled when its wheel is up
-            return act(how, control, `a year ${dir === "left" ? "back" : "on"}, to ${year}`, lands, async (after) => {
-              await expect(page, `the page's title after ${after}`).toHaveTitle(new RegExp(`\\b${year}\\b`));
-              await settled(page);
-            });
-          };
-          // A year step is the same control in every year (its data-key), so the focus stays on it for as
-          // long as there is a year to step to: back to 2025, 2024 and 2023 (the draws go back to 2009),
-          // on to 2024 and 2025. The step on to 2026 arrives at the latest year, where "Next year" is
-          // disabled and can't take the focus: the header's landing place is the slam on screen. One step
-          // each way is a real press. The draw in play is left and come back to, one step each way: the
-          // years between are the finished draw's.
-          const latest: Lands = { on: slam, pressed: "gone" };
-          const steps = all
-            ? [step("left", "itself"), step("left", "itself", "a press"), step("left", "itself"),
-              step("right", "itself", "a press"), step("right", "itself"), step("right", latest), step("right", latest)]
-            : [step("left", "itself"), step("right", latest), step("right", latest)];
-          let taken = 0;
-          for (const take of steps) if (await take()) taken++;
-          // every one of them but the last, which the latest year has no button for
-          expect(taken, "year steps taken").toBe(steps.length - 1);
+        await test.step("the tournament browser", async () => {
+          // The draw's title opens the browser and the keyboard goes in with it, to the draw on screen
+          // (controllers/browser.ts): the title is still there, and rightly without the focus.
+          const TITLE = '[data-region="header"] [data-action="browse"]', HERE = '.tb [aria-current="page"]';
+          const trigger = first('[data-action="browse"]');
+          const inside: Lands = { on: HERE, pressed: "still there" };
+          await must(enter(trigger, "opening the tournament browser", inside, count(".tb", 1)), "the draw's title");
+          await expect(page.locator(TITLE), "the draw's title says the browser is open").toHaveAttribute("aria-expanded", "true");
+          // Escape puts it away and gives the keyboard back to the title, which was never redrawn as
+          // another control: the same one has it.
           await page.keyboard.press("Escape");
-          if (menu) await expect(page.locator(".dd-pop"), "draw menus (.dd-pop) after Escape").toHaveCount(0);
-          // Escape puts the menu away and gives the keyboard back to its trigger (menus.ts). The bar has
-          // nothing for Escape to close by now, so there the focus stays on the slam it was left on.
-          await held("Escape on the draw picker", `[data-region="header"] ${slam}`,
-            menu ? { on: ".only-narrow [data-action=toggle-menu]", pressed: "gone" } : "itself");
+          await expect(page.locator(".tb"), "tournament browsers (.tb) after Escape").toHaveCount(0);
+          await held("Escape on the tournament browser", TITLE, "itself");
+          await expect(page.locator(TITLE), "the draw's title says the browser is closed, after Escape").toHaveAttribute("aria-expanded", "false");
           if (!all) return;
 
-          if (menu) {
-            // A press outside the open menu closes it and does nothing else (menus.ts): the arc under the
-            // press is not selected. The menu goes without its trigger being asked, so the focus it held
-            // has nowhere in the header to land, and the wheel has it. The arc is one the menu does not
-            // lie over.
-            await must(real(trigger, "opening the draw menu", inMenu, count(".dd-pop", 1)), "the draw menu's trigger");
-            const outside = await page.evaluate(() => [...document.querySelectorAll<SVGGeometryElement>(".chart path.arc:not(.tick)")]
-              .map((arc) => ({ arc, ...window.e2e.arcMiddle(arc) })).reverse()
-              .find(({ arc, x, y }) => document.elementFromPoint(x, y) === arc)!.arc.dataset.id!);
-            await pressArc(page, `path.arc[data-id="${outside}"]`);
-            await expect(page.locator(".dd-pop"), `draw menus (.dd-pop) after a press outside the menu, on ${outside}`).toHaveCount(0);
-            await held(`a press outside the draw menu, on ${outside}`, `[data-region="header"] ${slam}`, { on: WHEEL, pressed: "gone" });
-            expect(await page.locator(".match-card, .player-card").count(), `cards opened by a press outside the draw menu, on ${outside}`).toBe(0);
-            expect(await page.evaluate(() => window.e2e.lit()), `the wheel after a press outside the draw menu, on ${outside}`).toEqual(AT_REST);
+          // with a real press, and closed by its cross: the cross goes with the browser, and the title has
+          // the keyboard
+          await must(real(trigger, "opening the tournament browser", inside, count(".tb", 1)), "the draw's title");
+          await must(real(page.locator(".tb-close"), "closing the tournament browser", { on: TITLE, pressed: "gone" }, count(".tb", 0)), "the browser's cross");
+
+          // A press beside the open browser closes it and does nothing else (controllers/browser.ts): the
+          // arc under the press is not selected, whatever card was up is still the one that is, and the
+          // keyboard is back on the title. On a phone the browser is the whole screen and has nothing beside
+          // it; on every wider screen it has. (The pointer is taken off the page before the wheel is asked
+          // what it shows: it may be on an arc once the browser is gone.)
+          const shows = async () => {
+            await page.mouse.move(1, -20);
+            return { address: page.url(), lit: await page.evaluate(() => window.e2e.lit()), cards: await page.locator('[data-region="card"]').innerHTML() };
+          };
+          const was = await shows();
+          await must(real(trigger, "opening the tournament browser", inside, count(".tb", 1)), "the draw's title");
+          const beside = await page.evaluate(() => {
+            for (let y = innerHeight - 8; y > 0; y -= 16) for (let x = innerWidth - 8; x > 0; x -= 16)
+              if (document.elementFromPoint(x, y)?.matches(".tb-scrim")) return { x, y };
+            return null;
+          });
+          expect(!!beside, "the page shows beside the open browser (it does on every screen wider than a phone)").toBe(SCREENS[screen].width > 560);
+          if (beside) {
+            await pressAt(page, beside.x, beside.y);
+            await expect(page.locator(".tb"), "tournament browsers (.tb) after a press beside the browser").toHaveCount(0);
+            await held("a press beside the tournament browser", TITLE, "itself");
+            expect(await shows(), "the page after a press beside the tournament browser: its address, what the wheel lights and its card, as they were").toEqual(was);
+            await press(page, trigger);
           }
 
-          // Another slam of the year. In the bar its button is redrawn as the one on screen: the same
-          // control. In the menu, picking closes the menu, and the keyboard goes back to its trigger.
-          const other = `${menu ? ".dd-pop" : ".slam-switch"} .slam:not(.active):not([disabled])`;
-          if (menu) await press(page, trigger);
-          const name = await first(other).innerText();
-          await must(real(first(other), `picking ${name}`, menu ? { on: ".only-narrow [data-action=toggle-menu]", pressed: "gone" } : "itself", async (after) => {
+          // Another Grand Slam of the year, picked in the browser: the browser closes, the draw is
+          // fetched, and the keyboard goes back to the title, which by then names the other draw.
+          const other = page.locator(".tb-slams a.tb-slam:not([aria-current])").first();
+          const name = (await other.locator(".nm-full").textContent())!;
+          const to = (await other.getAttribute("href"))!;
+          await must(real(other, `picking ${name}`, { on: TITLE, pressed: "gone" }, async (after) => {
             await expect(page, `the page's title after ${after}`).toHaveTitle(new RegExp(`^${name} `));
+            await expect(page, `the page's address after ${after}: where the link pressed leads, ${to}`).toHaveURL((url) => url.pathname + url.search === to);
             await settled(page);
-          }), "another slam of the year");
+          }), "another Grand Slam of the year");
           // and the other tour: the same button, now the one taken
           await must(real(first('[data-tour="WTA"]'), "changing the tour", "itself", async (after) => {
             await expect(page, `the page's address after ${after}`).toHaveURL(/\/wta\//);

@@ -3,11 +3,18 @@
 // touched: the wound-back ones are built in memory and handed to the page in place of the files (app.ts).
 import { readFileSync } from "node:fs";
 import { snapshotPath, winnerId, type LiveRecord, type Match, type MatchStatus, type SlamIndex, type Snapshot } from "../../src/model";
+import { seasonIndex } from "../../src/fixtures/season";
 import { SLAM_ORDER } from "../../src/slams";
 
 /** `done`: every match played. `mid`: the round of 16 part-played, with matches live, suspended and still to
  *  start. `early`: day one, most of the first round still to come. */
 export type Draw = "done" | "mid" | "early";
+/** What a page can be served: one of the draws, or `season`, which is the finished draw again in a manifest
+ *  that holds a whole season round it (src/fixtures/season.ts): both tours' 2026 calendars down to the 250s,
+ *  with their tiers, days and champions, on top of the Grand Slams from 2009 that have none of those. Only
+ *  the Grand Slams have a draw in the seed, so only they can be opened; and the manifest holds all of 2026
+ *  though the page's clock says July, which the tournament browser never reads. */
+export type Stand = Draw | "season";
 
 /** The one draw the suite shows, the page it is opened at, and its file under the data root. */
 const DRAW = { tour: "ATP", year: 2026, slam: "wimbledon" } as const;
@@ -119,10 +126,10 @@ function serve(snapshot: Snapshot): Served {
   return { index, snapshot, live: { matches } };
 }
 
-const built = new Map<Draw, Served>();
+const built = new Map<Stand, Served>();
 /** The stand-ins for one draw, built once per worker. */
-export function served(draw: Draw): Served {
+export function served(draw: Stand): Served {
   let stand = built.get(draw);
-  if (!stand) built.set(draw, stand = draw === "done" ? { index: manifest() } : serve(draw === "mid" ? rewind(3, 0.25) : rewind(0, 0.3)));
+  if (!stand) built.set(draw, stand = draw === "done" ? { index: manifest() } : draw === "season" ? { index: seasonIndex() } : serve(draw === "mid" ? rewind(3, 0.25) : rewind(0, 0.3)));
   return stand;
 }

@@ -3,11 +3,11 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test as base, expect, type BrowserContext, type Locator, type Page, type TestInfo } from "@playwright/test";
-import { DRAW_PATH, NOW_MS, PLAYERS, SNAPSHOT, served, type Draw } from "./draws";
+import { DRAW_PATH, NOW_MS, PLAYERS, SNAPSHOT, served, type Draw, type Stand } from "./draws";
 import { installProbes } from "./probes";
 
 export { expect };
-export { DRAW_PATH, PLAYERS, type Draw };
+export { DRAW_PATH, PLAYERS, type Draw, type Stand };
 
 /** Where the screenshots go, one folder per engine: uploaded by CI, never compared. */
 export const SHOTS = "e2e/.output/screenshots";
@@ -71,7 +71,7 @@ function startClockAt(nowMs: number): void {
  *  served, on the real clock (the smoke check, which also runs against production). Returns a way to ask,
  *  after the test, which stand-ins the page never asked for: one of those means the page read the real file
  *  instead, and the test saw another draw than the one it names. */
-export async function stage(context: BrowserContext, draw: Draw | null): Promise<() => string[]> {
+export async function stage(context: BrowserContext, draw: Stand | null): Promise<() => string[]> {
   await context.addInitScript(installProbes);
   if (!draw) return () => [];
   await context.addInitScript(startClockAt, NOW_MS);
@@ -102,7 +102,7 @@ export function errorsOf(page: Page): string[] {
 /** The pages that are on a touch screen: there a real press is a finger's. */
 const touched = new WeakSet<Page>();
 
-export const test = base.extend<{ draw: Draw | null }>({
+export const test = base.extend<{ draw: Stand | null }>({
   draw: ["done", { option: true }],
   context: async ({ context, draw }, use) => {
     const unasked = await stage(context, draw);
@@ -155,8 +155,7 @@ export const boxOf = (page: Page, selector: string): Promise<string> =>
 export const arcPoint = (page: Page, selector: string, nth = 0): Promise<{ x: number; y: number }> =>
   page.locator(selector).nth(nth).evaluate((arc) => window.e2e.arcMiddle(arc as SVGGeometryElement));
 
-/** The first of these that is on screen. The header holds its draw picker twice, as a bar and as a menu,
- *  and shows one of them (header.css): a selector alone finds both. */
+/** The first of these that is on screen: a selector alone also finds what the page holds and does not show. */
 export const firstShown = (page: Page, selector: string): Locator => page.locator(selector).locator("visible=true").first();
 
 /** A real press at a point of the screen: the tap of a finger on a touch screen, a click of the mouse on any
