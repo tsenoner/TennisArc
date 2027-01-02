@@ -136,8 +136,13 @@ export function colorScale(
     // arc stands for. Same steps, its own bands (MATCH_TIME_BANDS).
     const cum = cumulativeOnCourt(s);
     const steps = TIME_STEPS[theme];
-    const read = timeMode === "match" ? cum.inRound : cum.through;
-    const courtTime = (a: ArcColorInput): number => read(a.occupant!, s.rounds.length - a.depth);
+    // A match in play hatches the arc its winner will hold, a ring further in than the two who are playing
+    // it, and that ring's own match is still to come. So in "match" mode the hatched arc reads the round
+    // being played: the running length of the match it is drawn for, the same step as its two players'.
+    const byMatch = timeMode === "match";
+    const read = byMatch ? cum.inRound : cum.through;
+    const courtTime = (a: ArcColorInput): number =>
+      read(a.occupant!, s.rounds.length - a.depth - (byMatch && inPlay(a) ? 1 : 0));
     // Time is a measured fact, so this lens also holds back a DECIDED occupant still on zero minutes
     // (a walkover advance, or the unplayed entrant leaves of round 0): they read as the NEUTRAL grey,
     // never the lowest step — that is a real low value, and painting the unplayed half with it makes
