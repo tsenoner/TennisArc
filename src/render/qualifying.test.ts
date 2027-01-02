@@ -87,6 +87,17 @@ describe("renderQualifyingPanel", () => {
     expect(el.querySelector("ol")).toBeNull();
   });
 
+  it("says so while the final round is still being played, and claims no qualifier before it has one", () => {
+    const line = (q: typeof QUALIFYING): string => text(dom(renderQualifyingPanel(drawWith(q), false, null)).querySelector(".ql-count"));
+    expect(line(QUALIFYING.filter((m) => !(m.round === 3 && m.winner.name === "Gus Gray")))).toBe("1 of 2 qualifiers so far, 1 lucky loser");
+    expect(line(QUALIFYING.filter((m) => m.round < 3))).toBe("in progress");
+  });
+
+  it("gives a player's button a key of its own, apart from the same player's row in a lens list", () => {
+    const el = dom(renderQualifyingPanel(snap, true, null));
+    expect([...el.querySelectorAll<HTMLElement>("button.ql-who")].map((b) => b.dataset.key)).toEqual(["qualifying:7", "qualifying:9"]);
+  });
+
   it("leaves lucky losers out of the count and the list where there are none", () => {
     const none = drawWith(QUALIFYING.map((m) => ({ ...m, loser: { ...m.loser, id: null } })));
     expect(text(dom(renderQualifyingPanel(none, false, null)).querySelector("button"))).toBe("Qualifying2 qualifiers");

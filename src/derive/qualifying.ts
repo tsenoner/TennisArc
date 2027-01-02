@@ -32,6 +32,9 @@ export const qualifyingRoad = (s: Snapshot, playerId: string): QualifyingStep[] 
 export interface QualifyingField {
   qualifiers: QualifyingEntrant[];  // one per qualifying place: whoever won a final-round match, in the file's order
   luckyLosers: QualifyingEntrant[]; // lost in qualifying, and in the main draw all the same
+  /** How many places the qualifying has, by its fullest round: a round of 64 matches, two rounds before
+   *  the last, leaves 16. More than there are qualifiers while the final round is still being played. */
+  places: number;
 }
 
 /** Who came out of qualifying, or null for a draw with no qualifying data. */
@@ -41,8 +44,11 @@ export function qualifyingField(s: Snapshot): QualifyingField | null {
   const entrant = (who: QualifyingSide): QualifyingEntrant => ({ who, steps: stepsOf(q, personKey(who)).reverse() });
   const lucky = new Map<string, QualifyingSide>();
   for (const m of q) if (m.loser.id && s.players[m.loser.id]) lucky.set(m.loser.id, m.loser);
+  const inRound = new Map<number, number>();
+  for (const m of q) inRound.set(m.round, (inRound.get(m.round) ?? 0) + 1);
   return {
     qualifiers: q.filter((m) => m.round === m.rounds).map((m) => entrant(m.winner)),
     luckyLosers: [...lucky.values()].map(entrant),
+    places: Math.max(...[...inRound].map(([round, n]) => Math.ceil(n / 2 ** (q[0].rounds - round)))),
   };
 }

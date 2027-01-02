@@ -57,18 +57,23 @@ const count = (n: number, one: string): string => `${n} ${one}${n === 1 ? "" : "
 export function renderQualifyingPanel(s: Snapshot, open: boolean, pinned: string | null): string {
   const field = qualifyingField(s);
   if (!field) return "";
-  const { qualifiers, luckyLosers } = field;
+  const { qualifiers, luckyLosers, places } = field;
+  // while the final round is being played the line says so: the ones listed are through, the rest are not yet known
+  const came = qualifiers.length >= places ? count(qualifiers.length, "qualifier")
+    : qualifiers.length ? `${qualifiers.length} of ${places} qualifiers so far` : "in progress";
   const toggle =
     `<button class="row ql-toggle" data-action="toggle-qualifying" aria-expanded="${open}">` +
     `<span class="ql-title">Qualifying</span>` +
-    `<span class="ql-count">${count(qualifiers.length, "qualifier")}${luckyLosers.length ? `, ${count(luckyLosers.length, "lucky loser")}` : ""}</span>` +
+    `<span class="ql-count">${came}${luckyLosers.length ? `, ${count(luckyLosers.length, "lucky loser")}` : ""}</span>` +
     `${icon("down")}</button>`;
   if (!open) return `<section class="panel qualifying">${toggle}</section>`;
+  // A player's button has a key of its own: the same player has a row in the lens list below with the same
+  // attributes, and after a press the page gives focus back to the first control that is "the same one".
   const block = ({ who, steps }: QualifyingEntrant): string => {
     const p = who.id ? s.players[who.id] : undefined;
     const name = `<span class="row-who">${flagImg(who.country, 11, who.country)}${nameOf(s, who)}${qualifyingSeed(who)}</span>`;
     return `<li class="ql-place">` +
-      (p ? `<button ${playerRow(p.id, "row ql-who", pinned)}>${name}</button>` : `<div class="row ql-who">${name}</div>`) +
+      (p ? `<button ${playerRow(p.id, "row ql-who", pinned)} data-key="qualifying:${escapeHtml(p.id)}">${name}</button>` : `<div class="row ql-who">${name}</div>`) +
       `<ol class="road-list ql-steps" aria-label="Qualifying matches">${steps.map((step) => stepRow(s, step)).join("")}</ol></li>`;
   };
   return `<section class="panel qualifying">${toggle}` +

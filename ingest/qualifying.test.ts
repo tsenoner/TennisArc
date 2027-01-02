@@ -180,6 +180,17 @@ describe("qualifyingFor", () => {
       const twoQualifiers: Row[] = [{ round: "Q2", w: "Anastasiya Soboleva", l: "Bea Bond", wIoc: "UKR" }, { round: "Q2", w: "Alina Shevchenko", l: "Cy Cole", wIoc: "UKR" }];
       expect(idOf(twoQualifiers, [entrant("6", "Anastasiia Sobolieva", { entry: "Q", country: "UKR" })])).toEqual([null, null]);
     });
+    it("never gives a qualifier a namesake's place: not a player the draw marks otherwise, and not a seed where it marks nobody", () => {
+      const kristyna = [...final("Kristyna Pliskova"), { round: "Q1", w: "Dee Dunn", l: "Eve Ellis" }, { round: "Q2", w: "Dee Dunn", l: "Fay Ford" }];
+      // the draw has entry codes, and Karolina has none: she did not come through qualifying
+      expect(idOf(kristyna, [entrant("8", "Karolina Pliskova", { seed: 3 }), entrant("9", "Dee Dunn", { entry: "Q" })])).toEqual([null, "9", null, "9"]);
+      expect(idOf(kristyna, [entrant("8", "Karolina Pliskova"), entrant("9", "Dee Dunn", { entry: "Q" })])).toEqual([null, "9", null, "9"]);
+      // no codes anywhere: a seed is still never a qualifier, an unseeded player may be
+      expect(idOf(final("Kristyna Pliskova"), [entrant("8", "Karolina Pliskova", { seed: 3 })])).toEqual([null, null]);
+      expect(idOf(final("Kristyna Pliskova"), [entrant("8", "K. Pliskova")])).toEqual(["8", "8"]);
+      // marked as a qualifier, the same name by initial is hers
+      expect(idOf(final("Kristyna Pliskova"), [entrant("8", "K. Pliskova", { entry: "Q" }), entrant("1", "Main One", { entry: "WC" })])).toEqual(["8", "8"]);
+    });
     it("never gives a first-round loser a direct entrant's place for sharing a family name and an initial", () => {
       const q = qualifyingFor(parseQualifyingCsv(tml([{ round: "Q1", w: "Ann Archer", l: "Andrei Zverev" }, { round: "Q2", w: "Ann Archer", l: "Cy Cole" }])),
         draw([entrant("8", "Alexander Zverev", { seed: 3 })]))!;

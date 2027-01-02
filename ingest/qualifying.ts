@@ -147,6 +147,7 @@ export function qualifyingFor(rows: QualifyingRow[], snapshot: Snapshot): Qualif
     const p = exact.get(fullKey(name));
     if (p) give(name, p.id);
   }
+  const coded = Object.values(players).some((p) => p.entry);
   const loose = [wordsKey, sigKey].map((key) =>
     ({ key, draw: uniqueBy(Object.values(players), (p) => key(p.name)), field: uniqueBy(field.keys(), key) }));
   for (const [name, { qualified }] of field) {
@@ -154,7 +155,11 @@ export function qualifyingFor(rows: QualifyingRow[], snapshot: Snapshot): Qualif
     for (const { key, draw, field: named } of loose) {
       const p = draw.get(key(name));
       if (!p || taken.has(p.id) || named.get(key(name)) !== name) continue;
-      if (!qualified && p.entry !== "Q" && p.entry !== "LL") continue;
+      // Only someone the draw has reason to hold: a player it marks as a qualifier or a lucky loser. A draw
+      // that marks nobody at all (no entry codes) can still give a qualifier an unseeded player: a seed
+      // never came through qualifying, so a seeded namesake ("K. Pliskova") is never the one.
+      const marked = p.entry === "Q" || p.entry === "LL";
+      if (!marked && !(qualified && !coded && p.seed == null)) continue;
       give(name, p.id);
       break;
     }

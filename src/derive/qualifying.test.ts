@@ -40,6 +40,13 @@ describe("qualifyingField", () => {
     expect(luckyLosers.map((e) => e.who.name)).toEqual(["Dee Dunn"]);
     expect(luckyLosers[0].steps.map((s) => [s.match.round, s.won])).toEqual([[3, false], [2, true], [1, true]]);
   });
+  it("counts the places by its fullest round, so a final round still being played is seen to be short", () => {
+    expect(qualifyingField(drawWith(QUALIFYING))!.places).toBe(2); // two final-round matches, both played
+    const partial = QUALIFYING.filter((m) => !(m.round === 3 && m.winner.name === "Gus Gray"));
+    const field = qualifyingField(drawWith(partial))!;
+    expect([field.qualifiers.length, field.places]).toEqual([1, 2]); // three second-round matches leave two places
+    expect(qualifyingField(drawWith(QUALIFYING.filter((m) => m.round < 3)))!.qualifiers).toEqual([]);
+  });
   it("does not take a loser for a lucky one when the draw has no such player", () => {
     const stale = QUALIFYING.map((m) => (m.loser.id === "9" ? { ...m, loser: { ...m.loser, id: "gone" } } : m));
     expect(qualifyingField(drawWith(stale))!.luckyLosers).toEqual([]);

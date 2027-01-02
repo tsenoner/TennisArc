@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { slamStatus, availableSlamOf } from "./manifest";
-import { match } from "../src/fixtures/entities";
+import { match, player } from "../src/fixtures/entities";
 import type { Match, Snapshot } from "../src/model";
 
 function snap(matches: Partial<Match>[], tournament: Partial<Snapshot["tournament"]> = {}): Snapshot {
@@ -54,5 +54,14 @@ describe("availableSlamOf", () => {
       tour: "ATP", year: 2026, slam: "roland-garros", name: "Roland Garros", surface: "Clay",
       status: "complete", generatedAt: "2026-06-09T00:00:00.000Z", drawSize: 128,
     });
+  });
+
+  it("names the champion of a decided final: the player on the winning side, not the side", () => {
+    const done = snap([{ nextMatchId: null, status: "finished", winner: "p2", p1: "11", p2: "22" }]);
+    done.players = { "11": player("11", { name: "Lost It" }), "22": player("22", { name: "Won It" }) };
+    expect(availableSlamOf(done, D("2026-06-08T00:00:00Z")).champion).toBe("Won It");
+    const open = snap([{ nextMatchId: null, status: "scheduled", winner: null, p1: "11", p2: "22" }]);
+    open.players = done.players;
+    expect(availableSlamOf(open, D("2026-06-08T00:00:00Z"))).not.toHaveProperty("champion");
   });
 });
