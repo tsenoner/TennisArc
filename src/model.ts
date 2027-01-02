@@ -95,18 +95,39 @@ export interface Player {
 }
 
 /** SofaScore seeds the draw with synthetic "teams" for not-yet-decided future slots — their
- *  `name` is a bracket-slot code (R64P3, R16P1, Qf1, …) rather than a real person. Used by the
- *  ingest (to keep them out of snapshots) and by read-time consumers (to ignore any that slipped
- *  into already-committed snapshots). Matching by the slot-code shape alone is enough at ingest;
+ *  `name` is a bracket-slot code (R64P3, R16P1, Qf1, …) rather than a real person, and the winner-of
+ *  form of one carries a W in front (WQF3, WSF1: "winner of semifinal 1"). Used by the ingest (to keep
+ *  them out of snapshots) and by read-time consumers (to ignore any that slipped into
+ *  already-committed snapshots). Matching by the slot-code shape alone is enough at ingest;
  *  `isPlaceholderPlayer` additionally requires empty identity so a real player can never be dropped. */
-export const PLACEHOLDER_TEAM_NAME = /^(?:R\d+P\d+|(?:Q|S)F\d+|F\d+)$/i;
+export const PLACEHOLDER_TEAM_NAME = /^W?(?:R\d+P\d+|(?:Q|S)F\d+|F\d+)$/i;
 
 /** True when a Player is one of those synthetic future-slot placeholders, not a real draw entrant.
  *  Requires BOTH a slot-code name AND no identity (no country/seed/ranking/elo), so it never
  *  misclassifies a real player. */
 export function isPlaceholderPlayer(p: Player): boolean {
-  return PLACEHOLDER_TEAM_NAME.test(p.name)
+  return PLACEHOLDER_TEAM_NAME.test(p.name.trim())
     && p.country === "" && p.seed == null && p.ranking == null && p.elo == null;
+}
+
+/** A draw with no placeholder among its players: each is taken out, and the side it held is left open
+ *  (null), which is how the ingest writes a slot nobody holds. Snapshots written before the ingest knew a
+ *  code still carry them, and the app reads every draw through here (api.ts): a code is then never drawn,
+ *  found, picked or linked to as a person. The same object when there is nothing to take out. */
+export function withoutPlaceholders(s: Snapshot): Snapshot {
+  const gone = new Set(Object.values(s.players).filter(isPlaceholderPlayer).map((p) => p.id));
+  if (!gone.size) return s;
+  const open = (id: string | null): string | null => (id !== null && gone.has(id) ? null : id);
+  return {
+    ...s,
+    players: Object.fromEntries(Object.entries(s.players).filter(([, p]) => !gone.has(p.id))),
+    matches: Object.fromEntries(Object.entries(s.matches).map(([id, m]) => {
+      if (open(m.p1) === m.p1 && open(m.p2) === m.p2) return [id, m];
+      // nobody holds the side any more, so nobody on it has won: a result needs a person
+      const winner = m.winner && open(m[m.winner]) === null ? null : m.winner;
+      return [id, { ...m, p1: open(m.p1), p2: open(m.p2), winner }];
+    })),
+  };
 }
 
 export interface Match {

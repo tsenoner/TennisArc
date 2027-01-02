@@ -1,6 +1,6 @@
 // One match, explained: the score, the ratings' favourite, and what stood out — for the match card.
 import {
-  isInProgress, isPlayed, otherSide, setTiebreak, setWinner, winnerId,
+  isInProgress, isPlaceholderPlayer, isPlayed, otherSide, setTiebreak, setWinner, winnerId,
   type EntryType, type Match, type MatchStatus, type Player, type SetScore, type Side, type Snapshot,
 } from "../model";
 import { eloFavourite, surname } from "./player";
@@ -13,8 +13,9 @@ export const scoreLine = (score: SetScore[] | null, side: Side): string =>
     return `${set[side]}-${set[otherSide(side)]}${loser != null ? `(${loser})` : ""}`;
   }).join(" ");
 
-/** What a feed writes where it has nobody to name: a bracket code ("R64P3", "QF2", "WSF1") or a stand-in word. */
-const STAND_IN_NAME = /^(?:w?(?:r\d+p\d+|[qs]f\d+|f\d+)|qualifier|lucky loser|bye|tb[adc]|to be (?:decided|determined|announced|confirmed))$/i;
+/** A word a feed writes where it has nobody to name. (Its bracket codes, "R64P3" or "WSF1", are
+ *  isPlaceholderPlayer's to know: the ingest keeps those out of a draw, and api.ts out of an old one.) */
+const STAND_IN_WORD = /^(?:qualifier|lucky loser|bye|tb[adc]|to be (?:decided|determined|announced|confirmed))$/i;
 
 /** The person in a slot, or null while there is none: an empty slot, an id the draw doesn't know, or a
  *  stand-in. A stand-in has such a name AND nothing else that makes a player (country, seed, ranking,
@@ -22,7 +23,8 @@ const STAND_IN_NAME = /^(?:w?(?:r\d+p\d+|[qs]f\d+|f\d+)|qualifier|lucky loser|by
 export function knownPlayer(s: Snapshot, id: string | null | undefined): Player | null {
   const p = id ? s.players[id] : undefined;
   if (!p) return null;
-  const standIn = STAND_IN_NAME.test(p.name.trim()) && p.country === "" && p.seed == null && p.ranking == null && p.elo == null;
+  const standIn = isPlaceholderPlayer(p) ||
+    (STAND_IN_WORD.test(p.name.trim()) && p.country === "" && p.seed == null && p.ranking == null && p.elo == null);
   return standIn ? null : p;
 }
 
@@ -53,7 +55,7 @@ export function fromSide(s: Snapshot, m: Match, playerId: string | null, nowSec:
   return {
     rival: (playerId && knownPlayer(s, m[otherSide(me)])) || undefined,
     won: winnerId(m) === null ? null : m.winner === me,
-    score: scoreLine(m.score, me),
+    score: m.status === "walkover" ? "" : scoreLine(m.score, me), // nothing was played, whatever a feed sent along
     slot: scheduledInfo(m, nowSec, s.tournament.slam),
   };
 }
@@ -103,7 +105,9 @@ export function matchInsight(s: Snapshot, m: Match, nowSec: number): MatchInsigh
   // upset, no comeback and no straight-sets win, whatever the sets read when it stopped.
   const playedOut = status === "finished";
   const upset = !!(playedOut && m.winner && favourite && m.winner !== favourite.side);
-  if (m.winner && m.score?.length) {
+  // Nothing was played in a walkover: a score, minutes or counts a feed sent along with one are no result.
+  const played = status !== "walkover";
+  if (played && m.winner && m.score?.length) {
     const took = m.score.map(setWinner); // a set cut short is nobody's
     if (playedOut && took[0] === otherSide(m.winner)) badges.push("From a set down");
     if (playedOut && took.every((side) => side === m.winner)) badges.push("Straight sets");
@@ -112,7 +116,7 @@ export function matchInsight(s: Snapshot, m: Match, nowSec: number): MatchInsigh
   }
   // Marathon/Quick describe a measured final duration — skip them while the value is provisional (a live
   // elapsed, or a suspension-healed estimate), so an estimate can't mint "Marathon" until it's confirmed.
-  if (m.durationSec != null && !m.durationProvisional) {
+  if (played && m.durationSec != null && !m.durationProvisional) {
     if (m.durationSec >= 10800) badges.push("Marathon");
     else if (m.status === "finished" && m.durationSec < 5400) badges.push("Quick");
   }
@@ -122,10 +126,10 @@ export function matchInsight(s: Snapshot, m: Match, nowSec: number): MatchInsigh
 
   return {
     roundName: s.rounds[m.roundIndex]?.name ?? "", surface,
-    status, winner: m.winner, score: m.score,
-    durationSec: m.durationSec, durationProvisional: m.durationProvisional,
+    status, winner: m.winner, score: played ? m.score : null,
+    durationSec: played ? m.durationSec : null, durationProvisional: played && m.durationProvisional,
     p1: insightSide(s, m, "p1"), p2: insightSide(s, m, "p2"), favourite, upset, badges,
-    aces: m.stats?.aces ?? null, doubleFaults: m.stats?.doubleFaults ?? null,
+    aces: (played && m.stats?.aces) || null, doubleFaults: (played && m.stats?.doubleFaults) || null,
     scheduled: scheduledInfo(m, nowSec, s.tournament.slam),
     live: m.status === "live" && !m.winner && m.flash != null ? { serving: m.serving } : null,
   };

@@ -88,6 +88,49 @@ describe("normalizeCuptrees", () => {
   });
 });
 
+describe("normalizeCuptrees — winner-of slots (\"WSF1 — WSF2\")", () => {
+  // The feed as it stood on 2026-09-02 (issue 189): the semifinals have their players, and the final's block
+  // lists two synthetic teams, "WSF1" and "WSF2": the winners of the semifinals, whoever they will be.
+  const team = (id: number, name: string, order: number, winner = false) =>
+    ({ order, winner, team: { id, name, slug: name.toLowerCase().replace(/ /g, "-") } });
+  const cup = {
+    cupTrees: [{
+      rounds: [
+        { description: "Semifinal", blocks: [
+          { finished: true, eventInProgress: false, order: 1, events: [1], participants: [team(300, "Real One", 1, true), team(301, "Real Two", 2)] },
+          { finished: false, eventInProgress: false, order: 2, events: [2], seriesStartDateTimestamp: 1783868400,
+            participants: [team(302, "Real Three", 1), team(950, "WQF4", 2)] },
+        ] },
+        { description: "Final", blocks: [
+          { finished: false, eventInProgress: false, order: 1, events: [3], seriesStartDateTimestamp: 1784041200,
+            participants: [team(960, "WSF1", 1), team(961, "WSF2", 2)] },
+        ] },
+      ],
+    }],
+  };
+  const s = normalizeCuptrees(cup as never, meta);
+
+  it("makes no player of a winner-of team: nobody is called WSF1", () => {
+    expect(Object.keys(s.players).sort()).toEqual(["300", "301", "302"]);
+    expect(Object.values(s.players).map((p) => p.name).filter((name) => /^W?(?:R\d+P\d+|[QS]F\d+|F\d+)$/i.test(name))).toEqual([]);
+  });
+
+  it("leaves the side such a team stood on open, as it leaves a side with nobody listed", () => {
+    expect(s.matches["1-0"]).toMatchObject({ p1: null, p2: null, status: "notstarted", winner: null, scheduledStart: 1784041200 });
+    expect(s.matches["0-1"]).toMatchObject({ p1: "302", p2: null, status: "scheduled" });
+  });
+
+  it("asks for no detail of a match a winner-of team is still in", () => {
+    expect(collectEventIds(cup as never)).toEqual([1]);
+  });
+
+  it("keeps a person whose name only starts like a code", () => {
+    const real = structuredClone(cup);
+    real.cupTrees[0].rounds[1].blocks[0].participants = [team(970, "Wu Y.", 1), team(971, "Fils A.", 2)];
+    expect(Object.keys(normalizeCuptrees(real as never, meta).players).sort()).toEqual(["300", "301", "302", "970", "971"]);
+  });
+});
+
 describe("collectEventIds", () => {
   const side = (id: number, name: string) => ({ order: id % 2 === 0 ? 2 : 1, winner: false, team: { id, name, slug: name.toLowerCase() } });
   // one block per case, all in a single round

@@ -37,6 +37,17 @@ describe("fetchSnapshot", () => {
     expect(await fetchSnapshot("ATP", 2026, "roland-garros", "https://cdn.example")).toBeNull();
   });
 
+  it("shows nobody for a slot code an older draw still lists as a player", async () => {
+    const snap = makeSyntheticSnapshot({ tour: "ATP", drawSize: 8, seed: 4, completedRounds: 2 });
+    snap.players.wsf1 = { id: "wsf1", name: "WSF1", country: "", seed: null, entry: null, ranking: null, sofaSlug: "wsf1", elo: null, birthdate: null };
+    snap.matches["2-0"].p1 = "wsf1";
+    vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, json: async () => snap } as Response)));
+    const got = (await fetchSnapshot("ATP", 2026, "us-open", undefined))!;
+    expect(got.players.wsf1).toBeUndefined();
+    expect(got.matches["2-0"].p1).toBeNull();
+    expect(Object.keys(got.players)).toHaveLength(8);
+  });
+
   it("accepts schemaVersion 2 (and rejects 0)", async () => {
     const v2 = { ...makeSyntheticSnapshot({ tour: "ATP", drawSize: 8, seed: 1 }), schemaVersion: 2 };
     vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, json: async () => v2 } as Response)));

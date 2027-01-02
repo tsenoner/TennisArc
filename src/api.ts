@@ -1,4 +1,4 @@
-import { roundNames, type Snapshot, type SlamIndex, type Tour, snapshotPath } from "./model";
+import { roundNames, withoutPlaceholders, type Snapshot, type SlamIndex, type Tour, snapshotPath } from "./model";
 
 const BASE = (import.meta as any).env?.VITE_DATA_BASE_URL as string | undefined;
 const trim = (u: string): string => u.replace(/\/+$/, "");
@@ -51,6 +51,7 @@ export async function fetchSnapshot(
   const pending = fetchData<Snapshot>(snapshotPath(tour, year, slam), validSnapshot, baseUrl);
   delete page.__tennisarcEarly; // the request above has taken what it could use
   const snap = await pending;
-  // the sources disagree on names ("R64", "1/32", "Round of 64"); the size of the draw doesn't
-  return snap && { ...snap, rounds: roundNames(snap.rounds) };
+  // the sources disagree on names ("R64", "1/32", "Round of 64"); the size of the draw doesn't. And a draw
+  // written before the ingest knew a slot code may still list one as a player: nobody is shown for it.
+  return snap && { ...withoutPlaceholders(snap), rounds: roundNames(snap.rounds) };
 }

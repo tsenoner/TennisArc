@@ -87,7 +87,8 @@ function playerRow(ins: MatchInsight, side: Side): string {
       : `<span class="mc-name mc-open">${name}</span>`) +
     seedTag(p) +
     (ins.live?.serving === side ? mark("mc-serve", "serving") : "") +
-    (won ? mark("mc-tick", "won") : "") + end +
+    // the tick says how it was won as well: it is the only mark on the winner's row
+    (won ? mark("mc-tick", ins.status === "retired" ? "won by retirement" : ins.status === "walkover" ? "won by walkover" : "won") : "") + end +
     `</span></th>` +
     score.map((_, i, all) => setCell(all, i, side)).join("") +
     // the current game, written IN PLACE by controllers/points.ts (data-side addressing)

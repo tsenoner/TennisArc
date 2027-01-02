@@ -387,6 +387,104 @@ describe("an arc nobody has reached", () => {
   });
 });
 
+describe("a match still to be played", () => {
+  const litOccs = (root: HTMLElement) => new Set([...litArcs(root)].map((a) => (a as HTMLElement).dataset.occupant));
+  const urlPlayer = () => new URLSearchParams(location.search).get("p");
+
+  it("opened from its arc picks nobody: both its players light, not the one the ratings favour", async () => {
+    const s = makeSyntheticSnapshot({ tour: "ATP", drawSize: 8, seed: 3, completedRounds: 1 });
+    installFetchStub({ snap: () => s });
+    const root = await mountApp();
+    const arc = root.querySelector<HTMLElement>('.sunburst path.arc[data-match="1-0"]')!;
+    expect(arc.classList.contains("projected")).toBe(true);
+    expect(arc.dataset.occupant).toBeTruthy();                   // the arc is drawn for the favourite…
+    click(arc);
+    const m = s.matches["1-0"];
+    expect(root.querySelector(".match-card h2")!.textContent).toBe("Semifinal");
+    expect(litOccs(root)).toEqual(new Set([m.p1!, m.p2!]));      // …and the card is about the two of them
+    expect(pinnedRows(root).length).toBe(0);
+    expect(urlPlayer()).toBeNull();                              // a link to it names the match, and nobody
+    // closing the card leaves no path lit behind it
+    click(root.querySelector<HTMLElement>(".card-close")!);
+    expect(litArcs(root).length).toBe(0);
+  });
+
+  it("with nobody in it yet names its round and where its players come from, and lights nothing", async () => {
+    const s = makeSyntheticSnapshot({ tour: "ATP", drawSize: 8, seed: 3, completedRounds: 1 });
+    installFetchStub({ snap: () => s });
+    const root = await mountApp();
+    click(root.querySelector<HTMLElement>('.sunburst path.arc[data-match="2-0"]')!); // the final: its semifinals are unplayed
+    const card = root.querySelector(".match-card")!;
+    expect(card.querySelector("h2")!.textContent).toBe("Final");
+    const names = [...card.querySelectorAll(".mc-score th")].map((th) => th.textContent);
+    expect(names).toHaveLength(2);
+    for (const name of names) expect(name).toMatch(/^Winner of \S.* v \S.*$/);
+    expect(card.querySelector(".mc-score button, .mc-score img, .mc-score .seed, .mc-tick")).toBeNull(); // nobody to open, flag or seed
+    expect(card.textContent).not.toMatch(/R\d+|🏳/u);
+    expect(litArcs(root).length).toBe(0);
+    expect(pinnedRows(root).length).toBe(0);
+    expect(root.querySelector(".player-card")).toBeNull();
+    expect(urlPlayer()).toBeNull();
+  });
+
+  it("opened from a player's road keeps that player's path, as picking them did", async () => {
+    const s = makeSyntheticSnapshot({ tour: "ATP", drawSize: 8, seed: 3, completedRounds: 1 });
+    installFetchStub({ snap: () => s });
+    const root = await mountApp();
+    const me = s.matches["1-0"].p2!;
+    click(root.querySelector<HTMLElement>(`.sunburst path.arc[data-match="0-1"][data-occupant="${me}"]`)!);
+    click(root.querySelector<HTMLElement>(`.match-card .mc-name[data-player="${me}"]`)!);
+    click(root.querySelector<HTMLElement>('.player-card .road[data-match="1-0"]')!);
+    expect(root.querySelector(".match-card h2")!.textContent).toBe("Semifinal");
+    expect(litOccs(root)).toEqual(new Set([me]));
+  });
+});
+
+describe("a slot code an older draw lists as a player", () => {
+  /** The draw as the data branch had it on 2026-09-02 (issue 189): the final between "WSF1" and "WSF2". */
+  function withCodes(): Snapshot {
+    const s = makeSyntheticSnapshot({ tour: "ATP", drawSize: 8, seed: 3, completedRounds: 2 });
+    for (const [side, code] of [["p1", "WSF1"], ["p2", "WSF2"]] as const) {
+      const id = code.toLowerCase();
+      s.players[id] = { id, name: code, country: "", seed: null, entry: null, ranking: null, sofaSlug: id, elo: null, birthdate: null };
+      s.matches["2-0"][side] = id;
+    }
+    return s;
+  }
+
+  it("is nowhere on the page: not on the wheel, the card, the lists or the tip, and no flag stands in for one", async () => {
+    installFetchStub({ snap: withCodes });
+    const root = await mountApp();
+    const final = root.querySelector<HTMLElement>('.sunburst path.arc[data-match="2-0"]')!;
+    hover(final);
+    expect(tip().textContent).not.toMatch(/WSF/);
+    click(final);
+    for (const dim of ["seed", "country", "time"]) {
+      setLens(root, dim);
+      expect(document.body.textContent, dim).not.toMatch(/WSF\d|🏳/u);
+      expect(document.body.innerHTML, dim).not.toMatch(/wsf\d/i);   // nor as anything to press or link to
+    }
+    const names = [...root.querySelectorAll(".match-card .mc-score th")].map((th) => th.textContent);
+    expect(names).toHaveLength(2);
+    for (const name of names) expect(name).toMatch(/^Winner of /);
+    expect(litArcs(root).length).toBe(0);
+  });
+
+  it("cannot be found by name, nor picked by a link that names it", async () => {
+    history.replaceState(null, "", "/atp/2026/roland-garros?p=wsf1");
+    installFetchStub({ snap: withCodes });
+    const root = await mountApp();
+    expect(root.querySelector(".player-card")).toBeNull();
+    expect(litArcs(root).length).toBe(0);
+    click(root.querySelector<HTMLElement>('[data-action="find-player"]')!);
+    const box = document.querySelector<HTMLInputElement>('input[role="combobox"]')!;
+    box.value = "wsf";
+    box.dispatchEvent(new Event("input", { bubbles: true }));
+    expect(document.body.textContent).toContain("No player in this draw matches “wsf”");
+    expect(document.querySelector('[role="option"]')).toBeNull();
+  });
+});
+
 describe("pin lifecycle", () => {
   it("a tour/slam switch clears the pin", async () => {
     const root = await mountApp();

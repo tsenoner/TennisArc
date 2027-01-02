@@ -31,6 +31,10 @@ describe("renderTip", () => {
     ret.matches["0-0"].status = "retired";
     expect(tipFor(walk, m.id, m.p2)).toContain("by walkover");
     expect(tipFor(ret, m.id, m.p2)).toContain("(retired)");
+    // a walkover has no score to show, even one a feed sent along with it
+    walk.matches["0-0"].score = [{ p1: 0, p2: 0 }];
+    expect(tipFor(walk, m.id, m.p2)).toMatch(/by walkover\|$/);
+    expect(tipFor(walk, m.id, m.p2)).not.toMatch(/\d-\d/);
   });
   it("names both players of an undecided match, with its state or its time", () => {
     const live = structuredClone(s), sf = live.matches["1-0"];

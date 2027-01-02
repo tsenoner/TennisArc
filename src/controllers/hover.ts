@@ -1,7 +1,7 @@
 // What the pointer previews: the tip naming an arc, and the lit path through the wheel. Runs on the
 // 60–120Hz pointermove stream, so the steady state (same target as last time) only moves the tip.
 import type { Match } from "../model";
-import { isUndecidedInPlay } from "../model";
+import { isUndecidedInPlay, winnerId } from "../model";
 import { renderTip, type CardModel } from "../render/readout";
 
 /** A player id ("" = nobody), or both contenders of an in-play match. */
@@ -68,9 +68,10 @@ export function createHover(root: HTMLElement, signal: AbortSignal): Hover {
 
   // ---- the pin ----
   // What stays lit when nothing is hovered. Normally the pinned player alone — but while the SELECTED
-  // match is still being contested the pin sits on the arc's occupant, which is only the ELO-projected
-  // favourite, so both contenders light together and `pair` names the match. A decided match keeps the
-  // single path: the loser's run is over (hover still previews it).
+  // match is still being contested its arc's occupant is only the ELO-projected favourite, so both
+  // contenders light together and `pair` names the match. So do the two of a match still to be played,
+  // opened from its arc (which pins nobody: app.ts); one opened from a player keeps that player's path.
+  // A decided match keeps the single path: the loser's run is over (hover still previews it).
   let pin: PathTarget = "";
   let pair: Match | null = null;
 
@@ -111,7 +112,7 @@ export function createHover(root: HTMLElement, signal: AbortSignal): Hover {
       if (tipArc) { if (model && tipArc.isConnected) fillTip(tipArc); else hideTip(); }
       if (under && !under.isConnected) under = null;
       const m = next?.match;
-      pair = m && isUndecidedInPlay(m) && m.p1 && m.p2 ? m : null;
+      pair = m && m.p1 && m.p2 && (isUndecidedInPlay(m) || (winnerId(m) === null && !next?.pinned)) ? m : null;
       pin = pair ? [pair.p1!, pair.p2!] : next?.pinned ?? "";
       light(hoverTarget(under)); // a score arriving mid-hover leaves the hovered path lit
       const sides = (next?.outline ?? []).map((id) =>
