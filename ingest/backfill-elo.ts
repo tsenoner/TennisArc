@@ -3,7 +3,7 @@ import type { PlayerElo, Snapshot, Tour } from "../src/model";
 import { runMain } from "./main-guard";
 import { TOURNEY } from "../src/names";
 import { applyHistoricalElo, computeRatingsAtCutoffs, replayMeta, type ComputedRatings } from "./historical-elo";
-import { corpusWarnings, loadEloCorpus, type EloCorpus, type EloMatchRow } from "./elo-rows";
+import { corpusWarnings, loadEloCorpus, withAliases, type EloCorpus, type EloMatchRow } from "./elo-rows";
 import { ELO_CONFIG } from "./elo-config";
 import { isSlam } from "./config";
 import { DATA_DIR, listSnapshots, readSnapshot, writeSnapshot, yearArgs } from "./snapshots";
@@ -34,14 +34,19 @@ import { DATA_DIR, listSnapshots, readSnapshot, writeSnapshot, yearArgs } from "
 //                                     # only the stamp is missing; write nothing
 //   ELO_OFFLINE=1 pnpm backfill-elo   # never touch the network: a season outside the cache is reported missing
 
-/** The shared tourney_date for a (year, slam) in the corpus, or null if it has no such event (the
- *  current slam before upstream lists it, or a season the cache ends before) — that absence is the
- *  coverage gate, NOT a reason to write null elo. */
+/** The start date of a (year, slam) in the corpus: the earliest tourney_date of its MAIN-DRAW rows, or null
+ *  if it has none (the current slam before upstream lists it, or a season the cache ends before) — that
+ *  absence is the coverage gate, NOT a reason to write null elo.
+ *
+ *  Qualifying rows don't date it. In Sackmann's files they carry the main draw's date, so leaving them out
+ *  changes nothing there; TML dates every match by its day, and a slam's qualifying is played the week
+ *  before, so counting it would freeze the ratings a week early. */
 export function slamCutoff(rows: EloMatchRow[], slam: string, year: number): number | null {
   const names = new Set(TOURNEY[slam] ?? []);
   let cutoff: number | null = null;
   for (const r of rows) {
     if (Math.floor(r.tourneyDate / 10000) !== year) continue;
+    if (r.round.startsWith("Q") && r.round !== "QF") continue;
     if (!names.has(r.tourneyName.toLowerCase())) continue;
     // Every row in a Sackmann tournament shares its start date; take the earliest to be safe.
     cutoff = cutoff === null ? r.tourneyDate : Math.min(cutoff, r.tourneyDate);
@@ -163,7 +168,8 @@ export async function backfillElo({ files, read, write, corpus, dryRun = false }
 
     for (const [cutoff, { byName }] of computeRatingsAtCutoffs(rows, atCutoff.keys(), ELO_CONFIG[tour])) {
       for (const { file, snap } of atCutoff.get(cutoff)!) {
-        const { matched, total, changed, maxDelta } = applyRatings(snap, byName);
+        // The same table the live path reads (elo-live.ts), second spellings included.
+        const { matched, total, changed, maxDelta } = applyRatings(snap, withAliases(byName, loaded.aliases));
         const meta = replayMeta(cutoff);
         const stampOnly = changed === 0;
         if (stampOnly && isDeepStrictEqual(snap.tournament.eloMeta, meta)) {

@@ -51,9 +51,15 @@ describe("slamCutoff", () => {
     expect(slamCutoff([row({ tourneyName: "French Open", tourneyDate: 19990524 })], "roland-garros", 1999)).toBe(19990524);
   });
 
-  it("takes the earliest date when a slam's rows disagree", () => {
-    const split = [...rows, row({ tourneyName: "Us Open", tourneyDate: 20240825, round: "Q1" })];
-    expect(slamCutoff(split, "us-open", 2024)).toBe(20240825);
+  it("takes the earliest main-draw date when a slam's rows are dated by the day", () => {
+    const byDay = [...rows, row({ tourneyName: "Us Open", tourneyDate: 20240825, round: "R128" }), row({ tourneyName: "Us Open", tourneyDate: 20240906, round: "QF" })];
+    expect(slamCutoff(byDay, "us-open", 2024)).toBe(20240825);
+  });
+
+  it("is not dated by the slam's qualifying, which is played the week before", () => {
+    const withQualifying = [...rows, row({ tourneyName: "Us Open", tourneyDate: 20240819, round: "Q1" }), row({ tourneyName: "Us Open", tourneyDate: 20240822, round: "Q3" })];
+    expect(slamCutoff(withQualifying, "us-open", 2024)).toBe(20240826);
+    expect(slamCutoff([row({ tourneyName: "Us Open", tourneyDate: 20250818, round: "Q1" })], "us-open", 2025)).toBeNull();
   });
 
   it("is null when the corpus has no rows for that slam and year", () => {

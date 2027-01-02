@@ -10,6 +10,20 @@ const sofa = vi.hoisted(() => ({
   openContext: vi.fn(), resolveSeasonId: vi.fn(), fetchTournament: vi.fn(), fetchTeamCountry: vi.fn(), close: vi.fn(),
 }));
 const ta = vi.hoisted(() => ({ fetchElo: vi.fn() }));
+// Our own replay reads the Elo cache and may download season files: never in a test.
+// The replay is mocked whole: the real one would top the corpus up from TML. What freezeElo remembers
+// between runs is kept in memory here, and on disk beside the Elo cache in production.
+const live = vi.hoisted(() => {
+  const tried = new Map<string, string[]>();
+  return {
+    liveReplay: vi.fn(),
+    toppedUpSince: vi.fn(async () => false),
+    replayAttempts: (snap: { tour: string }) => ({
+      get: () => tried.get(snap.tour) ?? [], set: (ids: string[]) => { tried.set(snap.tour, ids); }, at: () => undefined,
+    }),
+  };
+});
+vi.mock("./elo-live", () => live);
 vi.mock("./sofascore", () => sofa);
 vi.mock("./elo", async (original) => ({ ...(await original<object>()), ...ta }));
 vi.mock("./players", async (original) => ({ ...(await original<object>()),
@@ -26,14 +40,14 @@ const board = (top = 2100, without = [1]) => new Map(Array.from({ length: 200 },
 
 /** A 128-draw as SofaScore's cuptrees serve it on day one: match 1 finished, match 2 live, the rest of
  *  round one still to come; later rounds are empty slots. Without entrants, the skeleton before the draw. */
-function cuptrees(entrants = 128) {
+function cuptrees(entrants = 128, begun = true) {
   return { cupTrees: [{ rounds: [64, 32, 16, 8, 4, 2, 1].map((size, r) => ({
     description: `Round ${r}`,
     blocks: Array.from({ length: size }, (_, i) => ({
-      order: i + 1, finished: !!entrants && r === 0 && i === 0, eventInProgress: !!entrants && r === 0 && i === 1,
+      order: i + 1, finished: begun && !!entrants && r === 0 && i === 0, eventInProgress: begun && !!entrants && r === 0 && i === 1,
       seriesStartDateTimestamp: sec + 86_400, events: r === 0 ? [1000 + i] : [],
       participants: r > 0 ? [] : [2 * i, 2 * i + 1].filter((n) => n < entrants).map((n) => ({
-        order: (n % 2) + 1, winner: i === 0 && n === 0,
+        order: (n % 2) + 1, winner: begun && i === 0 && n === 0,
         team: { id: 500 + n, name: `Player ${word(n)}`, slug: `p-${n}`, ranking: n + 1 },
       })),
     })),
@@ -62,6 +76,8 @@ beforeEach(async () => {
   sofa.fetchTournament.mockImplementation(async () => ({ cuptrees: cuptrees(), events }));
   sofa.fetchTeamCountry.mockImplementation(async (_page, id: number) => (id % 2 ? "GER" : null));
   ta.fetchElo.mockImplementation(async () => board());
+  live.liveReplay.mockImplementation(async () => ({ unusable: "no corpus in this test" }));
+  live.toppedUpSince.mockImplementation(async () => false);
 });
 afterEach(async () => {
   vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllEnvs(); vi.resetModules(); vi.clearAllMocks();
@@ -162,6 +178,82 @@ describe("pnpm ingest", () => {
     expect(Object.values(next.players).filter((p) => p.elo).length).toBe(127);
     expect(next.tournament.eloMeta).toEqual({ source: "ta-board", asOf: "2027-01-19", afterStart: true });
     expect(log).toContain("australian-open ATP: ELO board not used (the board could not be read: elo HTTP 503 for ATP) — 127 rating(s) kept from the last snapshot");
+  });
+
+  describe("before the first match", () => {
+    /** Our own table: every entrant but player 1, rated from 1900.5 down, frozen at the first day. */
+    const replayed = (top = 1900.5) => ({
+      cutoff: 20270120,
+      byName: new Map(Array.from({ length: 128 }, (_, n) => n).filter((n) => n !== 1)
+        .map((n) => [`player${word(n)}`, { name: `Player ${word(n)}`, overall: top - n, hard: top - n, clay: null, grass: null }])),
+    });
+    beforeEach(() => { sofa.fetchTournament.mockImplementation(async () => ({ cuptrees: cuptrees(128, false), events: new Map() })); });
+
+    it("rates the field from our own replay, once a day, and never reads the board", async () => {
+      live.liveReplay.mockImplementation(async () => replayed());
+      const { files, exitCode } = await ingest();
+      let snap = await snapshot(files[0]);
+      expect(exitCode).toBe(0);
+      expect([snap.players["500"].elo?.overall, snap.players["501"].elo, snap.players["627"].elo?.overall]).toEqual([1900.5, null, 1773.5]);
+      expect(snap.tournament.eloMeta).toEqual({ source: "replay", asOf: "2027-01-20", computed: "2027-01-19" });
+      expect(log).toContain("australian-open ATP: ELO applied 127 from our own replay as of 2027-01-20 — 0 rating(s) kept from the last snapshot");
+      expect(ta.fetchElo).not.toHaveBeenCalled();
+
+      // Half an hour later: nothing is replayed.
+      live.liveReplay.mockClear(); vi.resetModules(); log.length = 0;
+      await ingest({}, new Date("2027-01-19T12:30:00.000Z"));
+      expect(live.liveReplay).not.toHaveBeenCalled();
+      expect(log).toContain("australian-open ATP: ELO already replayed today (as of 2027-01-20) — 127 rating(s) kept from the last snapshot");
+
+      // The next morning the last results are in: replayed again.
+      live.liveReplay.mockImplementation(async () => replayed(1910.5)); vi.resetModules();
+      await ingest({}, new Date("2027-01-20T06:00:00.000Z"));
+      snap = await snapshot(files[0]);
+      expect(snap.players["500"].elo?.overall).toBe(1910.5);
+      expect(snap.tournament.eloMeta).toEqual({ source: "replay", asOf: "2027-01-20", computed: "2027-01-20" });
+    });
+
+    it("publishes the draw when there is no replay and no board, and says what stood in", async () => {
+      ta.fetchElo.mockRejectedValue(new Error("elo HTTP 403 for ATP"));
+      const { files, exitCode } = await ingest();
+      expect(exitCode).toBe(0);
+      expect(files).toEqual(["2027/atp-australian-open.json", "2027/wta-australian-open.json"]);
+      expect(Object.keys((await snapshot(files[0])).matches)).toHaveLength(127);
+      expect(log).toContain("australian-open ATP: ELO replay not used (no corpus in this test) — falling back to the ratings already published");
+      expect(log).toContain("australian-open ATP: ELO board not used (the board could not be read: elo HTTP 403 for ATP) — 0 rating(s) kept from the last snapshot");
+    });
+
+    it("keeps the replay's ratings when a later replay can't be used, whatever the board says", async () => {
+      live.liveReplay.mockImplementation(async () => replayed());
+      const { files } = await ingest();
+      live.liveReplay.mockImplementation(async () => ({ unusable: "the corpus has a hole before it, from 20260601 to 20261101" }));
+      vi.resetModules(); log.length = 0; ta.fetchElo.mockClear();
+      await ingest({}, new Date("2027-01-20T06:00:00.000Z"));
+      const snap = await snapshot(files[0]);
+      expect(snap.players["500"].elo?.overall).toBe(1900.5);
+      expect(snap.tournament.eloMeta).toEqual({ source: "replay", asOf: "2027-01-20", computed: "2027-01-19" });
+      expect(ta.fetchElo).not.toHaveBeenCalled();
+      expect(log).toContain("australian-open ATP: ELO replay not used (the corpus has a hole before it, from 20260601 to 20261101) — falling back to the ratings already published");
+    });
+
+    it("ends as it would have when the replay or the top-up throws: the same ratings, the same stamp, the same exit status", async () => {
+      live.liveReplay.mockImplementation(async () => replayed());
+      const { files } = await ingest();
+      const before = await snapshot(files[0]);
+      live.liveReplay.mockImplementation(async () => { throw new Error("ENOSPC: no space left on device"); });
+      live.toppedUpSince.mockImplementation(async () => { throw new Error("EIO"); });
+      for (const now of ["2027-01-19T18:00:00.000Z", "2027-01-20T06:00:00.000Z"]) { // the day's replay stands; then a new day's replay fails
+        vi.resetModules();
+        const run = await ingest({}, new Date(now));
+        expect(run.exitCode).toBe(0);
+        expect(run.files).toEqual(files);
+        const after = await snapshot(files[0]);
+        expect(Object.values(after.players).map((p) => p.elo)).toEqual(Object.values(before.players).map((p) => p.elo));
+        expect(after.tournament.eloMeta).toEqual(before.tournament.eloMeta);
+      }
+      expect(live.toppedUpSince).toHaveBeenCalled();
+      expect(live.liveReplay.mock.calls.length).toBeGreaterThan(2);
+    });
   });
 
   it("does nothing between slams", async () => {

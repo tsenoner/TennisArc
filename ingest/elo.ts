@@ -1,6 +1,7 @@
 import { eloProvenance } from "../src/derive/player";
 import { isPlaceholderPlayer, type Player, type PlayerElo, type Snapshot, type Tour } from "../src/model";
 import { fullKey } from "../src/names";
+import { applyHistoricalElo, replayMeta, type ComputedRatings } from "./historical-elo";
 import { anyMatchBegun } from "./draw-ready";
 import { fetchText } from "./sources";
 
@@ -104,9 +105,18 @@ export function validateBoard(board: Map<string, EloEntry>): string | null {
   return null;
 }
 
+/** What the ingest's own replay offers the field: a table of ratings at a cutoff (YYYYMMDD), or why not. */
+export type ReplayOffer = { byName: ComputedRatings["byName"]; cutoff: number } | { unusable: string };
+
 export interface FreezeResult {
   /** Ratings copied from the previous snapshot. */
   carried: number;
+  /** What became of our own replay, when one was on offer: written over the whole field, used for the
+   *  unrated only, already done today, or not usable (then `replayReason` says why, and the ratings are
+   *  whatever the rest of this function left). Absent when no replay was asked for. */
+  replay?: "applied" | "filled" | "fresh" | "unusable";
+  replayReason?: string;
+  replayMatched?: number;
   /** What became of the board: never asked for, written over the whole field, used for the unrated only,
    *  or turned down. */
   board: "skipped" | "applied" | "filled" | "rejected";
@@ -118,9 +128,9 @@ export interface FreezeResult {
 }
 
 /**
- * Give a freshly scraped snapshot its ratings. They follow Tennis Abstract's weekly board up to the first
- * ball and are frozen from then on: the board moves every Monday, so a rating read again mid-tournament
- * would step with no match to explain it. And no refresh may lose a rating that was published — whatever
+ * Give a freshly scraped snapshot its ratings. Up to the first ball they are our own replay of the match
+ * history (`loadReplay`; Tennis Abstract's weekly board only when there is no usable replay), and they are
+ * frozen from then on: a rating computed again mid-tournament would step with no match to explain it. And no refresh may lose a rating that was published — whatever
  * goes wrong with the board, the previous snapshot's ratings stand.
  *
  * In order: every rating and its provenance is carried over from `prior` (so a re-scrape of a past edition
@@ -132,7 +142,21 @@ export interface FreezeResult {
 export async function freezeElo(
   snap: Snapshot,
   prior: Snapshot | null,
-  { now, inWindow, loadBoard }: { now: Date; inWindow: boolean; loadBoard: () => Promise<Map<string, EloEntry>> },
+  { now, inWindow, loadBoard, loadReplay, tried, newRows }: {
+    now: Date;
+    inWindow: boolean;
+    loadBoard: () => Promise<Map<string, EloEntry>>;
+    /** Our own replay of the field's ratings, at `cutoff` when given, else at the edition's first day. */
+    loadReplay?: (cutoff?: number) => Promise<ReplayOffer>;
+    /** Which players a replay as of `asOf` was already asked about and did not know, kept between runs
+     *  outside the snapshot. With it, an entrant placed in the draw after the day's replay is rated in the
+     *  next run, and a player the table will never list is asked about once. Lost, it costs one replay.
+     *  Neither function may throw. */
+    tried?: { get: (asOf?: string | null) => string[]; set: (ids: string[], asOf?: string | null) => void };
+    /** Has the match history gained rows since the field was last rated? Asked only before the first
+     *  match, when the day's replay would otherwise stand. */
+    newRows?: () => Promise<boolean>;
+  },
 ): Promise<FreezeResult> {
   let carried = 0;
   if (prior) {
@@ -145,14 +169,66 @@ export async function freezeElo(
     const meta = eloProvenance(prior);
     if (meta) snap.tournament.eloMeta = meta;
   }
+  const own: Pick<FreezeResult, "replay" | "replayReason" | "replayMatched"> = {};
   const off = (board: "skipped" | "rejected", reason: string): FreezeResult =>
-    ({ carried, board, reason, matched: 0, unmatched: 0 });
+    ({ carried, board, reason, matched: 0, unmatched: 0, ...own });
 
   if (!inWindow) return off("skipped", "outside the tournament's window");
-  // A replay is of another day and made another way; the board is never mixed into one.
-  if (snap.tournament.eloMeta?.source === "replay") return off("skipped", "the ratings are a replay");
   const started = anyMatchBegun(snap);
   const real = Object.values(snap.players).filter((p) => !isPlaceholderPlayer(p));
+
+  // Our own replay comes first. Before the first ball it is written over the whole field, once a day, so
+  // the last results before the tournament are in; after it only a player with no rating takes one, from
+  // the same table (the cutoff the field was rated at). It is never mixed into a field rated from the
+  // board. When it can't be used the rest of this function stands in, exactly as it did before.
+  const meta = snap.tournament.eloMeta;
+  const today = now.toISOString().slice(0, 10);
+  if (loadReplay) {
+    const unrated = real.filter((p) => p.elo == null);
+    const replayed = meta?.source === "replay";
+    // A player nobody has asked the table about yet: an entrant placed in the draw since the last replay.
+    // One it was asked about and doesn't list is not asked about again, run after run.
+    const asked = tried && new Set(tried.get(meta?.asOf));
+    const unasked = unrated.some((p) => !asked?.has(p.id));
+    const brought = async (): Promise<boolean> => {
+      try { return (await newRows?.()) ?? false; } catch { return false; }
+    };
+    if (!started && replayed && meta.computed === today && !(asked && unasked) && !(await brought())) {
+      own.replay = "fresh";
+    } else if (!started || (unasked && (replayed || !meta))) {
+      const at = started && replayed && meta.asOf ? Number(meta.asOf.replaceAll("-", "")) : undefined;
+      let offer: ReplayOffer;
+      try {
+        offer = await loadReplay(at);
+      } catch (err) {
+        offer = { unusable: `the replay failed: ${err instanceof Error ? err.message : String(err)}` };
+      }
+      if ("unusable" in offer) {
+        own.replay = "unusable";
+        own.replayReason = offer.unusable;
+      } else {
+        const pool = started ? Object.fromEntries(unrated.map((p) => [p.id, p])) : snap.players;
+        const rated = Object.fromEntries(Object.entries(pool).map(([id, p]) => [id, { ...p }]));
+        const { matched } = applyHistoricalElo(rated, offer.byName);
+        // Most of a whole field missing from the table means the names no longer join: keep what stands.
+        if (!started && matched * 2 < real.length) {
+          own.replay = "unusable";
+          own.replayReason = `only ${matched} of ${real.length} players are in the replay`;
+        } else {
+          for (const [id, p] of Object.entries(rated)) if (p.elo != null) snap.players[id].elo = p.elo;
+          own.replay = started ? "filled" : "applied";
+          own.replayMatched = matched;
+          if (!started) snap.tournament.eloMeta = { ...replayMeta(offer.cutoff), computed: today };
+          else if (!meta && matched) snap.tournament.eloMeta = replayMeta(offer.cutoff);
+          tried?.set(real.filter((p) => p.elo == null).map((p) => p.id), snap.tournament.eloMeta?.asOf);
+        }
+      }
+    }
+    if (own.replay && own.replay !== "unusable") return off("skipped", "the ratings are our own replay");
+  }
+
+  // A replay is of another day and made another way; the board is never mixed into one.
+  if (snap.tournament.eloMeta?.source === "replay") return off("skipped", "the ratings are a replay");
   if (started && real.every((p) => p.elo != null)) return off("skipped", "frozen since the first match");
 
   let board: Map<string, EloEntry>;
@@ -175,7 +251,7 @@ export async function freezeElo(
   if (dates && matched) {
     snap.tournament.eloMeta = { source: "ta-board", asOf: now.toISOString().slice(0, 10), ...(started && { afterStart: true as const }) };
   }
-  return { carried, board: started ? "filled" : "applied", matched, unmatched: unmatched.length };
+  return { carried, board: started ? "filled" : "applied", matched, unmatched: unmatched.length, ...own };
 }
 
 /** Fetch + parse the current Tennis Abstract Elo table for a tour (plain HTTPS, no Cloudflare). */

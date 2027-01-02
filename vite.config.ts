@@ -42,6 +42,8 @@ export default defineConfig(({ mode }) => {
       // vitest is launched (npm script, IDE, bare vitest, subagent) — env is applied per worker before
       // test modules import, so derive/schedule.ts's Intl formatters build in UTC.
       env: { TZ: "UTC" },
+      // No test reaches the network: see the file.
+      setupFiles: ["ingest/fixtures/no-network.ts"],
       // parallel Claude sessions keep git worktrees under .claude/worktrees — without this
       // exclude their checked-out test copies double the suite (and can fail it from outside).
       // Extend (never replace) vitest's defaults, which already cover node_modules/dist/.git etc.

@@ -27,9 +27,24 @@ npx tsx research/elo/reconstruct.ts ATP "Novak Djokovic"   # month-by-month per-
 The engine is built from `JeffSackmann/tennis_atp` + `tennis_wta` yearly match CSVs (main draw 1968+,
 `*_qual_chall_*` / `*_qual_itf_*` 2008+/2011+), ~217 MB, cached under `ingest/.cache/elo/` (gitignored).
 
-> **Back the cache up; don't delete it.** Both repos went 404 in July 2026. ATP seasons now come from the TML
-> mirror ([`ingest/sources.ts`](../ingest/sources.ts)), which is a different edition: it has no separate
-> qualifying rows. WTA has no mirror, so the cached WTA files can't be downloaded again.
+> **Back the cache up; don't delete it.** Both repos were taken down in July 2026. What can still be downloaded
+> ([`ingest/sources.ts`](../ingest/sources.ts)): the men's seasons, Challengers and tour-level qualifying from
+> TML (a different edition: ATP player codes, no Challenger qualifying), the women's seasons from TML (1990 on),
+> and the women's older seasons, qualifying/ITF files and player file from a frozen mirror of Sackmann's repos
+> (`Aneeshers/tennis-sackmann-archive`, which ends in June 2026). So the cached men's files, with Sackmann's ids
+> and the Challenger qualifying rows, are the part that can't be had again. TML's terms forbid redistributing
+> its files: the cache stays out of git and off the `data` branch.
+>
+> The live ingest adds to the cache (see [`docs/elo-methodology.md`](../docs/elo-methodology.md), "The
+> tournament in play"): for the season of this year and the one before it writes `<file>.topup.csv` (later rows,
+> beside a file it keeps), `<file>.replaced-<date>` (the copy a superset replaced) and `topup-state.json`. It
+> never changes an older season. Two more small files are its memory between runs, and may be deleted at any
+> time (the cost is one more replay, or a few requests asked again): `live-state.json` (which players a replay
+> was already asked about, per tournament) and `unpublished.json` (lower-level files upstream answered 404
+> for, asked again after a week). A file TML itself made is replaced by TML's newer copy; a file from
+> Sackmann's repos never is. **The clone the 30-minute refresh runs in needs this cache too**: copy
+> `ingest/.cache/elo` into it once. Without it the clone downloads a corpus of its own over a few runs, and
+> rates the field from TML's edition of the men's history, not from the one the published ratings were built on.
 >
 > `pnpm backfill-elo` replays this cache, and asks upstream only for a season the cache lacks
 > (`cachedSeasons` in [`ingest/elo-rows.ts`](../ingest/elo-rows.ts); `ELO_CACHE_DIR` moves the cache,

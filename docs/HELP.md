@@ -98,15 +98,15 @@ The ratings TennisArc shows are **from before the tournament, and stay as they a
 is over**. They are never updated match by match, so a player's number is the same in the
 final as in the first round:
 
-- **The tournament in progress** shows [Tennis Abstract's](https://tennisabstract.com/) own
-  weekly ratings. They follow its board until the first match begins and are then frozen for
-  the whole tournament.
-- **Past tournaments** show our own replay of every tour match, stopped before the first
-  round. A tournament that ended recently keeps Tennis Abstract's ratings until the replay
-  has caught up with it.
+- **The tournament in progress** shows our own replay of every tour match up to the day
+  before its first round. It is recomputed once a day until the first match begins, so the
+  last results before the tournament are in, and is then frozen for the whole tournament.
+- **Past tournaments** show the same replay, stopped before the first round. A few
+  tournaments of 2026 still show [Tennis Abstract's](https://tennisabstract.com/) own weekly
+  ratings, which TennisArc used for the tournament in progress until 2027.
 
-The **Elo** list under **Seeds** says which of the two you are looking at, and the day the
-ratings are from. Where that day is after the tournament began, the ratings were read from
+The **Elo** list under **Seeds** says whose ratings you are looking at, and the day they
+are from. Where that day is after the tournament began, the ratings were read from
 Tennis Abstract while it was being played — as they were before TennisArc froze them — and can
 include its results, until our replay replaces them.
 
@@ -191,6 +191,9 @@ TennisArc is built on open tennis data, with full credit to its sources:
   match results, scores, durations, and player data (the `tennis_atp` and `tennis_wta`
   datasets), licensed **CC BY-NC-SA 4.0**. The Elo method and reference boards come from
   [Tennis Abstract](https://www.tennisabstract.com/).
+- **[TennisMyLife](https://stats.tennismylife.org/)** — current match results in the same
+  format, which keep the ratings up to date now that the datasets above are no longer
+  maintained.
 - **[SofaScore](https://www.sofascore.com/)** — live draws and scores for the current slam.
 - **[Wayback Machine](https://web.archive.org/)** — archived historical Elo boards, used to
   calibrate the ratings.

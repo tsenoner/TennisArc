@@ -17,7 +17,7 @@ import {
   type EloConfig,
   type LayoffDock,
 } from "./historical-elo";
-import { parseEloMatchesCsv, sortEloRows, type EloMatchRow } from "./elo-rows";
+import { parseEloMatchesCsv, sortEloRows, withAliases, type EloMatchRow } from "./elo-rows";
 
 const csv = readFileSync(resolve(__dirname, "fixtures/elo-matches-sample.csv"), "utf8");
 const rows = parseEloMatchesCsv(csv);
@@ -177,6 +177,14 @@ describe("applyHistoricalElo", () => {
     expect(players.p1.elo!.overall).toBeCloseTo(1477.30770, 3);
     expect(players.p2.elo!.overall).toBeCloseTo(1522.69230, 3); // joined Djokovic by signature
     expect(players.p3.elo!.overall).toBe(1234); // untouched
+  });
+
+  it("still joins by surname and initial a player the table also lists under a second spelling", () => {
+    const elo = { name: "Daniel Merida Aguilar", overall: 1500, hard: 1500, clay: null, grass: null };
+    const byName = withAliases(new Map([["danielmeridaaguilar", elo]]), new Map([["danielmerida", "danielmeridaaguilar"]]));
+    const players: Record<string, Player> = { p1: player("p1", "D. Merida Aguilar") };
+    expect(applyHistoricalElo(players, byName)).toMatchObject({ matched: 1 });
+    expect(players.p1.elo?.overall).toBe(1500);
   });
 
   it("does not join an ambiguous fullKey even by sigKey (never a wrong rating)", () => {

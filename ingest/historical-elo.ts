@@ -454,8 +454,10 @@ export function applyHistoricalElo(
     if (!bySig.has(sk)) {
       bySig.set(sk, elo);
       sigOwner.set(sk, fk);
-    } else if (sigOwner.get(sk) !== fk) {
-      bySig.set(sk, null); // distinct fullKeys collide on one signature -> ambiguous
+    } else if (sigOwner.get(sk) !== fk && bySig.get(sk) !== elo) {
+      // Distinct fullKeys collide on one signature -> ambiguous. Not when both are the same rating: that
+      // is one player listed under a second spelling (`withAliases`), and he is the signature's one owner.
+      bySig.set(sk, null);
     }
   }
 
