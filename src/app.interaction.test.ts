@@ -835,9 +835,9 @@ describe("polling and wall-clock timers", () => {
     expect($(".status")!.textContent).toContain("Final results");
     expect($(".status-refresh")).toBeNull();
     await mount("/atp/2026/wimbledon"); // upcoming, written on 7 June
-    expect($(".status-label")!.textContent).toBe("Updated 7 Jun at 00:00");
+    expect($(".status-label")!.textContent).toBe("Updated 7 Jun"); // eight days back: the date alone
     await tick(120_000);
-    expect($(".status-label")!.textContent).toBe("Updated 7 Jun at 00:00");
+    expect($(".status-label")!.textContent).toBe("Updated 7 Jun");
   });
   const sched = (start: number, precise: boolean) =>
     net({
@@ -888,7 +888,7 @@ describe("polling and wall-clock timers", () => {
     await tick(62_000);
     expect($(".chart svg")).toBe(chart);
   });
-  it("a resume slot only the overlay supplied still retires once the feed has gone quiet", async () => {
+  it("a resume slot only the overlay supplied outlasts a blip of the feed, and goes with the live scores once the feed is down", async () => {
     vi.setSystemTime(new Date("2026-06-15T12:00:00.000Z"));
     let up = true;
     const heldOver = rec({ stage: 3, interrupted: true, resumesAt: Date.UTC(2026, 5, 15, 12, 1) / 1000 });
@@ -896,10 +896,189 @@ describe("polling and wall-clock timers", () => {
     await mount("/atp/2026/wimbledon");
     expect(tags()).toBeGreaterThan(0);
     up = false;
-    await tick(6 * 3600_000 + 50_000);
+    await tick(31_000); // two reads unanswered
     expect(tags()).toBeGreaterThan(0);
-    await tick(20_000);
+    expect($(".status-note")).toBeNull();
+    await tick(15_000); // the third: the page now shows the half-hourly data alone, and says so
     expect(tags()).toBe(0);
+    expect($(".status-note")!.textContent).toContain("Live scores are unavailable");
+  });
+});
+
+describe("when the live scores stop answering", () => {
+  const note = () => $(".status-note")?.textContent ?? "";
+  const DOWN = "Live scores are unavailable. The scores here update every 30 minutes.";
+  for (const [how, failed] of [["no answer", () => null], ["an answer naming an upstream failure", () => ({ matches: [], upstream: 403 })]] as const) {
+    it(`${how}: the foot says so after the third read in a row, lets go of the last live scores, and clears on the next good one`, async () => {
+      let up = true;
+      net({ index: LIVE, snap: liveSnap, live: () => (up ? { matches: [rec()] } : failed()) });
+      await mount("/atp/2026/wimbledon");
+      expect(liveArcs()).toBe(1);
+      up = false;
+      await tick(15_000);
+      await tick(15_000);
+      expect(note()).toBe("");          // two misses are a blip
+      expect(liveArcs()).toBe(1);       // and the last scores stay meanwhile
+      await tick(15_000);
+      expect(note()).toBe(DOWN);
+      expect(liveArcs()).toBe(0);       // what is shown is what the notice says: the half-hourly data
+      expect($(".status-label")!.textContent).toMatch(/^Updated /); // the time of that data, and the refresh, stay
+      await tick(60_000);
+      expect(note()).toBe(DOWN);
+      up = true;
+      await tick(15_000);
+      expect(note()).toBe("");
+      expect(liveArcs()).toBe(1);
+    });
+  }
+  it("counts from the first paint, so a feed that never answered is said within three reads", async () => {
+    net({ index: LIVE, snap: liveSnap, live: () => null });
+    await mount("/atp/2026/wimbledon");
+    expect(note()).toBe("");
+    await tick(30_000);
+    expect(note()).toBe(DOWN);
+  });
+  it("one good read between misses starts the count again", async () => {
+    const answers = [null, null, { matches: [] }, null, null];
+    let i = 0;
+    net({ index: LIVE, snap: liveSnap, live: () => answers[Math.min(i++, answers.length - 1)] });
+    await mount("/atp/2026/wimbledon"); // read 1 (a miss)
+    await tick(15_000 * 4);             // reads 2–5: miss, good, miss, miss
+    expect(note()).toBe("");
+    await tick(15_000);                 // the third miss in a row
+    expect(note()).toBe(DOWN);
+  });
+  it("keeps a draw's count while another draw is looked at: the notice is still there on coming back", async () => {
+    const both = () => indexOf([entry("ATP", 2026, "wimbledon", "live"), entry("WTA", 2026, "wimbledon", "live")]);
+    net({ index: both, snap: liveSnap, live: () => null });
+    await mount("/atp/2026/wimbledon");
+    await tick(30_000);
+    expect(note()).toBe(DOWN);
+    click('[data-tour="WTA"]');
+    await tick(15_000);                 // the other draw's own count: one or two misses, a blip
+    expect(note()).toBe("");
+    click('[data-tour="ATP"]');
+    await tick(0);
+    expect(note()).toBe(DOWN);
+    await tick(15_000);                 // one more miss here is the fourth or later, not the first
+    expect(note()).toBe(DOWN);
+  });
+  it("says nothing on a draw that is not live, and nothing of a draw since left", async () => {
+    net({ live: () => null });
+    await mount("/atp/2026/wimbledon"); // upcoming
+    await tick(120_000);
+    expect(note()).toBe("");
+  });
+});
+
+describe("when the data host doesn't answer", () => {
+  const HOST = "https://cdn.example";
+  /** The app built for a data host: it answers `host()` (null: unreachable), the site's own copy `seed`. */
+  const hosted = (host: () => SlamIndex | null, seed: SlamIndex, snap: (t: Tour, y: number, s: string, fromHost: boolean) => unknown = (t, y, s) => snapFor(t, y, s)) => {
+    vi.stubEnv("VITE_DATA_BASE_URL", HOST);
+    globalThis.fetch = (async (u: unknown) => {
+      const url = String(u), fromHost = url.startsWith(HOST);
+      calls.push(url);
+      const up = host();
+      const m = /slams\/(\d+)\/(atp|wta)-([a-z-]+)\.json/.exec(url);
+      let body: unknown = null;
+      if (url.includes("/api/live")) body = { matches: [] };
+      else if (fromHost && !up) body = null;
+      else if (url.includes("index.json")) body = fromHost ? up : seed;
+      else if (m) {
+        const known = (fromHost ? up! : seed).slams.some((x) => x.tour.toLowerCase() === m[2] && x.year === Number(m[1]) && x.slam === m[3]);
+        body = known ? snap(m[2].toUpperCase() as Tour, Number(m[1]), m[3], fromHost) : null;
+      }
+      return { ok: body != null, status: body != null ? 200 : 503, json: async () => clone(body) };
+    }) as unknown as typeof fetch;
+  };
+  afterEach(() => vi.unstubAllEnvs());
+  const note = () => $(".status-note")?.textContent ?? "";
+  const SEED = () => indexOf([entry("ATP", 2026, "roland-garros"), entry("ATP", 2026, "wimbledon")]);
+  const BRANCH = () => indexOf([...SEED().slams, entry("ATP", 2026, "us-open", "live")]);
+  const ARCHIVED = "Live data is unreachable. This is an archived copy from 7 Jun 2026.";
+
+  it("a link to a draw the archived list doesn't have keeps its address and says why, and Try again opens it once the host is back", async () => {
+    let up = false;
+    hosted(() => (up ? BRANCH() : null), SEED());
+    await mount("/atp/2026/us-open?view=seed");
+    expect(location.pathname + location.search).toBe("/atp/2026/us-open?view=seed"); // not rewritten to the default draw
+    expect($(".load-error")!.textContent).toContain("Live data is unreachable, and the archived copy doesn’t have this draw.");
+    expect($(".chart svg")).toBeNull();
+    expect(title()).toBe("TennisArc");
+    click(".retry"); // still down: the same notice, the same address
+    await tick(20);
+    expect($(".load-error")).not.toBeNull();
+    expect(location.pathname).toBe("/atp/2026/us-open");
+    up = true;
+    click(".retry");
+    await tick(20);
+    expect($(".load-error")).toBeNull();
+    expect(title()).toContain("us-open 2026");
+    expect(location.pathname).toBe("/atp/2026/us-open");
+    expect(note()).toBe("");
+  });
+
+  it("a draw the archive does have is shown from it, with the notice and Try again, and the notice clears on the next load that succeeds", async () => {
+    let up = false;
+    hosted(() => (up ? BRANCH() : null), SEED());
+    await mount("/atp/2026/wimbledon");
+    expect(title()).toContain("wimbledon 2026");
+    expect(note()).toBe(ARCHIVED);
+    expect($(".status-label")!.textContent).toBe("Try again");
+    expect($(".status-final")).toBeNull(); // a finished draw too: its list of draws is the archive's
+    click(".status-refresh"); // still down
+    await tick(20);
+    expect(note()).toBe(ARCHIVED);
+    expect($(".status-label")!.textContent).toBe("Try again");
+    up = true;
+    click(".status-refresh");
+    await tick(20);
+    expect(note()).toBe("");
+    expect($(".status")!.textContent).toContain("Final results");
+  });
+
+  it("the notice goes on its own once the data host answers again, with nothing pressed", async () => {
+    let up = false;
+    hosted(() => (up ? BRANCH() : null), SEED());
+    await mount("/atp/2026/wimbledon"); // a finished draw: nothing else would ever ask again
+    expect(note()).toBe(ARCHIVED);
+    await tick(200_000);
+    expect(note()).toBe(ARCHIVED);
+    up = true;
+    await tick(150_000); // the next read of the data, then the foot's own minute
+    expect(note()).toBe("");
+    expect($(".status")!.textContent).toContain("Final results");
+  });
+
+  it("a bare address still opens the archive's default draw, under the notice", async () => {
+    hosted(() => null, SEED());
+    await mount("/");
+    expect(location.pathname).toBe("/atp/2026/wimbledon");
+    expect(note()).toBe(ARCHIVED);
+  });
+
+  it("an outage after a good load never swaps newer data for the archive, and says nothing", async () => {
+    let up = true;
+    const newer = (t: Tour, y: number, s: string, fromHost: boolean) =>
+      ({ ...snapFor(t, y, s, 1), generatedAt: fromHost ? "2026-06-15T11:50:00.000Z" : "2026-06-07T00:00:00.000Z" });
+    const branch = () => ({ ...BRANCH(), generatedAt: "2026-06-15T11:50:00.000Z" });
+    hosted(() => (up ? branch() : null), SEED(), newer);
+    await mount("/atp/2026/us-open");
+    expect(note()).toBe("");
+    up = false;
+    await tick(95_000); // a poll of the manifest and the draw, both answered by the archive
+    expect(note()).toBe("");
+    expect(title()).toContain("us-open 2026");
+    expect($(".status-label")!.textContent).toBe("Updated 11:50");
+  });
+
+  it("the site's own copy is no archive where no data host is configured", async () => {
+    net({ index: SEED });
+    await mount("/atp/2026/us-open"); // a draw it doesn't know: the default, as ever
+    expect(location.pathname).toBe("/atp/2026/wimbledon");
+    expect(note()).toBe("");
+    expect($(".status")!.textContent).toContain("Final results");
   });
 });
 
