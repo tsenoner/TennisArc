@@ -909,6 +909,19 @@ describe("URL routing (shareable deep links)", () => {
     expect(url()).toBe("/atp/2026/wimbledon?view=seed&sub=elo");                  // already canonical → unchanged
   });
 
+  it("says under the Elo list where the snapshot's ratings come from, and nothing under the seed list", async () => {
+    const rated = structuredClone(SNAP);
+    Object.values(rated.players)[0].elo = { overall: 2100.5, hard: 2050, clay: 2000, grass: 1950 };
+    rated.tournament.eloMeta = { source: "ta-board", asOf: "2026-06-29" };
+    installFetchStub({ snap: () => rated });
+    history.replaceState(null, "", "/atp/2026/wimbledon?view=seed&sub=elo");
+    const root = await mountApp();
+    expect(root.querySelector(".seed-panel .sp-src")?.textContent).toBe("Elo · Tennis Abstract, as of 29 Jun");
+    click(root.querySelector<HTMLElement>('[data-action="seed-sort"][data-sort="seed"]')!);
+    expect(root.querySelector(".seed-panel")).not.toBeNull();
+    expect(root.querySelector(".sp-src")).toBeNull();
+  });
+
   it("asks for a fully named draw alongside the manifest, and fetches it only once", async () => {
     history.replaceState(null, "", "/atp/2026/roland-garros");
     const snapCalls = installFetchStub();

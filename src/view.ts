@@ -6,7 +6,7 @@ import {
   buildSunburst, labelAnchors, matchNodeId, nodeAt, parentId, quarterOwners, roundAbbrev, sectionName, sectionOf, siblingId, type SunNode,
 } from "./derive/bracket";
 import { matchInsight } from "./derive/insight";
-import { nameForms, surname, surnameOf } from "./derive/player";
+import { eloProvenance, nameForms, surname, surnameOf } from "./derive/player";
 import { formatScheduledArc, scheduledInfo, type ArcSched } from "./derive/schedule";
 import {
   countryBreakdown, eliminatedSet, seedProgress, timeLeaderboard, timeOnCourt, type PlayerTime,
@@ -188,7 +188,8 @@ const listLead = (state: AppState, snap: Snapshot, nowSec: number): string =>
 /** The list that goes with the active lens. */
 function lensList(state: AppState, snap: Snapshot, time: Map<string, PlayerTime>, pinned: string | null): string {
   const finished = isFinishedView(state);
-  if (state.colorDim === "seed") return renderSeedPanel(seedProgress(snap, state.seedSort), snap.rounds, pinned, finished);
+  if (state.colorDim === "seed")
+    return renderSeedPanel(seedProgress(snap, state.seedSort), snap.rounds, pinned, finished, eloProvenance(snap));
   if (state.colorDim === "country")
     return renderCountryPanel(countryBreakdown(snap), state.selectedCountry, snap.rounds, pinned, finished);
   return renderLeaderboard(timeLeaderboard(snap, time), pinned);

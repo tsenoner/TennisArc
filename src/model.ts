@@ -39,7 +39,7 @@ export type Side = "p1" | "p2";
 export const otherSide = (side: Side): Side => (side === "p1" ? "p2" : "p1");
 
 /** `tb` is PLAYER 1's points in the set's tiebreak and `tb2` player 2's. Snapshots written before `tb2`
- *  existed carry only `tb`, so read them through setTiebreak, never directly. */
+ *  existed carry only one of them, so read them through setTiebreak, never directly. */
 export interface SetScore { p1: number; p2: number; tb?: number; tb2?: number; }
 
 /** Who took a finished set (≥6 games with two clear, 7-6, or the 13-12 of Wimbledon's 2019-21 final sets), or
@@ -56,18 +56,18 @@ const mayDecide = (score: SetScore[], i: number): boolean => {
 };
 
 /** The set's tiebreak, if it had one: the LOSER's points — the number tennis scores quote — or null when
- *  they aren't known. An old snapshot has only player 1's points: exact when player 1 lost it; when they
- *  won, past the target the margin is two, and at the target the loser could have had any fewer. The target
- *  is 7, and 10 in a deciding set (7 there too at some older slams: then 10 is ambiguous, so unknown). */
+ *  they aren't known. A snapshot may have only one player's points (an old one has player 1's; a match that
+ *  ingest/repair.ts turned round, player 2's): exact when that player lost the set; when they won, past the
+ *  target the margin is two, and at the target the loser could have had any fewer. The target is 7, and 10
+ *  in a deciding set (7 there too at some older slams: then 10 is ambiguous, so unknown). */
 export function setTiebreak(score: SetScore[], i: number): { loser: number | null } | null {
   const set = score[i];
   const winner = setWinner(set);
   if (!winner || Math.abs(set.p1 - set.p2) !== 1) return null;
-  const { tb, tb2 } = set;
-  if (winner === "p2") return { loser: tb ?? null };
-  if (tb2 != null) return { loser: tb2 };
-  const settled = tb != null && tb > 7 && !(tb === 10 && mayDecide(score, i));
-  return { loser: settled ? tb - 2 : null };
+  const [won, lost] = winner === "p1" ? [set.tb, set.tb2] : [set.tb2, set.tb];
+  if (lost != null) return { loser: lost };
+  const settled = won != null && won > 7 && !(won === 10 && mayDecide(score, i));
+  return { loser: settled ? won - 2 : null };
 }
 
 export interface MatchStats {
@@ -84,6 +84,13 @@ export interface PlayerElo {
   clay: number | null;
   grass: number | null;
 }
+
+/** Where a snapshot's ratings come from and the day they are from. `ta-board` is Tennis Abstract's weekly
+ *  board, frozen once the first match began; `replay` is our own replay of the match history, stopped
+ *  before the tournament. `asOf` is an ISO date ("YYYY-MM-DD"), null when it isn't known. `afterStart`
+ *  marks a board that was read with the tournament already under way — as every refresh read it before
+ *  the freeze existed — so its ratings are not from before the tournament and can hold its own results. */
+export interface EloMeta { source: "ta-board" | "replay"; asOf: string | null; afterStart?: true }
 
 export interface Player {
   id: string;
@@ -244,6 +251,8 @@ export interface Snapshot {
      *  draw positions, so who met whom in every round is exact and the top-to-bottom order is a
      *  reconstruction (seeds placed where the rules put them). Absent = the order is the real draw sheet's. */
     drawOrder?: "rebuilt";
+    /** Absent on snapshots written before it existed: read a stored snapshot's through `eloProvenance`. */
+    eloMeta?: EloMeta;
   };
   /** The qualifying competition, where the source has it; absent otherwise (never an empty list). */
   qualifying?: QualifyingMatch[];
