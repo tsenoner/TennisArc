@@ -5,7 +5,7 @@
 // It reads the wheel from the DOM (path.arc[data-id]) and never asks how it was laid out. Ids are paths in
 // a binary tree: "r" is the centre, "r.0" and "r.1" its two children one ring out. A zoomed wheel draws
 // only part of that tree.
-import { parentId as parentOf } from "../derive/bracket";
+import { nodeAt, parentId as parentOf } from "../derive/bracket";
 import { scoreLine } from "../derive/insight";
 import { surnameOf } from "../derive/player";
 import { isInProgress, otherSide, setWinner, type Match, type Snapshot } from "../model";
@@ -106,6 +106,12 @@ export function liveNews(before: Snapshot, after: Snapshot): string[] {
   return [...byRound(results), ...byRound(sets)];
 }
 
+/** Whether the arc is one of a bye's two lines: its empty one, or the first-round arc of the player beside it. */
+const isByeArc = ({ snap, tree }: CardModel, id: string): boolean => {
+  const node = nodeAt(tree, id);
+  return !!node && (!!node.bye || snap.matches[node.opens]?.status === "bye");
+};
+
 export interface Keys {
   /** Adopt a fresh draw (null while none is on screen): keep the active arc where it can stay, and tell
    *  what changed since the draw before it. */
@@ -154,6 +160,9 @@ export function createKeys(root: HTMLElement, signal: AbortSignal): Keys {
     // the app has redrawn by now, and attach() has run
     if (landing(arcs, "") !== hub) say(status, zoomName());
     else if (model?.match) say(status, `Match card opened: ${matchName(model.snap, model.match)}`);
+    // a bye opens no match: the press picked the player it lets through, and their card is what came up
+    else if (model?.pinned && isByeArc(model, active))
+      say(status, `Bye. Player card opened: ${model.snap.players[model.pinned]?.name ?? ""}`);
   };
 
   chart.addEventListener("keydown", (e) => {

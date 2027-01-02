@@ -99,6 +99,10 @@ test.describe("a sheet of 32 with four byes", () => {
       if (step === "1") await page.keyboard.press("ArrowRight");
     }
     await expect(page.locator(".arc-status"), "what is said on the empty line").toHaveText(/^Bye\. .+ goes through to the round of 16 without a match/);
+    // Enter picks the player, and says so: the focus stays on the wheel, so nothing else would
+    await page.keyboard.press("Enter");
+    await expect(page.locator(".arc-status"), "what is said after Enter on the empty line").toHaveText(`Bye. Player card opened: ${SHEET_32.players[bye.p1!].name}`);
+    await expect(page.locator(".match-card")).toHaveCount(0);
   });
 
   test("a match is best of three: two or three sets, and the key reads a best-of-three draw's hours", async ({ page }) => {
@@ -150,6 +154,10 @@ for (const [sheet, snapshot] of [["32", SHEET_32], ["64", SHEET_64]] as const) {
           await serve(page, snapshot);
           await open(page);
           expect(await page.locator("path.arc.bye").count(), "empty lines drawn").toBe(byesOf(snapshot).length);
+          // nothing on the wheel is written under the floor, on any of these screens
+          const sizes = await page.locator(".chart > svg text").evaluateAll((all) => all.map((t) => Number(t.getAttribute("font-size"))));
+          expect(sizes.length, "texts on the wheel").toBeGreaterThan(5);
+          expect(Math.min(...sizes), "the smallest text on the wheel, in px").toBeGreaterThanOrEqual(11);
           await painted(page);
           const name = `small-${sheet}-${size}${light ? "-light" : ""}`;
           await shoot(page, info, name);
