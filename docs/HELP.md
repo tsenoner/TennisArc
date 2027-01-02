@@ -51,7 +51,12 @@ the draw, where the names fit.
 
 The switch by the wheel sets what the colours mean and which list you see:
 
-- **Court time** — how long each player has spent on court so far.
+- **Court time** — how long each player has spent on court so far. The switch over its list
+  turns that around: **Total so far** colours each arc by the player's hours summed up to
+  that round and lists who has played longest; **This match** colours it by the length of
+  that one match and lists the longest matches, each of which opens when tapped. On a
+  match card a **Time** row under the score says how long each set took, where that was
+  measured, and the line below it gives both players' time on court in the whole draw.
 - **Seeds** — seeding bands, so an unseeded player deep in the draw stands out. The list
   marks each seed who lost an **upset**; the next sections explain how Elo defines one.
 - **Nations** — one colour per nation. Tapping an arc or a row in the list lights up
