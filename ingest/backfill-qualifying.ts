@@ -1,7 +1,7 @@
 import { mkdir, readFile, rename, stat, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import type { Tour } from "../src/model";
-import { parseQualifyingCsv, qualifyingFor, qualifyingSummary, type QualifyingRow } from "./qualifying";
+import { fillEntries, parseQualifyingCsv, qualifyingFor, qualifyingSummary, type QualifyingRow } from "./qualifying";
 import { DATA_DIR, listSnapshots, readSnapshot, writeSnapshot, yearArgs } from "./snapshots";
 import { fetchQualifyingCsv } from "./sources";
 
@@ -63,8 +63,9 @@ async function main(): Promise<void> {
       continue;
     }
     snap.qualifying = qualifying;
+    const filled = fillEntries(snap, qualifying);
     await writeSnapshot(file, snap);
-    console.log(`${file}: ${qualifyingSummary(qualifying)}`);
+    console.log(`${file}: ${qualifyingSummary(qualifying)}${filled ? `, ${filled} missing entry marks filled` : ""}`);
   }
 }
 

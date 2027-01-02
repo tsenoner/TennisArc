@@ -200,6 +200,22 @@ export function qualifyingFor(rows: QualifyingRow[], snapshot: Snapshot): Qualif
   });
 }
 
+/**
+ * Give a player with no entry mark the one their qualifying proves: Q for the winner of a final-round match,
+ * LL for someone who lost in qualifying and is in the draw all the same. A mark the draw has is never changed,
+ * even where the two disagree. Returns how many were filled.
+ */
+export function fillEntries({ players }: Snapshot, q: QualifyingMatch[]): number {
+  let filled = 0;
+  const mark = (id: string | null, entry: "Q" | "LL"): void => {
+    const p = id ? players[id] : undefined;
+    if (p && !p.entry) { p.entry = entry; filled++; }
+  };
+  for (const m of q) if (m.round === m.rounds) mark(m.winner.id, "Q");
+  for (const m of q) mark(m.loser.id, "LL");
+  return filled;
+}
+
 /** What a backfill says about one draw's qualifying. */
 export function qualifyingSummary(q: QualifyingMatch[]): string {
   const finals = q.filter((m) => m.round === m.rounds);

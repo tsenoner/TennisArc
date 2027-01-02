@@ -2,7 +2,7 @@
 // the wheel. On the smallest phone and on a desktop, where the list is a 440px column beside the wheel.
 import type { Page } from "@playwright/test";
 import { expect, open, press, test, DRAW_PATH, PLAYERS } from "./support/app";
-import { QUALIFYING, serveQualifying } from "./support/qualifying";
+import { QUALIFYING, serveNoQualifying, serveQualifying } from "./support/qualifying";
 import { SCREENS, onScreen } from "./support/viewports";
 
 const { snapshot, qualifiers, luckyLosers } = QUALIFYING;
@@ -103,6 +103,7 @@ for (const screen of ["se", "lap"] as const) {
 
 test.describe("a draw without qualifying data", () => {
   test.use({ ...onScreen(SCREENS.se) });
+  test.beforeEach(({ context }) => serveNoQualifying(context));
   test("has no qualifying line, and a qualifier's card is as it was", async ({ page }) => {
     await open(page, `${DRAW_PATH}?p=${qualifiers[0]}`);
     await expect(page.locator(".player-card")).toHaveAttribute("aria-label", nameOf(qualifiers[0]));
