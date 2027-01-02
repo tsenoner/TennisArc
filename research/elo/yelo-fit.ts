@@ -47,6 +47,8 @@ const keyToId = idsByName(allMatches);
 // board-players (incl. a top-100 cluster: Giorgi, Putintseva, Tomljanovic…). Verified: adding "W" lifts
 // WTA W/L-exact 66.9%→68.3% with no regression; adding ITF≥50 qual / walkovers / dropping Olympics all
 // REGRESS (grid-tested), so the inclusion rule is otherwise optimal.
+// This qualifying rule belongs to the yElo fit ALONE. The shipped engine does not apply it: its scope is
+// `keepForEloScope` in ingest/elo-rows.ts, which keeps Challenger and ITF qualifying, and says why (#34).
 const TOUR = new Set(tour === "ATP" ? ["G", "M", "A", "F"] : ["G", "PM", "P", "I", "F", "C", "W"]);
 const isQual = (round: string): boolean => /^Q[1-4]$/.test(round); // Q1/Q2/Q3 — NOT QF (quarterfinal)
 const yeloScope = (m: Match): boolean =>

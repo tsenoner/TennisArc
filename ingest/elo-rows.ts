@@ -182,10 +182,29 @@ export const RET_ELO_ERA_START = 20250418;
 export const isRetirement = ({ score }: { score?: string }): boolean =>
   !!score && /\d/.test(score) && /\b(RET|DEF|ABD)\b/i.test(score);
 
-/** TA's inclusion scope, reverse-engineered from its own boards (docs/yelo-reproduction.md,
- *  docs/elo-investigation-findings.md) and shared with the research tools: drop a pure WALKOVER (no games
- *  played) and sub-$50K ITF, which WTA files tag by prize tier (a numeric tourney_level < 50). `hasGames`
- *  is the only walkover discriminator; callers derive it from their own row shape. */
+/**
+ * The scope of the corpus the shipped engine replays, reverse-engineered from TA's own boards
+ * (docs/yelo-reproduction.md, docs/elo-investigation-findings.md).
+ *
+ * IN: every row of a season's two files that the two drops below leave. That is every tour-level match
+ * (slams, Masters, 250/500, Finals, team ties `D`, and Olympics `O`, which TA's boards appear not to count),
+ * the main draw of every Challenger / WTA-125 (level `C`) and of every WTA ITF event of $50K or more, and
+ * the QUALIFYING rounds (Q1-Q4) of all of those, whatever the event's level.
+ * OUT: a pure WALKOVER (no games played), and sub-$50K ITF, which WTA files tag by prize tier (a numeric
+ * tourney_level < 50). ATP Futures are never read: they sit in files of their own. Re-listed rows go in
+ * `dedupeEloRows`; retirements stay in, and the replay leaves them out of a board from before
+ * `RET_ELO_ERA_START`.
+ *
+ * This function is shared with the research tools, and it is ALL they share. The season-yElo harness
+ * (research/elo/yelo-fit.ts, `yeloScope`) puts a rule of its own on top: it drops a qualifying match unless
+ * the event is tour level (ATP G/M/A/F; WTA G/PM/P/I/F/W) or a WTA-125, which takes out ATP Challenger
+ * qualifying and WTA ITF qualifying. Production deliberately does NOT apply that rule: those rows (27,564
+ * ATP and 11,401 WTA in the season files cached in June 2026) are replayed. The rule was fitted against the
+ * win/loss columns of TA's yElo boards, which says what the SEASON board counts; nobody has shown that the
+ * career board leaves the same rows out, and taking them out here would move every published rating (#34).
+ *
+ * `hasGames` is the only walkover discriminator; callers derive it from their own row shape.
+ */
 export function keepForEloScope(level: string, hasGames: boolean): boolean {
   if (!hasGames) return false; // walkover / no games played (W/O, Walkover, empty)
   const n = /^(\d+)/.exec(level)?.[1];
