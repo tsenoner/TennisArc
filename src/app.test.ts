@@ -909,6 +909,20 @@ describe("URL routing (shareable deep links)", () => {
     expect(url()).toBe("/atp/2026/wimbledon?view=seed&sub=elo");                  // already canonical → unchanged
   });
 
+  it("cold-loads court time one match at a time from ?sub=match, and drops it under a lens that has no use for it", async () => {
+    history.replaceState(null, "", "/atp/2026/wimbledon?sub=match");
+    let root = await mountApp();
+    expect(root.querySelector('[data-action="time-mode"][data-mode="match"].active')).not.toBeNull();
+    expect(root.querySelector(".leaderboard h2")!.textContent).toBe("Longest matches");
+    expect(url()).toBe("/atp/2026/wimbledon?sub=match");                          // already canonical → unchanged
+    history.replaceState(null, "", "/atp/2026/wimbledon?view=seed&sub=match");
+    root = await mountApp();
+    expect(root.querySelector('[data-action="seed-sort"][data-sort="seed"].active')).not.toBeNull(); // not mistaken for a sort
+    root.querySelector<HTMLElement>('[data-action="colordim"][data-dim="time"]')!.click();
+    expect(root.querySelector('[data-action="time-mode"][data-mode="total"].active')).not.toBeNull(); // nor kept for later
+    expect(url()).toBe("/atp/2026/wimbledon");
+  });
+
   it("asks for a fully named draw alongside the manifest, and fetches it only once", async () => {
     history.replaceState(null, "", "/atp/2026/roland-garros");
     const snapCalls = installFetchStub();

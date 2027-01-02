@@ -9,7 +9,7 @@ import { matchInsight } from "./derive/insight";
 import { nameForms, surname, surnameOf } from "./derive/player";
 import { formatScheduledArc, scheduledInfo, type ArcSched } from "./derive/schedule";
 import {
-  countryBreakdown, eliminatedSet, seedProgress, timeLeaderboard, timeOnCourt, type PlayerTime,
+  countryBreakdown, cumulativeOnCourt, eliminatedSet, longestMatches, seedProgress, timeLeaderboard, timeOnCourt, type PlayerTime,
 } from "./derive/standings";
 import { sofascoreMatchUrl } from "./deeplink";
 import { flagAssetUrl } from "./flags";
@@ -18,7 +18,9 @@ import { isBye, winnerId, type Match, type Snapshot } from "./model";
 import { renderControls, renderLegend, renderLensBar } from "./render/controls";
 import { icon, NEW_TAB } from "./render/html";
 import { renderMatchCard } from "./render/match";
-import { renderChampionLine, renderCountryPanel, renderLeaderboard, renderOnNow, renderSeedPanel } from "./render/panels";
+import {
+  renderChampionLine, renderCountryPanel, renderLeaderboard, renderLongestMatches, renderOnNow, renderSeedPanel,
+} from "./render/panels";
 import { renderQuarterCorners, renderZoomCorners } from "./render/quarters";
 import { renderCenterId, renderCenterSection, renderPlayerCard, type CardModel } from "./render/readout";
 import { renderSunburst, type RingLabel, type SunburstLabels } from "./render/sunburst";
@@ -38,7 +40,7 @@ export function renderView(state: AppState, snap: Snapshot, nowMs: number, wheel
   const time = timeOnCourt(snap);
   const tree = buildSunburst(snap);
   const arcs = layout(tree, wheelPx / 2 - 2, state.focusId); // 2px: room for the selected match's outline (.arc-sel)
-  const color = colorScale(state.colorDim, snap, state.selectedCountry, state.seedSort, state.theme);
+  const color = colorScale(state.colorDim, snap, state.selectedCountry, state.seedSort, state.theme, state.timeMode);
   const match = (state.selected && snap.matches[state.selected.matchId]) || null;
   const focus = state.focusId ? nodeAt(tree, state.focusId) : undefined;
   const pinned = state.pinnedId && snap.players[state.pinnedId] ? state.pinnedId : null;
@@ -56,7 +58,8 @@ export function renderView(state: AppState, snap: Snapshot, nowMs: number, wheel
       card: match ? matchCard(state.focusId, snap, tree, match, nowSec)
         : pinned ? renderPlayerCard(snap, pinned, time.get(pinned), nowSec) : "",
       list: listLead(state, snap, nowSec) +
-        renderLegend(state.colorDim, state.seedSort, arcs.some(color.pending), timeBandsOf(snap)) + lensList(state, snap, time, pinned),
+        renderLegend(state.colorDim, state.seedSort, arcs.some(color.pending), timeBandsOf(snap), state.timeMode) +
+        lensList(state, snap, time, pinned),
       foot: renderFooter(state, snap, nowMs),
     },
     card: { snap, tree, nowSec, pinned, match, outline: outlineOf(tree, match) },
@@ -204,7 +207,8 @@ function lensList(state: AppState, snap: Snapshot, time: Map<string, PlayerTime>
   if (state.colorDim === "seed") return renderSeedPanel(seedProgress(snap, state.seedSort), snap.rounds, pinned, finished);
   if (state.colorDim === "country")
     return renderCountryPanel(countryBreakdown(snap), state.selectedCountry, snap.rounds, pinned, finished);
-  return renderLeaderboard(timeLeaderboard(snap, time), pinned);
+  return state.timeMode === "match" ? renderLongestMatches(longestMatches(snap), snap.rounds)
+    : renderLeaderboard(timeLeaderboard(snap, time), pinned);
 }
 
 function matchCard(focusId: string | undefined, snap: Snapshot, tree: SunNode, match: Match, nowSec: number): string {
@@ -213,7 +217,8 @@ function matchCard(focusId: string | undefined, snap: Snapshot, tree: SunNode, m
   const section = sectionOf(snap, tree, match.id);
   const zoomTo = section !== tree.id && section !== focusId ? section : null;
   const player = (id: string | null) => (id && snap.players[id]) || null;
-  return renderMatchCard(matchInsight(snap, match, nowSec), { zoomTo, sofaUrl: sofascoreMatchUrl(match, player(match.p1), player(match.p2)), nowSec });
+  // the draw's court-time table, for the card's one line of it: made here, once, for the one match on the card
+  return renderMatchCard(matchInsight(snap, match, nowSec, cumulativeOnCourt(snap)), { zoomTo, sofaUrl: sofascoreMatchUrl(match, player(match.p1), player(match.p2)), nowSec });
 }
 
 /** The centre pill shows FACTS only: a DECIDED result (flag + surname) anchors every lens — a

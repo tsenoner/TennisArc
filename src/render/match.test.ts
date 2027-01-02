@@ -8,7 +8,7 @@ const NOW = 1_782_999_600; // Thu 02 Jul 2026, 13:40 UTC
 const base: MatchInsight = {
   roundName: "Final", surface: "Clay", status: "finished", winner: "p1",
   score: [{ p1: 4, p2: 6 }, { p1: 7, p2: 6, tb: 7, tb2: 5 }, { p1: 6, p2: 3 }],
-  durationSec: 11760, durationProvisional: false,
+  durationSec: 11760, durationProvisional: false, setSec: null, courtTime: null,
   p1: { id: "a", name: "Carlos Alcaraz", short: "Alcaraz", country: "ESP", seed: 2, entry: null },
   p2: { id: "b", name: "Jannik Sinner", short: "Sinner", country: "ITA", seed: 1, entry: null },
   badges: ["From a set down", "1 tiebreak"], favourite: { side: "p2", pct: 65 }, upset: true,
@@ -256,5 +256,63 @@ describe("renderMatchCard — a player who isn't known yet", () => {
     b.p2 = null;
     expect(names("1-0")[1]).toBe("To be decided");
     expect(names("2-0")).toEqual(["To be decided", "To be decided"]); // the final: its semifinals have nobody yet
+  });
+});
+
+describe("renderMatchCard — how long each set took", () => {
+  const times = (el: Element) => el.querySelector(".mc-times");
+  it("is a third row of the scoreboard: headed 'Time', one figure under each set, hours only from an hour up", () => {
+    const row = times(card({ setSec: [2280, 3720, 3600] }))!;
+    expect(rows(row.closest("table")!)).toHaveLength(3);
+    expect(row.querySelector('th[scope="row"]')!.textContent).toBe("Time");
+    expect([...row.querySelectorAll("td")].map((c) => c.textContent)).toEqual(["38m", "1h 02m", "1h"]);
+    // the player rows are as they were: the figures are no set of anybody's
+    expect(sets(row.closest("table")!)).toEqual([["4", "7*", "6*"], ["6*", "6<sup>5</sup>", "3"], []]);
+  });
+  it("is not there when the sets' times aren't known", () => {
+    expect(times(card())).toBeNull();
+    expect(rows(card())).toHaveLength(2);
+  });
+  it("is read from the draw only where there is a time for every set, on a match that was played through", () => {
+    const s = makeSyntheticSnapshot({ tour: "ATP", drawSize: 4, seed: 1 });
+    const m = s.matches["0-0"], each = m.score!.map((_, i) => 1800 + i * 600);
+    const row = (over: object) => {
+      const el = document.createElement("div");
+      el.innerHTML = renderMatchCard(matchInsight(s, { ...m, ...over }, NOW), { zoomTo: null, sofaUrl: null, nowSec: NOW });
+      return times(el);
+    };
+    expect([...row({ setSec: each })!.querySelectorAll("td")]).toHaveLength(m.score!.length);
+    expect(row({})).toBeNull();                                        // an old snapshot: no such field
+    expect(row({ setSec: each.slice(1) })).toBeNull();                 // one short
+    expect(row({ setSec: [...each, 1200] })).toBeNull();               // one over
+    expect(row({ setSec: each, wasSuspended: true })).toBeNull();      // a stoppage may sit inside a set
+    expect(row({ setSec: each, status: "walkover" })).toBeNull();      // nothing was played
+    expect(row({ setSec: each, status: "live", winner: null })).toBeNull();
+  });
+});
+
+describe("renderMatchCard — time on court in the whole draw", () => {
+  const line = (o: Partial<MatchInsight>) => card(o).querySelector(".mc-court")?.textContent ?? null;
+  const t = (sec: number, provisional = false) => ({ sec, provisional });
+  it("says each player's time through the match once it is in play or over, right under the scoreboard", () => {
+    const el = card({ courtTime: { before: false, p1: t(32700), p2: t(42000) } });
+    expect(el.querySelector(".mc-score + .mc-court")!.textContent).toBe("On court so far: Alcaraz 9h\u00a005m · Sinner 11h\u00a040m");
+  });
+  it("says the time before it while the match is still to come", () => {
+    expect(line({ status: "scheduled", winner: null, score: null, courtTime: { before: true, p1: t(7200), p2: t(9000) } }))
+      .toBe("On court before this match: Alcaraz 2h · Sinner 2h\u00a030m");
+  });
+  it("names only the side that has a time, and is left out when neither has", () => {
+    expect(line({ courtTime: { before: true, p1: null, p2: t(2700) } })).toBe("On court before this match: Sinner 45m");
+    expect(line({ courtTime: null })).toBeNull();
+  });
+  it("marks a sum that leans on an estimate with the word the match's own time has", () => {
+    expect(line({ courtTime: { before: false, p1: t(32700, true), p2: t(42000) } }))
+      .toBe("On court so far: Alcaraz about 9h\u00a005m · Sinner 11h\u00a040m");
+  });
+  it("escapes a name", () => {
+    const el = card({ p1: { ...base.p1, short: "<i>x</i>" }, courtTime: { before: false, p1: t(3600), p2: null } });
+    expect(el.querySelector(".mc-court i")).toBeNull();
+    expect(el.querySelector(".mc-court")!.textContent).toBe("On court so far: <i>x</i> 1h");
   });
 });

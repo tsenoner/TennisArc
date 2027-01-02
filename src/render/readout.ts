@@ -4,7 +4,7 @@ import { fromSide, openSlotName } from "../derive/insight";
 import { birthFacts, surfaceElo, surname, surnameOf } from "../derive/player";
 import { formatScheduled } from "../derive/schedule";
 import type { PlayerTime } from "../derive/standings";
-import { ENTRY_WORDS, isInProgress, isUpcoming, type Match, type Snapshot } from "../model";
+import { ENTRY_WORDS, isInProgress, isPlayed, isUpcoming, type Match, type Snapshot } from "../model";
 import { cardHead, escapeHtml, flagImg, formatDuration, seedTag, sentence } from "./html";
 import { SHARE_BUTTON, SHARE_NOTE } from "./share";
 import { isBye } from "../model";
@@ -88,10 +88,14 @@ export function renderPlayerCard(s: Snapshot, id: string, time: PlayerTime | und
       const result = m.status === "walkover" ? "Walkover"
         : escapeHtml(inPlay + (score || (slot ? formatScheduled(slot.start, null, { nowSec }) : ""))) +
           (m.status === "retired" ? ` <span aria-hidden="true">ret.</span><span class="sr-only">retired</span>` : "");
+      // How long it took, under the score: only a match that was played has a time, and only a measured
+      // one or its estimate (the star, as on the total above) is shown. A walkover has none.
+      const took = isPlayed(m.status) && m.durationSec != null
+        ? `<span class="road-time"><span class="sr-only">in </span>${formatDuration(m.durationSec)}${m.durationProvisional ? "*" : ""}</span>` : "";
       return `<li><button class="road${won ? " won" : ""}" data-action="open-match" data-match="${escapeHtml(m.id)}">` +
         `<span class="road-rd">${escapeHtml(roundAbbrev(m.roundIndex, s.rounds))}</span>` +
         `<span class="road-who${rival ? "" : " open"}">${how ? `<span class="sr-only">${how}</span>` : ""}${flagImg(rival?.country ?? "", 10)} ${escapeHtml(who)}${seedTag(rival)}</span>` +
-        `<span class="road-score">${result}</span></button></li>`;
+        `<span class="road-end"><span class="road-score">${result}</span>${took}</span></button></li>`;
     }).join("");
   return (
     `<section class="card player-card" aria-label="${escapeHtml(p.name)}">` +

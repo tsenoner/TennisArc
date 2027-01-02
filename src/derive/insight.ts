@@ -1,10 +1,11 @@
 // One match, explained: the score, the ratings' favourite, and what stood out — for the match card.
 import {
-  isBye, isInProgress, isPlayed, otherSide, setTiebreak, setWinner, winnerId,
+  isBye, isInProgress, isPlayed, isUpcoming, otherSide, setTiebreak, setWinner, winnerId,
   type EntryType, type Match, type MatchStatus, type Player, type SetScore, type Side, type Snapshot,
 } from "../model";
 import { eloFavourite, surname } from "./player";
 import { scheduledInfo, type ScheduledInfo } from "./schedule";
+import type { CumulativeTime } from "./standings";
 
 /** A score read from one side: "6-4 6-7(5) 7-5". The bracketed number is the tiebreak loser's points. */
 export const scoreLine = (score: SetScore[] | null, side: Side): string =>
@@ -71,10 +72,20 @@ export interface InsightSide {
   short: string;
 }
 
+/** One player's time on court around a match; `provisional` as countsTime has it. */
+export interface CourtTime { sec: number; provisional: boolean; }
+
 export interface MatchInsight {
   roundName: string; surface: string;
   status: MatchStatus; winner: Side | null;
   score: SetScore[] | null; durationSec: number | null; durationProvisional: boolean;
+  /** How long each set took, one figure per set of `score`, or null where that isn't known for every set
+   *  (or a stoppage may sit inside one: then a set's clock says more than its play). */
+  setSec: number[] | null;
+  /** Each side's time on court in the whole draw, up to this match: through it once it is in play or
+   *  over, and before it (`before`) while it is still to come. A side is null when it has none to show:
+   *  nobody in the slot, no time yet, or a sum that would undercount. Null when neither side has one. */
+  courtTime: { before: boolean; p1: CourtTime | null; p2: CourtTime | null } | null;
   p1: InsightSide; p2: InsightSide;
   /** See eloFavourite. */
   favourite: { side: Side; pct: number } | null;
@@ -93,11 +104,33 @@ function insightSide(s: Snapshot, m: Match, side: Side): InsightSide {
   return { id: null, name, short: name, country: "", seed: null, entry: null };
 }
 
+/** The sets' times, for a match that was played and has one for every set on the board: see
+ *  MatchInsight.setSec. (A walkover has no sets, whatever the feed sent along.) */
+function setTimes(m: Match, status: MatchStatus): number[] | null {
+  const sets = isPlayed(status) ? m.score?.length ?? 0 : 0;
+  return sets > 0 && m.setSec?.length === sets && !m.wasSuspended ? m.setSec : null;
+}
+
+/** See MatchInsight.courtTime. */
+function courtTimes(m: Match, status: MatchStatus, cum: CumulativeTime): MatchInsight["courtTime"] {
+  const before = isUpcoming(status);
+  const round = before ? m.roundIndex - 1 : m.roundIndex;
+  const of = (id: string | null): CourtTime | null => {
+    // before the first round nobody has played; a sum with a match missing from it is left unsaid
+    if (!id || round < 0 || cum.partial(id, round)) return null;
+    const sec = cum.through(id, round);
+    return sec > 0 ? { sec, provisional: cum.provisional(id, round) } : null;
+  };
+  const p1 = of(m.p1), p2 = of(m.p2);
+  return p1 || p2 ? { before, p1, p2 } : null;
+}
+
 /** Derive a rich, narrative match insight (the ratings' favourite, what stood out) for one match.
  *  `nowSec` is deliberately required: the one-wall-clock-capture-per-draw() invariant is enforced
  *  by the signature, not by caller discipline — a defaulted Date.now() here would let a second,
- *  drifting clock sneak into a render pass unnoticed. */
-export function matchInsight(s: Snapshot, m: Match, nowSec: number): MatchInsight {
+ *  drifting clock sneak into a render pass unnoticed. `cum` is the draw's court-time table
+ *  (cumulativeOnCourt), made once by the caller; without it the insight has no court time to give. */
+export function matchInsight(s: Snapshot, m: Match, nowSec: number, cum?: CumulativeTime): MatchInsight {
   const surface = s.tournament.surface;
   const badges: string[] = [];
   // (a bye has one player, so no favourite; no sets, so no badge from them; no time, so none from that)
@@ -130,6 +163,7 @@ export function matchInsight(s: Snapshot, m: Match, nowSec: number): MatchInsigh
     // nobody won a bye and nothing was played in it, whatever a feed wrote beside it
     status, winner: isBye(m) ? null : m.winner, score: isBye(m) ? null : m.score,
     durationSec: isBye(m) ? null : m.durationSec, durationProvisional: m.durationProvisional,
+    setSec: setTimes(m, status), courtTime: cum && !isBye(m) ? courtTimes(m, status, cum) : null,
     p1: insightSide(s, m, "p1"), p2: insightSide(s, m, "p2"), favourite, upset, badges,
     aces: m.stats?.aces ?? null, doubleFaults: m.stats?.doubleFaults ?? null,
     scheduled: scheduledInfo(m, nowSec, s.tournament.slam),

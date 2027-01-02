@@ -16,10 +16,11 @@ export interface MatchCardOptions {
 /** What the current game reads while its points aren't known. controllers/points.ts fills them in. */
 export const NO_POINTS = "–";
 
-/** "3h 46m", "45m", "2h": a length of time as it is said. */
+/** "3h 46m", "1h 02m", "45m", "2h": a length of time as it is said. Past the hour the minutes keep two
+ *  digits, so times set one under the other, or side by side, line up. */
 const spoken = (sec: number): string => {
   const min = Math.round(sec / 60), h = Math.floor(min / 60), m = min % 60;
-  return h ? `${h}h${m ? ` ${m}m` : ""}` : `${m}m`;
+  return h ? `${h}h${m ? ` ${String(m).padStart(2, "0")}m` : ""}` : `${m}m`;
 };
 
 /** How the match stands, in words. Every state has some: the card never leaves it to a colour, a dot or a
@@ -98,6 +99,28 @@ function playerRow(ins: MatchInsight, side: Side): string {
   );
 }
 
+/** How long each set took, under its column: a third row of the scoreboard, headed by what it holds, so a
+ *  screen reader says "Time" before the figures as it says a player's name before their games. */
+const timeRow = (ins: MatchInsight): string => (ins.setSec
+  ? `<tr class="mc-times"><th scope="row">Time</th>${ins.setSec.map((sec) => `<td>${spoken(sec)}</td>`).join("")}</tr>` : "");
+
+/** Where the match stands in each player's tournament: their time on court in the whole draw, through
+ *  this match, or before it while it is still to come. The match's own length is in the state above; this
+ *  is the sum it adds to. "about" marks a sum that leans on an estimate, as it does there. */
+function courtLine(ins: MatchInsight): string {
+  const court = ins.courtTime;
+  if (!court) return "";
+  // Each side is a piece of its own for the line to break between (.mc-court in card.css), and a time
+  // never breaks at its space ("9h 05m").
+  const sides = (["p1", "p2"] as const).flatMap((side) => {
+    const t = court[side];
+    if (!t) return [];
+    const words = `${ins[side].short} ${t.provisional ? "about " : ""}${spoken(t.sec).replace(" ", "\u00a0")}`;
+    return [`<span>${escapeHtml(words)}</span>`];
+  });
+  return `<p class="mc-court">${court.before ? "On court before this match" : "On court so far"}: ${sides.join(" · ")}</p>`;
+}
+
 /** A two-sided count: the numbers either side of their name, over a bar split in the same proportion. */
 function statRow(label: string, v: [number, number] | null): string {
   if (!v) return "";
@@ -131,8 +154,8 @@ export function renderMatchCard(ins: MatchInsight, { zoomTo, sofaUrl, nowSec }: 
   return (
     `<section class="card match-card" aria-label="${escapeHtml(`${ins.roundName}: ${ins.p1.name} against ${ins.p2.name}`)}">` +
     cardHead(escapeHtml(round), "match", stateTag(ins, nowSec)) +
-    `<table class="mc-score"><tbody>${playerRow(ins, "p1")}${playerRow(ins, "p2")}</tbody></table>` +
-    favouriteLine(ins) + when +
+    `<table class="mc-score"><tbody>${playerRow(ins, "p1")}${playerRow(ins, "p2")}${timeRow(ins)}</tbody></table>` +
+    courtLine(ins) + favouriteLine(ins) + when +
     (ins.badges.length ? `<p class="mc-facts">${escapeHtml(ins.badges.join(", "))}</p>` : "") +
     (stats ? `<dl class="mc-stats">${stats}</dl>` : "") +
     `<div class="card-actions">${zoom}${SHARE_BUTTON}${link}${SHARE_NOTE}</div>` +
