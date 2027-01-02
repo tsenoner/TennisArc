@@ -48,14 +48,15 @@ export function parseRoute(pathname: string, search: string): Partial<Route> {
   if (yearSeg && /^\d{4}$/.test(yearSeg)) out.year = Number(yearSeg);
   if (slamSeg && (SLAM_ORDER as readonly string[]).includes(slamSeg)) out.slam = slamSeg;
 
-  // Query: order-independent, unknown keys ignored. `sub` is captured even under a view it
-  // says nothing about (inert) — buildRoute drops it on the next canonicalization.
+  // Query: order-independent, unknown keys ignored. A seed sort is captured even under a
+  // non-seed view (inert) — buildRoute drops it on the next canonicalization. `sub=match` is
+  // read under court time only: under another lens it is nothing, and is not kept for later.
   const params = new URLSearchParams(search);
   const view = params.get("view");
   if (view && (COLOR_DIMS as string[]).includes(view)) out.view = view as ColorDim;
   const sub = params.get("sub");
   if (sub === "seed" || sub === "elo") out.sub = sub;
-  else if (sub === "match") out.time = sub;
+  else if (sub === "match" && (out.view ?? "time") === "time") out.time = sub;
   const match = params.get("match");
   if (match && ID.test(match)) out.match = match;
   const player = params.get("p");
@@ -87,8 +88,8 @@ export function buildRoute(r: Route): string {
  * Validate a parsed candidate against the manifest, filling defaults. The resource (tour/year/slam)
  * must actually exist; an absent/stale/partial one falls back to the tour's default slam, then to the
  * other tour, so any link still resolves to a real draw. Lens and sort were whitelisted at parse, so
- * they only need their defaults; the court-time mode is kept only under its own lens. Year 0 (the
- * loading gate) means the manifest has no slams at all.
+ * they only need their defaults (the court-time mode too: parseRoute reads it under its own lens
+ * only). Year 0 (the loading gate) means the manifest has no slams at all.
  * A match and a player belong to one draw: they are kept only when the link's own draw is the one
  * it resolved to, and it is the loaded draw that later says whether they exist (navigation.ts).
  */
@@ -101,7 +102,7 @@ export function resolveRoute(want: Partial<Route>, index: SlamIndex): Route {
     const named = tour === want.tour && slam.year === want.year && slam.slam === want.slam;
     return {
       tour, ...slam, view, sub,
-      ...(view === "time" && want.time === "match" ? { time: want.time } : {}),
+      ...(want.time === "match" ? { time: want.time } : {}),
       ...(named && want.match ? { match: want.match } : {}),
       ...(named && want.player ? { player: want.player } : {}),
     };

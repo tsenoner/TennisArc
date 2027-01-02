@@ -136,8 +136,8 @@ export function colorScale(
     // arc stands for. Same steps, its own bands (MATCH_TIME_BANDS).
     const cum = cumulativeOnCourt(s);
     const steps = TIME_STEPS[theme];
-    const courtTime = (a: ArcColorInput): number =>
-      cum[timeMode === "match" ? "inRound" : "through"](a.occupant!, s.rounds.length - a.depth);
+    const read = timeMode === "match" ? cum.inRound : cum.through;
+    const courtTime = (a: ArcColorInput): number => read(a.occupant!, s.rounds.length - a.depth);
     // Time is a measured fact, so this lens also holds back a DECIDED occupant still on zero minutes
     // (a walkover advance, or the unplayed entrant leaves of round 0): they read as the NEUTRAL grey,
     // never the lowest step — that is a real low value, and painting the unplayed half with it makes

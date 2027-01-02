@@ -3,7 +3,6 @@ import { fromSide, knownPlayer, matchInsight, openSlotName, scoreLine } from "./
 import { player } from "../fixtures/entities";
 import { makeSyntheticSnapshot } from "../fixtures/synthetic";
 import { surname } from "./player";
-import { cumulativeOnCourt } from "./standings";
 
 describe("matchInsight", () => {
   it("derives upset + comeback + tiebreak badges, and who the ratings favoured", () => {
@@ -157,7 +156,7 @@ describe("matchInsight — time on court in the whole draw", () => {
   const s = makeSyntheticSnapshot({ tour: "ATP", drawSize: 8, seed: 3 });
   const sec = (id: string) => s.matches[id].durationSec!;
   const court = (id: string, over: object = {}, snap = s) =>
-    matchInsight(snap, { ...snap.matches[id], ...over }, 0, cumulativeOnCourt(snap)).courtTime;
+    matchInsight(snap, { ...snap.matches[id], ...over }, 0).courtTime;
   /** The match a side of `id` came through in the round before. */
   const feeder = (id: string, side: "p1" | "p2") =>
     Object.values(s.matches).find((m) => m.nextMatchId === id && (m.p1 === s.matches[id][side] || m.p2 === s.matches[id][side]))!;
@@ -213,8 +212,5 @@ describe("matchInsight — time on court in the whole draw", () => {
     const got = court("1-0", {}, gap)!;
     expect(got.p1).toBeNull();
     expect(got.p2).not.toBeNull();
-  });
-  it("has none without the draw's table", () => {
-    expect(matchInsight(s, s.matches["0-0"], 0).courtTime).toBeNull();
   });
 });

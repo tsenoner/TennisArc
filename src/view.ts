@@ -9,7 +9,7 @@ import { matchInsight } from "./derive/insight";
 import { nameForms, surname, surnameOf } from "./derive/player";
 import { formatScheduledArc, scheduledInfo, type ArcSched } from "./derive/schedule";
 import {
-  countryBreakdown, cumulativeOnCourt, eliminatedSet, longestMatches, seedProgress, timeLeaderboard, timeOnCourt, type PlayerTime,
+  countryBreakdown, eliminatedSet, longestMatches, seedProgress, timeLeaderboard, timeOnCourt, type PlayerTime,
 } from "./derive/standings";
 import { sofascoreMatchUrl } from "./deeplink";
 import { flagAssetUrl } from "./flags";
@@ -203,8 +203,7 @@ function matchCard(focusId: string | undefined, snap: Snapshot, tree: SunNode, m
   const section = sectionOf(snap, tree, match.id);
   const zoomTo = section !== tree.id && section !== focusId ? section : null;
   const player = (id: string | null) => (id && snap.players[id]) || null;
-  // the draw's court-time table, for the card's one line of it: made here, once, for the one match on the card
-  return renderMatchCard(matchInsight(snap, match, nowSec, cumulativeOnCourt(snap)), { zoomTo, sofaUrl: sofascoreMatchUrl(match, player(match.p1), player(match.p2)), nowSec });
+  return renderMatchCard(matchInsight(snap, match, nowSec), { zoomTo, sofaUrl: sofascoreMatchUrl(match, player(match.p1), player(match.p2)), nowSec });
 }
 
 /** The centre pill shows FACTS only: a DECIDED result (flag + surname) anchors every lens — a

@@ -116,68 +116,46 @@ const timeToggle = (mode: TimeMode): string =>
   segBtn("time-mode", "mode", "match", "This match", mode === "match") +
   `</div>`;
 
-/** What either court-time list says when the draw has too few times to rank. */
-const NO_TIMES = `<div class="panel-empty">No match times for this draw yet</div>`;
-
-/** The time at the end of a court-time row. The digits and the star each in an element of its own: a place
- *  each, and a box each to measure. */
-const rowTime = (sec: number, provisional: boolean): string =>
-  `<span class="lb-time"><span class="lb-dur">${formatDuration(sec)}</span>${provisional ? `<span class="lb-est">*</span>` : ""}</span>`;
-
-export function renderLeaderboard(rows: LeaderRow[], pinned: string | null): string {
-  // Fewer than 3 fully-covered players means the source has no real duration data for this event —
-  // a 1-2 row "leaderboard" misleads more than it informs, so say so instead of ranking them.
-  const sparse = rows.length < 3;
+/** Either court-time list: the switch, the heading, then a row per entry (rank, who, a bar as long as its
+ *  share of the longest, the time). `open` is a row's button attributes, `who` what it says of whom.
+ *  Fewer than 3 rows means the source has no real duration data for this event: a list of one or two is
+ *  no ranking and misleads more than it informs, so the panel says so instead. */
+function timePanel<R extends { sec: number; provisional: boolean }>(
+  mode: TimeMode, title: string, rows: R[], open: (r: R) => string, who: (r: R) => string,
+): string {
   const max = Math.max(1, ...rows.map((r) => r.sec));
-  const items = sparse
-    ? ""
-    : rows
-        .map((r, i) => {
-          const w = Math.round((r.sec / max) * 100);
-          return (
-            `<li><button ${playerRow(r.playerId, "row lb-row", pinned)}>` +
-            `<span class="rank">${i + 1}</span>` +
-            `<span class="row-who">${flagImg(r.country, 11, r.country)}${fitName(r.name, r.short)}` +
-            `</span>` +
-            `<span class="bar" aria-hidden="true"><i style="width:${w}%"></i></span>` +
-            rowTime(r.sec, r.provisional) +
-            `</button></li>`
-          );
-        })
-        .join("");
+  const items = rows.map((r, i) =>
+    `<li><button ${open(r)}>` +
+    `<span class="rank">${i + 1}</span>` +
+    `<span class="row-who">${who(r)}</span>` +
+    `<span class="bar" aria-hidden="true"><i style="width:${Math.round((r.sec / max) * 100)}%"></i></span>` +
+    // the digits and the star each in an element of its own: a place each, and a box each to measure
+    `<span class="lb-time"><span class="lb-dur">${formatDuration(r.sec)}</span>${r.provisional ? `<span class="lb-est">*</span>` : ""}</span>` +
+    `</button></li>`).join("");
   return (
-    `<section class="panel leaderboard">${timeToggle("total")}<h2>Most time on court</h2>` +
-    (sparse ? NO_TIMES : `<ol>${items}</ol>`) +
+    `<section class="panel leaderboard">${timeToggle(mode)}<h2>${title}</h2>` +
+    (rows.length < 3 ? `<div class="panel-empty">No match times for this draw yet</div>` : `<ol>${items}</ol>`) +
     `</section>`
   );
 }
+
+export const renderLeaderboard = (rows: LeaderRow[], pinned: string | null): string =>
+  timePanel("total", "Most time on court", rows,
+    (r) => playerRow(r.playerId, "row lb-row", pinned),
+    (r) => flagImg(r.country, 11, r.country) + fitName(r.name, r.short));
 
 /** The court-time lens with "This match" picked: the draw's longest matches, a row each that opens the
- *  match. Laid out as the leaderboard is (rank, who, bar, time), with the round after the two names. The
- *  row would read out as two names and a letter, so the button says it in a sentence, as "On court now" does. */
-export function renderLongestMatches(rows: LongMatchRow[], rounds: Round[]): string {
-  // the leaderboard's rule: a list of one or two is no ranking, and says more than the data does
-  const sparse = rows.length < 3;
-  const max = Math.max(1, ...rows.map((r) => r.sec));
-  const items = sparse ? "" : rows.map((r, i) => {
-    const label = `${rounds[r.roundIndex]?.name ?? "Match"}: ${r.names.join(" against ")}, ` +
-      `${r.provisional ? "about " : ""}${formatDuration(r.sec)}`;
-    return (
-      `<li><button class="row lb-row lm-row" data-action="open-match" data-match="${escapeHtml(r.matchId)}" aria-label="${escapeHtml(label)}">` +
-      `<span class="rank">${i + 1}</span>` +
-      `<span class="row-who"><span class="lm-names">${escapeHtml(r.names.join(" – "))}</span>` +
-      `<span class="lm-rd">${escapeHtml(roundAbbrev(r.roundIndex, rounds))}</span></span>` +
-      `<span class="bar" aria-hidden="true"><i style="width:${Math.round((r.sec / max) * 100)}%"></i></span>` +
-      rowTime(r.sec, r.provisional) +
-      `</button></li>`
-    );
-  }).join("");
-  return (
-    `<section class="panel leaderboard">${timeToggle("match")}<h2>Longest matches</h2>` +
-    (sparse ? NO_TIMES : `<ol>${items}</ol>`) +
-    `</section>`
-  );
-}
+ *  match, with the round after the two names. The row would read out as two names and a letter, so the
+ *  button says it in a sentence, as "On court now" does. */
+export const renderLongestMatches = (rows: LongMatchRow[], rounds: Round[]): string =>
+  timePanel("match", "Longest matches", rows,
+    (r) => {
+      const label = `${rounds[r.roundIndex]?.name ?? "Match"}: ${r.names.join(" against ")}, ` +
+        `${r.provisional ? "about " : ""}${formatDuration(r.sec)}`;
+      return `class="row lb-row lm-row" data-action="open-match" data-match="${escapeHtml(r.matchId)}" aria-label="${escapeHtml(label)}"`;
+    },
+    (r) => `<span class="lm-names">${escapeHtml(r.names.join(" – "))}</span>` +
+      `<span class="lm-rd">${escapeHtml(roundAbbrev(r.roundIndex, rounds))}</span>`);
 
 /**
  * Seed lens panel. A Seed|ELO toggle reorders the list AND recolours the wheel:
