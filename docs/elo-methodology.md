@@ -7,6 +7,18 @@
 
 TennisArc ships surface-aware Elo on every player, recomputed from [Jeff Sackmann's](https://github.com/JeffSackmann) match CSVs and **frozen at each slam's start date** (a 2016 draw shows 2016 Elo, not today's). The engine lives in `ingest/historical-elo.ts`; the per-tour fitted parameters in `ingest/elo-config.ts`; the calibration harness in `research/elo/calibrate.ts`; the regression guard in `research/elo/ta-elo.fixture.test.ts`.
 
+## The tournament in play (since January 2027)
+
+The ratings of the slam in progress come from this engine too, and no longer from Tennis Abstract's board (which answers 403 to the ingest, and whose terms forbid scraping). `freezeElo` in `ingest/elo.ts` decides, `ingest/elo-live.ts` computes:
+
+- **Before the first match** the whole field is rated from a replay of the corpus, **frozen at the edition's first day** (every match dated before it counts), and stamped `eloMeta = { source: "replay", asOf: <first day>, computed: <day of the run> }`. The replay runs at most once a day: a refresh on a day that already has one carries the ratings over.
+- **From the first match on** nothing is recomputed. A player who still has no rating (a late entrant) takes one from the same table, replayed at the same `asOf`.
+- **The cutoff is `slamCutoff`'s rule**, the one `pnpm backfill-elo` applies to a past edition: the start date of the slam's main draw, rows strictly before it. While the corpus does not list the edition yet, the day of its earliest scheduled match stands in; once it does, the corpus date is used, so a later backfill replays the same table from the same files. Qualifying rows never date a slam (TML dates every match by its day, and qualifying is the week before).
+- **The corpus is kept current by `ingest/elo-topup.ts`**: the season files of this year and the year before are brought up to date from TML, guided by TML's file index (one small request when nothing is new). A cached file is only replaced by a strict superset; otherwise it stays byte for byte and the later rows go into `<file>.topup.csv` beside it. Older seasons never change. An empty cache fills itself a few dozen files per run.
+- **If the replay can't be trusted** (empty corpus, a season still downloading, a hole, or a corpus that ends more than 60 days before the tournament) the ingest logs one warning with the reason and keeps what was published; Tennis Abstract's board is only tried after that, as before. Nothing in this path can fail the ingest or blank a rating.
+
+Two things to know about the numbers. The men's newest rows come from TML, which names players by ATP codes and spells some names differently; `bridgeIds` in `ingest/elo-rows.ts` joins them to the cached history by name (89 lower-level players with 254 matches of 2026 stayed unjoined and are rated as newcomers). And nobody publishes women's qualifying or ITF results after June 2026: a woman who plays mostly below tour level is rated from older matches (replaying the 2026 Australian Open without the previous seven months of those rows moved the field by a median of 15 points, the top 32 by 3, one player by 174).
+
 The goal is to reproduce [Tennis Abstract's published board](https://tennisabstract.com/reports/atp_elo_ratings.html) as closely as public data allows. This investigation (issue #25, 2026-06-14) verified TA's methodology against Sackmann's own blog/code and **measured** the result against the live board.
 
 > **⚠ 2026-06-15 — this page describes the SHIPPED from-scratch engine; several items below are SUPERSEDED.**
