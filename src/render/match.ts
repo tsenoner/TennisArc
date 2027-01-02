@@ -88,7 +88,7 @@ function playerRow(ins: MatchInsight, side: Side): string {
       ? `<span>${flagImg(p.country, 14, p.country)}</span><button class="mc-name" data-action="player" data-player="${escapeHtml(p.id)}" aria-label="${name}">` +
         `${fitName(p.name, p.short, shortSurname(p.short))}</button>`
       : `<span class="mc-name mc-open">${name}</span>`) +
-    seedTag(p.seed) +
+    seedTag(p.seed, p.entry) +
     (ins.live?.serving === side ? mark("mc-serve", "serving") : "") +
     (won ? mark("mc-tick", "won") : "") + end +
     `</span></th>` +

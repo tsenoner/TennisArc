@@ -1,5 +1,6 @@
 // Small HTML building blocks shared by every renderer.
 import { flagAssetUrl, flagEmoji } from "../flags";
+import { ENTRY_WORDS, type EntryType } from "../model";
 
 /** Escape text that may contain user/player data before embedding in HTML. */
 export function escapeHtml(s: string): string {
@@ -7,6 +8,9 @@ export function escapeHtml(s: string): string {
     ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c] as string),
   );
 }
+
+/** Words with their first letter raised, to open a line or stand alone. */
+export const sentence = (words: string): string => words.charAt(0).toUpperCase() + words.slice(1);
 
 /** Seconds → "45m" or "2h41" (hours + zero-padded minutes). */
 export function formatDuration(sec: number): string {
@@ -64,8 +68,15 @@ export const fitName = (full: string, short: string, shorter = ""): string =>
     : `<span class="nm fit" data-short="${escapeHtml(short)}">`) +
   `<span class="nm-full">${escapeHtml(full)}</span></span>`;
 
-/** The seed that follows a name; "" for the unseeded. */
-export const seedTag = (seed: number | null | undefined): string => (seed != null ? ` <span class="seed">${seed}</span>` : "");
+/** What follows a name: the seed, or for an unseeded player how they got into the draw (Q, WC, LL…), which
+ *  a draw sheet prints in the same place. "" for a direct entrant. The code is shorthand, so it carries its
+ *  meaning in words: as its accessible name, and as a tooltip. */
+export const seedTag = (seed: number | null | undefined, entry?: EntryType): string => {
+  if (seed != null) return ` <span class="seed">${seed}</span>`;
+  if (!entry) return "";
+  const words = ENTRY_WORDS[entry];
+  return ` <span class="seed entry" role="img" aria-label="${words}" title="${sentence(words)}">${entry === "ALT" ? "Alt" : entry}</span>`;
+};
 
 /** A card's top line: what it is about (`title` and `extra` are HTML) and the ✕ that puts it away. */
 export const cardHead = (title: string, about: "match" | "player", extra = ""): string =>

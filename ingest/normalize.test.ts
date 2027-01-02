@@ -15,6 +15,16 @@ describe("normalizeCuptrees", () => {
     expect(s.players["103"]).toMatchObject({ seed: null, entry: "Q" });
   });
 
+  it("reads an entry code however the feed cases it, and takes nothing else for one", () => {
+    const cup = structuredClone(cuptreesSample);
+    const [wildCard, qualifier] = [cup.cupTrees[0].rounds[0].blocks[0].participants[1], cup.cupTrees[0].rounds[0].blocks[1].participants[1]];
+    wildCard.teamSeed = "Alt";
+    qualifier.teamSeed = "toString"; // a name every object has: not a code
+    const s = normalizeCuptrees(cup, meta);
+    expect(s.players["101"].entry).toBe("ALT");
+    expect(s.players["103"]).toMatchObject({ seed: null, entry: null });
+  });
+
   it("builds matches keyed by round-slot with winner, status, sofaEventId and nextMatchId", () => {
     const s = normalizeCuptrees(cuptreesSample, meta);
     const sf1 = s.matches["0-0"];
