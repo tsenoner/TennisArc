@@ -153,7 +153,9 @@ The larger the Elo gap the favourite lost from, the bigger the surprise.
 - **Rounds** — the field halves each round: **R128 → R64 → R32 → R16 → QF**
   (quarterfinal) **→ SF** (semifinal) **→ F** (final) **→ W** (champion).
 - **Bye** — a free pass past a first-round match, usually granted to top seeds.
-- **Qualifying** — pre-tournament rounds that decide the final main-draw places.
+- **Qualifying** — the rounds played before the tournament for its last main-draw places. Where the
+  results are known, the **Qualifying** line in the list opens who qualified and the lucky losers, and a
+  qualifier's card shows their qualifying matches (**Q1**, **Q2** …) above their main-draw ones.
 - **Letters after a name (Q, WC, LL …)** — the letters after an unseeded player's name say how they got into the
   draw: **Q** came through qualifying, **WC** is a wild card (an invitation), **LL** a
   lucky loser (lost in the last qualifying round, then took the place of a player who
@@ -182,10 +184,12 @@ TennisArc is built on open tennis data, with full credit to its sources:
 - **[SofaScore](https://www.sofascore.com/)** — live draws and scores for the current slam.
 - **[Wayback Machine](https://web.archive.org/)** — archived historical Elo boards, used to
   calibrate the ratings.
+- **[TennisMyLife](https://stats.tennismylife.org/)** — the men's qualifying results. The women's come
+  from Jeff Sackmann's `tennis_wta` data, which ends in spring 2026.
 - **ATP / WTA points tables** — official per-round ranking points.
 
 Our Elo figures are a faithful *reproduction* of Tennis Abstract's public method, not a
 copy of its database; an exact match isn't possible because TA's own rating code isn't
 public. Spot something wrong? [Open an issue](https://github.com/tsenoner/TennisArc/issues).
 
-*Help last updated 2026-12-25.*
+*Help last updated 2027-01-02.*

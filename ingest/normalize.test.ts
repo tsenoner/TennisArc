@@ -1,6 +1,8 @@
 import { describe, it, expect } from "vitest";
 import { normalizeCuptrees, collectEventIds } from "./normalize";
+import { enrichMatch } from "./enrich";
 import { cuptreesSample } from "./fixtures/cuptrees-sample";
+import { scheduledEventSample } from "./fixtures/event-sample";
 
 const meta = {
   tour: "ATP" as const, slam: "roland-garros", name: "Roland Garros", year: 2026,
@@ -85,6 +87,60 @@ describe("normalizeCuptrees", () => {
     expect(s.matches["0-1"]).toMatchObject({ p1: "202", p2: "203", winner: "p2" });
     // Round metadata reflects unique matches, not the inflated block count.
     expect(s.rounds[0]).toMatchObject({ size: 4, matchIds: ["0-0", "0-1"] });
+  });
+});
+
+describe("normalizeCuptrees — winner-of slots (\"WSF1 — WSF2\")", () => {
+  // The feed as it stood on 2026-09-02 (issue 189): the semifinals have their players, and the final's block
+  // lists two synthetic teams, "WSF1" and "WSF2": the winners of the semifinals, whoever they will be.
+  const team = (id: number, name: string, order: number, winner = false) =>
+    ({ order, winner, team: { id, name, slug: name.toLowerCase().replace(/ /g, "-") } });
+  const cup = {
+    cupTrees: [{
+      rounds: [
+        { description: "Semifinal", blocks: [
+          { finished: true, eventInProgress: false, order: 1, events: [1], participants: [team(300, "Real One", 1, true), team(301, "Real Two", 2)] },
+          { finished: false, eventInProgress: false, order: 2, events: [2], seriesStartDateTimestamp: 1783868400,
+            participants: [team(302, "Real Three", 1), team(950, "WQF4", 2)] },
+        ] },
+        { description: "Final", blocks: [
+          { finished: false, eventInProgress: false, order: 1, events: [3], seriesStartDateTimestamp: 1784041200,
+            participants: [team(960, "WSF1", 1), team(961, "WSF2", 2)] },
+        ] },
+      ],
+    }],
+  };
+  const s = normalizeCuptrees(cup as never, meta);
+
+  it("makes no player of a winner-of team: nobody is called WSF1", () => {
+    expect(Object.keys(s.players).sort()).toEqual(["300", "301", "302"]);
+    expect(Object.values(s.players).map((p) => p.name)).toEqual(["Real One", "Real Two", "Real Three"]);
+  });
+
+  it("leaves the side such a team stood on open, as it leaves a side with nobody listed", () => {
+    expect(s.matches["1-0"]).toMatchObject({ p1: null, p2: null, status: "notstarted", winner: null, scheduledStart: 1784041200 });
+    expect(s.matches["0-1"]).toMatchObject({ p1: "302", p2: null, status: "scheduled" });
+  });
+
+  it("still asks for the detail of a match a winner-of team is in: its slot is published, a week out", () => {
+    // A semifinal or the final has a real provisional time and court long before its players (schedule.ts
+    // trusts them at any distance), and they come with the event. A team that is nobody does not unpublish them.
+    expect(collectEventIds(cup as never)).toEqual([1, 2, 3]);
+  });
+
+  it("gives the final its published time and court while nobody is in it", () => {
+    const final = enrichMatch(s.matches["1-0"], scheduledEventSample, null, s.players, 0);
+    expect(final).toMatchObject({
+      p1: null, p2: null, status: "scheduled", winner: null,
+      scheduledStart: scheduledEventSample.startTimestamp, scheduledPrecise: true, scheduledCourt: "Court 2",
+    });
+    expect(Object.keys(s.players).sort()).toEqual(["300", "301", "302"]); // and the event names nobody either
+  });
+
+  it("keeps a person whose name only starts like a code", () => {
+    const real = structuredClone(cup);
+    real.cupTrees[0].rounds[1].blocks[0].participants = [team(970, "Wu Y.", 1), team(971, "Fils A.", 2)];
+    expect(Object.keys(normalizeCuptrees(real as never, meta).players).sort()).toEqual(["300", "301", "302", "970", "971"]);
   });
 });
 

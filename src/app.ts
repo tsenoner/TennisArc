@@ -8,7 +8,7 @@ import { createNavigation } from "./controllers/navigation";
 import { createPointTicker } from "./controllers/points";
 import { createSearch } from "./controllers/search";
 import { createShare } from "./controllers/share";
-import { currentSnap, drawKey, initialState, shownSnap, type Selection } from "./controllers/state";
+import { ARCHIVED_INDEX, currentSnap, drawKey, initialState, shownSnap, type Selection } from "./controllers/state";
 import { whileVisible } from "./controllers/timers";
 import { ancestorId, matchNodeId, nodeAt, parentId, sectionOf } from "./derive/bracket";
 import { nationOf } from "./derive/player";
@@ -16,7 +16,7 @@ import { msToNextSchedChange } from "./derive/schedule";
 import type { SeedSort, TimeMode } from "./derive/standings";
 import type { Snapshot, Tour } from "./model";
 import { parseRoute } from "./route";
-import { pickSlam } from "./slams";
+import { pickSlam, statusFor } from "./slams";
 import { applyTheme, loadTheme, nextTheme, saveTheme } from "./theme";
 import type { CardModel } from "./render/readout";
 import { drawnIn, latestMatch } from "./render/search";
@@ -199,6 +199,10 @@ export function createApp(root: HTMLElement): () => void {
       state.selectedCountry = state.selectedCountry === country ? undefined : country;
       closeCard(); // one player's lit path would dim the nation just picked
     },
+    "toggle-qualifying"() {
+      state.qualifyingOpen = !state.qualifyingOpen;
+      draw();
+    },
     theme() {
       state.theme = nextTheme(state.theme);
       applyTheme(state.theme); saveTheme(state.theme);
@@ -308,18 +312,22 @@ export function createApp(root: HTMLElement): () => void {
     }
     if (tick) {
       // Too thin to tell from its neighbours, let alone to hit the right one: go two rounds closer, with
-      // this player's path lit and their card open. The arc that opens a match is one tap away there.
+      // this player's path lit and their card open (one nobody has won yet has no player: it only goes
+      // closer). The arc that opens a match is one tap away there.
       // The zoom goes into history before the card does, so Back closes them in turn, one step each.
       state.selected = undefined; state.pinnedId = undefined;
       nav.setFocus(ancestorId(id, (nodeAt(shown!.tree, state.focusId ?? "")?.depth ?? 0) + 2));
     }
+    // An arc nobody has won yet is drawn for the ratings' favourite, and a guess is nobody to pick, on any
+    // lens: the card opens on the match, and neither a path nor a nation lights as if its player were there.
+    const picked = nodeAt(shown!.tree, id)?.projected ? undefined : occupant || undefined;
     if (state.colorDim === "country") {
       // The Nations lens lights a nation instead of one player's path. A player with no known country
       // selects their "—" row.
-      const p = shown?.snap.players[occupant ?? ""];
+      const p = shown?.snap.players[picked ?? ""];
       if (p) state.selectedCountry = nationOf(p.country);
       state.pinnedId = undefined;
-    } else state.pinnedId = occupant || undefined;
+    } else state.pinnedId = picked;
     if (tick) draw();
     else select({ matchId: match, nodeId: id });
   }
@@ -353,8 +361,13 @@ export function createApp(root: HTMLElement): () => void {
     data.prefetch(wanted);
     await index;
     if (signal.aborted) return;
-    if (state.index) nav.settle(wanted);
-    if (!state.year) { state.loadFailed = true; draw(); return; } // no manifest → Retry state
+    // A link to a draw the archived manifest has never heard of is not a link to the default draw: the
+    // data host is down, so the address stays as it is and the page says so, with a way to try again.
+    const { tour, year, slam } = wanted;
+    const unknownToArchive = tour && year && slam && state.archived.has(ARCHIVED_INDEX) &&
+      !statusFor(state.index, { tour, year, slam });
+    if (state.index && !unknownToArchive) nav.settle(wanted);
+    if (!state.year) { state.loadFailed = true; draw(); return; } // no manifest, or not this draw → Retry state
     await data.firstPaint();
     data.warmOtherTour();
   }

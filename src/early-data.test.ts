@@ -120,11 +120,11 @@ describe("the app adopts them", () => {
   it("each answer once, so a cold load fetches the manifest and the draw exactly once", async () => {
     const { fetch } = await runPage("/", { "/data/index.json": realIndex, [drawUrl("/data")]: snap });
     expect(fetch).toHaveBeenCalledTimes(2);
-    expect(await fetchIndex(undefined)).toEqual(realIndex);
+    expect((await fetchIndex(undefined))?.data).toEqual(realIndex);
     expect(fetch).toHaveBeenCalledTimes(2); // adopted, not asked again
     await fetchIndex(undefined);            // a second read, even before the draw is asked for, is a real request
     expect(fetch).toHaveBeenCalledTimes(3);
-    expect(await fetchSnapshot(pick.tour, pick.year, pick.slam, undefined)).toEqual(snap);
+    expect((await fetchSnapshot(pick.tour, pick.year, pick.slam, undefined))?.data).toEqual(snap);
     expect(fetch).toHaveBeenCalledTimes(3);
     await fetchSnapshot(pick.tour, pick.year, pick.slam, undefined); // and so is the next poll of the draw
     expect(fetch).toHaveBeenCalledTimes(4);
@@ -135,8 +135,8 @@ describe("the app adopts them", () => {
     const { fetch } = await runPage("/atp/2026/wimbledon", {
       "https://cdn.example/index.json": realIndex, "/data/slams/2026/atp-wimbledon.json": snap,
     }, built);
-    expect(await fetchIndex("https://cdn.example")).toEqual(realIndex);
-    expect(await fetchSnapshot("ATP", 2026, "wimbledon", "https://cdn.example")).toEqual(snap);
+    expect(await fetchIndex("https://cdn.example")).toEqual({ data: realIndex, source: "branch" });
+    expect(await fetchSnapshot("ATP", 2026, "wimbledon", "https://cdn.example")).toEqual({ data: snap, source: "seed" });
     expect(fetch.mock.calls.map(([url]) => url)).toEqual([
       "https://cdn.example/index.json", "https://cdn.example/slams/2026/atp-wimbledon.json", // the page
       "/data/slams/2026/atp-wimbledon.json",                                                 // the app's fallback

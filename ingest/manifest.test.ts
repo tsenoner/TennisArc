@@ -80,4 +80,12 @@ describe("availableSlamOf", () => {
     expect(event("2026-06-01T00:00:00Z").status).toBe("upcoming");
     expect(event("2026-07-01T00:00:00Z").status).toBe("complete"); // long over: complete even with its final undecided
   });
+  it("names the champion of a decided final: the player on the winning side, not the side", () => {
+    const done = snap([{ nextMatchId: null, status: "finished", winner: "p2", p1: "11", p2: "22" }]);
+    done.players = { "11": player("11", { name: "Lost It" }), "22": player("22", { name: "Won It" }) };
+    expect(availableSlamOf(done, D("2026-06-08T00:00:00Z")).champion).toBe("Won It");
+    const open = snap([{ nextMatchId: null, status: "scheduled", winner: null, p1: "11", p2: "22" }]);
+    open.players = done.players;
+    expect(availableSlamOf(open, D("2026-06-08T00:00:00Z"))).not.toHaveProperty("champion");
+  });
 });

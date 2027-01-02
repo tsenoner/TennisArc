@@ -103,6 +103,13 @@ INGEST_STATUS=0
 #    anyway — durations self-heal next cycle.
 pnpm backfill-durations "$(date -u +%Y)" || echo "duration pass failed; publishing without it" >&2
 
+# 3.5 Qualifying pass for the current year (#1): the qualifying that fed each of this year's draws, from the
+#     season files in ingest/sources.ts. The live ingest cannot carry it forward by itself (a scrape has
+#     none), so it is written here, onto the snapshot of the tournament in play as well. Most runs make no
+#     request: a season file is kept in ingest/.cache/qualifying (git-ignored) and asked for again at most
+#     once a day, a failed request included. Non-fatal, and not part of this script's exit status.
+pnpm backfill-qualifying "$(date -u +%Y)" || echo "qualifying pass failed; publishing without it" >&2
+
 # 4. Rebuild the manifest from every per-slam snapshot now on disk (seed + active + carried).
 pnpm reindex
 
