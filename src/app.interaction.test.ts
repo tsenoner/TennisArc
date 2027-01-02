@@ -919,6 +919,21 @@ describe("when the live scores stop answering", () => {
     await tick(15_000);                 // the third miss in a row
     expect(note()).toBe(DOWN);
   });
+  it("keeps a draw's count while another draw is looked at: the notice is still there on coming back", async () => {
+    const both = () => indexOf([entry("ATP", 2026, "wimbledon", "live"), entry("WTA", 2026, "wimbledon", "live")]);
+    net({ index: both, snap: liveSnap, live: () => null });
+    await mount("/atp/2026/wimbledon");
+    await tick(30_000);
+    expect(note()).toBe(DOWN);
+    click('[data-tour="WTA"]');
+    await tick(15_000);                 // the other draw's own count: one or two misses, a blip
+    expect(note()).toBe("");
+    click('[data-tour="ATP"]');
+    await tick(0);
+    expect(note()).toBe(DOWN);
+    await tick(15_000);                 // one more miss here is the fourth or later, not the first
+    expect(note()).toBe(DOWN);
+  });
   it("says nothing on a draw that is not live, and nothing of a draw since left", async () => {
     net({ live: () => null });
     await mount("/atp/2026/wimbledon"); // upcoming
