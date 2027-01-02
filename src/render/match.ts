@@ -112,12 +112,15 @@ const timeRow = (ins: MatchInsight): string => (ins.setSec
 function courtLine(ins: MatchInsight): string {
   const court = ins.courtTime;
   if (!court) return "";
+  // Each side is a piece of its own for the line to break between (.mc-court in card.css), and a time
+  // never breaks at its space ("9h 05m").
   const sides = (["p1", "p2"] as const).flatMap((side) => {
     const t = court[side];
-    // a time keeps to one line ("9h 05m" never breaks at its space); the line itself wraps between the two
-    return t ? [`${ins[side].short} ${t.provisional ? "about " : ""}${spoken(t.sec).replace(" ", "\u00a0")}`] : [];
+    if (!t) return [];
+    const words = `${ins[side].short} ${t.provisional ? "about " : ""}${spoken(t.sec).replace(" ", "\u00a0")}`;
+    return [`<span>${escapeHtml(words)}</span>`];
   });
-  return `<p class="mc-court">${court.before ? "On court before this match" : "On court so far"}: ${escapeHtml(sides.join(" · "))}</p>`;
+  return `<p class="mc-court">${court.before ? "On court before this match" : "On court so far"}: ${sides.join(" · ")}</p>`;
 }
 
 /** A two-sided count: the numbers either side of their name, over a bar split in the same proportion. */
