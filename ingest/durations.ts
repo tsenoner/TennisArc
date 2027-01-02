@@ -91,7 +91,7 @@ export function recoverLocalDurationSec(time: Record<string, number | undefined>
 }
 
 /** Sackmann round code → our roundIndex. Anything else (qualifying, round robin) isn't main draw. */
-const ROUND: Record<string, number> = { R128: 0, R64: 1, R32: 2, R16: 3, QF: 4, SF: 5, F: 6 };
+export const ROUND: Record<string, number> = { R128: 0, R64: 1, R32: 2, R16: 3, QF: 4, SF: 5, F: 6 };
 
 export interface SlamDurationRow {
   roundIndex: number;
