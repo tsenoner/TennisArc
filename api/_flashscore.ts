@@ -67,7 +67,8 @@ const SET_PAIRS: ReadonlyArray<readonly [string, string]> =
  * doubles ("- DOUBLES:") and juniors ("- GIRLS - SINGLES:"). Odds fields (AL/MW) are never read.
  */
 export function parseLiveFeed(text: string, opts: { tour: Tour; slam: string }): LiveRecord[] {
-  const wantNames = TOURNEY[opts.slam] ?? [opts.slam.replace(/-/g, " ")];
+  // own keys only: the slug comes from the address, and "constructor" is a key every object inherits
+  const wantNames = Object.hasOwn(TOURNEY, opts.slam) ? TOURNEY[opts.slam] : [opts.slam.replace(/-/g, " ")];
   const prefix = `${opts.tour.toLowerCase()} - singles: `;
   const out: LiveRecord[] = [];
   let inBlock = false;

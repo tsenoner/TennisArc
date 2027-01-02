@@ -47,6 +47,13 @@ describe("/api/live handler", () => {
     await handler({ query: { tour: "atp", slam: "wimbledon" } }, res);
     expect(res.body).toEqual({ matches: [] });
   });
+  it("answers a slug that is also a built-in property's name with no matches", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, status: 200, text: async () => feed })));
+    const res = fakeRes();
+    await handler({ query: { tour: "atp", slam: "constructor" } }, res);
+    expect(res.statusCode).toBe(200);
+    expect(res.body).toEqual({ matches: [] });
+  });
   it("gives the feed a few seconds, not for ever", async () => {
     const fetchMock = vi.fn(async (_url: string, _init: RequestInit) => ({ ok: true, status: 200, text: async () => feed }));
     vi.stubGlobal("fetch", fetchMock);
