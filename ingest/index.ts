@@ -119,6 +119,7 @@ async function carryForward(snap: Snapshot, label: string, page: Page): Promise<
   const carried = carryForwardCountries(snap.players, prior?.players ?? null, unplayed);
   const suspended = carryForwardSuspended(snap.matches, prior?.matches ?? null);
   if (suspended) console.log(`${label}: ${suspended} suspension flag(s) carried forward`);
+  if (prior?.qualifying) snap.qualifying = prior.qualifying; // the backfill's (backfill-qualifying.ts): no scrape rebuilds it
   const { filled, missing } = await fillMissingCountries(
     snap.players,
     async (teamId) => { const c = await fetchTeamCountry(page, teamId); await page.waitForTimeout(60); return c; },
