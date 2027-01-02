@@ -171,7 +171,11 @@ export function cachedSeasons({
       }
       return read;
     }
-    if (year < openYear && isSeasonFile(read.csv)) {
+    if (!isSeasonFile(read.csv)) {
+      // An upstream that answers with something else than the file is not serving files: a filling cache
+      // asks it for nothing more in this run, when it would have asked for dozens.
+      if (budget) budget.left = 0;
+    } else if (year < openYear) {
       mkdirSync(dir, { recursive: true });
       writeFileSync(path, read.csv);
     }

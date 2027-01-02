@@ -1,4 +1,4 @@
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -266,6 +266,43 @@ describe("liveReplay never fails the ingest and never holds it up", () => {
     const never = (): Promise<EloCorpus> => new Promise(() => {});
     expect(await liveReplay(s, MORNING, undefined, { load: never, pending: () => [], maxMs: 30 })).toEqual({ unusable: "it had no answer after 0.03 s" });
     expect(Date.now() - began).toBeLessThan(2000);
+  });
+
+  describe("with the real loader", () => {
+    afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+    const cache = (): string => {
+      const d = mkdtempSync(join(tmpdir(), "elo-live-"));
+      vi.stubEnv("ELO_CACHE_DIR", d);
+      return d;
+    };
+
+    it.each<[string, () => Promise<Response>]>([
+      ["every upstream is down", async () => { throw new TypeError("fetch failed"); }],
+      ["every upstream answers with an error page", async () => new Response("<html>Bad gateway</html>", { status: 502 })],
+      ["every upstream answers 200 with a page that is no file", async () => new Response("<html>Maintenance</html>")],
+    ])("is unusable, writes no season file and throws nothing when %s", async (_, answer) => {
+      const d = cache();
+      vi.stubEnv("ELO_OFFLINE", "");
+      const fetch = vi.fn(answer);
+      vi.stubGlobal("fetch", fetch);
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      const live = await liveReplay(s, MORNING);
+      expect(live).toHaveProperty("unusable");
+      expect(fetch.mock.calls.length).toBeLessThanOrEqual(2); // the index, and the first season file: then it stops asking
+      expect(warn.mock.calls.flat().join("\n")).toContain("Elo top-up failed, replaying what the cache holds");
+      expect(readdirSync(d).filter((file) => file.endsWith(".csv"))).toEqual([]);
+    });
+
+    it("is unusable when the cache holds a file that is no season file, and asks nobody when offline", async () => {
+      const d = cache();
+      vi.stubEnv("ELO_OFFLINE", "1");
+      const fetch = vi.fn(async () => new Response("never asked"));
+      vi.stubGlobal("fetch", fetch);
+      writeFileSync(join(d, "ATP_2026.csv"), "<html><body>Too many requests</body></html>");
+      writeFileSync(join(d, "ATP_2025.csv"), "tourney_name,tourney_date\nBrisbane,not-a-date\n,,,,,\n\"unterminated");
+      expect(await liveReplay(s, MORNING)).toEqual({ unusable: "the corpus is empty" });
+      expect(fetch).not.toHaveBeenCalled();
+    });
   });
 
   it("minds only the unfinished top-ups of its own tour, up to the tournament's season", () => {
