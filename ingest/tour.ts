@@ -1,4 +1,4 @@
-import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { snapshotPath, type Snapshot, type Tour } from "../src/model";
 import { runMain } from "./main-guard";
@@ -31,6 +31,10 @@ export type TextFetcher = (url: string, what: string, who: string, timeoutMs?: n
  * A CSV by way of the cache: the copy on disk while it is fresh, else a download that replaces it. The
  * file's modification time is the freshness stamp. A download that fails falls back to the copy however
  * old (an old season file still builds every event it held); a 404, or a failure with no copy, is null.
+ *
+ * A 404 is remembered too, as an empty `<name>.absent` beside the files, and believed for as long as a
+ * copy would be: a season's file does not exist for the first weeks of January, and without the marker
+ * every cycle would ask for it again.
  */
 export async function cachedCsv(
   url: string, name: string, cache: CsvCache, fetcher: TextFetcher = fetchText,
@@ -40,15 +44,21 @@ export async function cachedCsv(
   const local = (): Promise<string | null> => readFile(path, "utf8").catch(() => null);
   if (age !== null && (cache.offline || age < cache.maxAgeMs)) return local();
   if (cache.offline) return null;
+  const absent = `${path}.absent`;
+  const absentAge = await stat(absent).then((s) => cache.now - s.mtimeMs, () => null);
+  if (age === null && absentAge !== null && absentAge < cache.maxAgeMs) return null;
   try {
     const csv = await fetcher(url, "results CSV", name, REQUEST_TIMEOUT_MS);
     await mkdir(cache.dir, { recursive: true });
     await writeFile(path, csv);
+    await rm(absent, { force: true });
     return csv;
   } catch (err) {
     if (err instanceof HttpError && err.status === 404) {
       console.log(`tour: ${name} is not published (404)`);
-      return null;
+      await mkdir(cache.dir, { recursive: true });
+      await writeFile(absent, "");
+      return age === null ? null : local(); // a file that was there once and is gone: keep building from the copy
     }
     const kept = await local();
     console.warn(`tour: could not download ${name} (${err instanceof Error ? err.message : String(err)})${kept ? " — using the cached copy" : ""}`);

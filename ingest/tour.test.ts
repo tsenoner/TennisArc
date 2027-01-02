@@ -64,10 +64,18 @@ describe("cachedCsv", () => {
     expect(await cachedCsv("u", "2025.csv", cache(), down)).toBeNull();
   });
 
-  it("reads a file the host has not published as absent, without touching the cache", async () => {
+  it("reads a file the host has not published as absent, and does not ask again until a copy would be stale", async () => {
     const missing = vi.fn().mockRejectedValue(new HttpError(404, "results CSV HTTP 404 for 2027.csv"));
     expect(await cachedCsv("u", "2027.csv", cache(), missing)).toBeNull();
-    expect(await readdir(dir)).toEqual([]);
+    expect(await readdir(dir)).toEqual(["2027.csv.absent"]);
+    // the marker was written "now" by the real clock: a cycle half an hour later believes it
+    const later = Date.now() + HOUR / 2;
+    expect(await cachedCsv("u", "2027.csv", cache({ now: later }), missing)).toBeNull();
+    expect(missing).toHaveBeenCalledTimes(1);
+    // past the maximum age it asks again, and a file that has appeared replaces the marker
+    const published = vi.fn().mockResolvedValue("rows");
+    expect(await cachedCsv("u", "2027.csv", cache({ now: later + 7 * HOUR }), published)).toBe("rows");
+    expect((await readdir(dir)).sort()).toEqual(["2027.csv"]);
   });
 
   it("never asks when offline, however old the copy", async () => {
