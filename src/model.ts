@@ -212,7 +212,7 @@ export interface Snapshot {
   tournament: {
     slam: string; name: string; year: number; surface: string;
     sofaUniqueTournamentId: number; sofaSeasonId: number; drawSize: number;
-    /** Absent on snapshots written before it existed: read it through `eloProvenance`, never directly. */
+    /** Absent on snapshots written before it existed: read a stored snapshot's through `eloProvenance`. */
     eloMeta?: EloMeta;
   };
   players: Record<string, Player>;

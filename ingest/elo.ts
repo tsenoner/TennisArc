@@ -1,6 +1,7 @@
 import { eloProvenance } from "../src/derive/player";
-import { isPlaceholderPlayer, isUpcoming, type Player, type PlayerElo, type Snapshot, type Tour } from "../src/model";
+import { isPlaceholderPlayer, type Player, type PlayerElo, type Snapshot, type Tour } from "../src/model";
 import { fullKey } from "../src/names";
+import { anyMatchBegun } from "./draw-ready";
 import { fetchText } from "./sources";
 
 const ELO_URL: Record<Tour, string> = {
@@ -127,34 +128,35 @@ export async function freezeElo(
     const meta = eloProvenance(prior);
     if (meta) snap.tournament.eloMeta = meta;
   }
-  const result = (board: FreezeResult["board"], reason?: string, matched = 0, unmatched = 0): FreezeResult =>
-    ({ carried, board, reason, matched, unmatched });
+  const off = (board: "skipped" | "rejected", reason: string): FreezeResult =>
+    ({ carried, board, reason, matched: 0, unmatched: 0 });
 
-  if (!inWindow) return result("skipped", "outside the tournament's window");
+  if (!inWindow) return off("skipped", "outside the tournament's window");
   // A replay is of another day and made another way; the board is never mixed into one.
-  if (snap.tournament.eloMeta?.source === "replay") return result("skipped", "the ratings are a replay");
-  const started = Object.values(snap.matches).some((m) => !isUpcoming(m.status));
+  if (snap.tournament.eloMeta?.source === "replay") return off("skipped", "the ratings are a replay");
+  const started = anyMatchBegun(snap);
   const real = Object.values(snap.players).filter((p) => !isPlaceholderPlayer(p));
-  if (started && real.every((p) => p.elo != null)) return result("skipped", "frozen since the first match");
+  if (started && real.every((p) => p.elo != null)) return off("skipped", "frozen since the first match");
 
   let board: Map<string, EloEntry>;
   try {
     board = await loadBoard();
   } catch (err) {
-    return result("rejected", `the board could not be read: ${err instanceof Error ? err.message : String(err)}`);
+    return off("rejected", `the board could not be read: ${err instanceof Error ? err.message : String(err)}`);
   }
   const invalid = validateBoard(board);
-  if (invalid) return result("rejected", invalid);
+  if (invalid) return off("rejected", invalid);
 
-  // The field's first board, or one written over everybody: if most names miss, the page or the name
-  // matching has changed, and half a rated field is worse than the one already published.
-  const whole = !started || !snap.tournament.eloMeta;
+  // Does this board date the field — is it written over everybody, or the field's first? If most names
+  // miss such a board, the page or the name matching has changed, and half a rated field is worse than the
+  // one already published.
+  const dates = !started || !snap.tournament.eloMeta;
   const listed = real.filter((p) => board.has(fullKey(p.name))).length;
-  if (whole && listed * 2 < real.length) return result("rejected", `only ${listed} of ${real.length} players are on the board`);
+  if (dates && listed * 2 < real.length) return off("rejected", `only ${listed} of ${real.length} players are on the board`);
 
   const { matched, unmatched } = applyElo(snap.players, board, { onlyMissing: started });
-  if (whole && matched) snap.tournament.eloMeta = { source: "ta-board", asOf: now.toISOString().slice(0, 10) };
-  return result(started ? "filled" : "applied", undefined, matched, unmatched.length);
+  if (dates && matched) snap.tournament.eloMeta = { source: "ta-board", asOf: now.toISOString().slice(0, 10) };
+  return { carried, board: started ? "filled" : "applied", matched, unmatched: unmatched.length };
 }
 
 /** Fetch + parse the current Tennis Abstract Elo table for a tour (plain HTTPS, no Cloudflare). */

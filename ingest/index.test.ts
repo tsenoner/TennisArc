@@ -69,8 +69,10 @@ afterEach(async () => {
   await rm(dir, { recursive: true, force: true });
 });
 
-/** Run the script to its end and report what it left behind. */
+/** Run the script to its end and report what it left behind. Forgets the run before it first: the script
+ *  runs once per import, and the end of a run is told by the last line of the log. */
 async function ingest(env: Record<string, string> = {}, now = NOW) {
+  vi.resetModules(); log.length = 0;
   vi.setSystemTime(now);
   for (const k of ["SLAM", "BACKFILL_YEARS", "BACKFILL_SLAMS"]) vi.stubEnv(k, env[k] ?? "");
   await import("./index");
@@ -119,7 +121,7 @@ describe("pnpm ingest", () => {
     prior.players["504"].country = "SUI";
     prior.matches["0-0"].wasSuspended = true;
     await writeFile(join(dir, "public/data/slams", file), JSON.stringify(prior));
-    vi.resetModules(); sofa.fetchTeamCountry.mockClear(); log.length = 0;
+    sofa.fetchTeamCountry.mockClear();
     await ingest();
     const next = await snapshot(file);
     expect(next.players["504"].country).toBe("SUI");
@@ -133,7 +135,6 @@ describe("pnpm ingest", () => {
     const file = "2027/atp-australian-open.json";
     // A week on the board has moved, and lists the one entrant it didn't: only that gap is filled.
     ta.fetchElo.mockImplementation(async () => board(2300, []));
-    vi.resetModules(); log.length = 0;
     await ingest({}, new Date("2027-01-26T12:00:00.000Z"));
     let next = await snapshot(file);
     expect([next.players["500"].elo?.overall, next.players["501"].elo?.overall, next.players["627"].elo?.overall]).toEqual([2100, 2299, 1973]);
@@ -142,7 +143,7 @@ describe("pnpm ingest", () => {
     expect(log).toContain("australian-open ATP: ELO filled 1/1 from the board (0 unmatched) — 127 rating(s) kept from the last snapshot");
     // With every entrant rated the board isn't read again; and had it been, a dead page would cost nothing.
     ta.fetchElo.mockRejectedValue(new Error("elo HTTP 503 for ATP"));
-    vi.resetModules(); log.length = 0; ta.fetchElo.mockClear();
+    ta.fetchElo.mockClear();
     await ingest({}, new Date("2027-01-27T12:00:00.000Z"));
     next = await snapshot(file);
     expect([next.players["500"].elo?.overall, next.players["501"].elo?.overall]).toEqual([2100, 2299]);
@@ -153,7 +154,6 @@ describe("pnpm ingest", () => {
   it("publishes the ratings it had when the board can't be read, and says why", async () => {
     await ingest();
     ta.fetchElo.mockRejectedValue(new Error("elo HTTP 503 for ATP"));
-    vi.resetModules(); log.length = 0;
     const { files, exitCode } = await ingest({}, new Date("2027-01-20T12:00:00.000Z"));
     const next = await snapshot(files[0]);
     expect(exitCode).toBe(0);
@@ -174,7 +174,6 @@ describe("pnpm ingest", () => {
     expect(await ingest({}, new Date("2027-01-09T12:00:00Z"))).toMatchObject({ files: [], exitCode: 0 });
     sofa.resolveSeasonId.mockResolvedValue(77);
     sofa.fetchTournament.mockResolvedValue({ cuptrees: cuptrees(0), events: new Map() });
-    vi.resetModules(); log.length = 0;
     expect(await ingest({}, new Date("2027-01-09T12:00:00Z"))).toMatchObject({ files: [], exitCode: 0 });
     expect(log.at(-1)).toContain("no published draw yet");
   });
@@ -206,7 +205,7 @@ describe("pnpm ingest", () => {
   it("re-scrapes an earlier slam of this year with the ratings it had, not today's board", async () => {
     await ingest();
     ta.fetchElo.mockImplementation(async () => board(2300, []));
-    vi.resetModules(); ta.fetchElo.mockClear();
+    ta.fetchElo.mockClear();
     const { files } = await ingest({ BACKFILL_YEARS: "2027", BACKFILL_SLAMS: "australian-open" }, new Date("2027-09-01T12:00:00.000Z"));
     const next = await snapshot(files[0]);
     expect(next.generatedAt).toBe("2027-09-01T12:00:00.000Z");

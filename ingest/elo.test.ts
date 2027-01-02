@@ -84,6 +84,7 @@ describe("validateBoard", () => {
 
 describe("freezeElo", () => {
   const DRAW_DAY = new Date("2027-01-14T09:00:00Z"), NEXT_BOARD = new Date("2027-01-18T09:00:00Z"), WEEK_TWO = new Date("2027-01-25T09:00:00Z");
+  const LONG_AFTER = new Date("2027-09-01T00:00:00Z");
   /** Four entrants; `started` puts the one match in play. */
   const field = (started: boolean, names = ["Ann Ace", "Bea Break", "Cy Chip", "Di Deuce"]): Snapshot => ({
     ...snap("ATP", 2027, "australian-open", "Australian Open", "Hard", ""),
@@ -92,18 +93,21 @@ describe("freezeElo", () => {
   });
   const overall = (s: Snapshot) => Object.values(s.players).map((p) => p.elo?.overall ?? null);
   const loads = (b: Map<string, EloEntry>) => vi.fn(async () => b);
+  /** One refresh inside the window, offered `b`: a board, or a `loadBoard` of the test's own. */
+  const freeze = (s: Snapshot, prior: Snapshot | null, now: Date, b: Map<string, EloEntry> | (() => Promise<Map<string, EloEntry>>), inWindow = true) =>
+    freezeElo(s, prior, { now, inWindow, loadBoard: typeof b === "function" ? b : loads(b) });
   const FIRST = board({ "Ann Ace": 2200, "Bea Break": 2100, "Cy Chip": 2000 });
   const MOVED = board({ "Ann Ace": 2250, "Bea Break": 2050, "Cy Chip": 2020, "Di Deuce": 1700 });
   /** The snapshot a refresh on the day of the draw published: three rated, one the board doesn't list. */
   const published = async (): Promise<Snapshot> => {
     const s = field(false);
-    await freezeElo(s, null, { now: DRAW_DAY, inWindow: true, loadBoard: loads(FIRST) });
+    await freeze(s, null, DRAW_DAY, FIRST);
     return s;
   };
 
   it("before the first match, writes the board over the field and dates it", async () => {
     const s = field(false);
-    const res = await freezeElo(s, null, { now: DRAW_DAY, inWindow: true, loadBoard: loads(FIRST) });
+    const res = await freeze(s, null, DRAW_DAY, FIRST);
     expect(overall(s)).toEqual([2200, 2100, 2000, null]);
     expect(s.tournament.eloMeta).toEqual({ source: "ta-board", asOf: "2027-01-14" });
     expect(res).toEqual({ carried: 0, board: "applied", reason: undefined, matched: 3, unmatched: 1 });
@@ -112,7 +116,7 @@ describe("freezeElo", () => {
   it("still before the first match, follows the next weekly board — but keeps a rating the board dropped", async () => {
     const s = field(false);
     const next = board({ "Ann Ace": 2250, "Cy Chip": 2020, "Di Deuce": 1700 });
-    const res = await freezeElo(s, await published(), { now: NEXT_BOARD, inWindow: true, loadBoard: loads(next) });
+    const res = await freeze(s, await published(), NEXT_BOARD, next);
     expect(overall(s)).toEqual([2250, 2100, 2020, 1700]);
     expect(s.tournament.eloMeta).toEqual({ source: "ta-board", asOf: "2027-01-18" });
     expect(res).toMatchObject({ carried: 3, board: "applied", matched: 3, unmatched: 1 });
@@ -120,7 +124,7 @@ describe("freezeElo", () => {
 
   it("once a match has begun, keeps the ratings it had though the board has moved, and fills only a player without one", async () => {
     const s = field(true), loadBoard = loads(MOVED);
-    const res = await freezeElo(s, await published(), { now: WEEK_TWO, inWindow: true, loadBoard });
+    const res = await freeze(s, await published(), WEEK_TWO, loadBoard);
     expect(overall(s)).toEqual([2200, 2100, 2000, 1700]);
     expect(s.tournament.eloMeta).toEqual({ source: "ta-board", asOf: "2027-01-14" });   // the day of the ratings, not of the fill
     expect(res).toMatchObject({ carried: 3, board: "filled", matched: 1, unmatched: 0 });
@@ -128,14 +132,14 @@ describe("freezeElo", () => {
 
     // with everyone rated, the next refresh doesn't read the board at all
     const later = field(true), unused = loads(board({ "Ann Ace": 2400 }));
-    expect(await freezeElo(later, s, { now: WEEK_TWO, inWindow: true, loadBoard: unused })).toMatchObject({ carried: 4, board: "skipped" });
+    expect(await freeze(later, s, WEEK_TWO, unused)).toMatchObject({ carried: 4, board: "skipped" });
     expect(overall(later)).toEqual([2200, 2100, 2000, 1700]);
     expect(unused).not.toHaveBeenCalled();
   });
 
   it("dates a board that first arrives after the start by the day it arrived", async () => {
     const s = field(true);
-    const res = await freezeElo(s, null, { now: WEEK_TWO, inWindow: true, loadBoard: loads(FIRST) });
+    const res = await freeze(s, null, WEEK_TWO, FIRST);
     expect(overall(s)).toEqual([2200, 2100, 2000, null]);
     expect(s.tournament.eloMeta).toEqual({ source: "ta-board", asOf: "2027-01-25" });
     expect(res).toMatchObject({ board: "filled", matched: 3, unmatched: 1 });
@@ -143,7 +147,7 @@ describe("freezeElo", () => {
 
   it.each([false, true])("keeps every rating and its date when the board can't be read (match begun: %s)", async (started) => {
     const s = field(started), prior = await published();
-    const res = await freezeElo(s, prior, { now: WEEK_TWO, inWindow: true, loadBoard: async () => { throw new Error("elo HTTP 503 for ATP"); } });
+    const res = await freeze(s, prior, WEEK_TWO, async () => { throw new Error("elo HTTP 503 for ATP"); });
     expect(overall(s)).toEqual([2200, 2100, 2000, null]);
     expect(s.tournament.eloMeta).toEqual(prior.tournament.eloMeta);
     expect(res).toEqual({ carried: 3, board: "rejected", reason: "the board could not be read: elo HTTP 503 for ATP", matched: 0, unmatched: 0 });
@@ -151,7 +155,7 @@ describe("freezeElo", () => {
 
   it.each([false, true])("keeps every rating when the board is not a board (match begun: %s)", async (started) => {
     const s = field(started), prior = await published();
-    const res = await freezeElo(s, prior, { now: WEEK_TWO, inWindow: true, loadBoard: loads(board({ "Ann Ace": 2250, "Di Deuce": 1700 }, 10)) });
+    const res = await freeze(s, prior, WEEK_TWO, board({ "Ann Ace": 2250, "Di Deuce": 1700 }, 10));
     expect(overall(s)).toEqual([2200, 2100, 2000, null]);
     expect(s.tournament.eloMeta).toEqual(prior.tournament.eloMeta);
     expect(res).toMatchObject({ board: "rejected", reason: "only 12 rows (a weekly board has at least 150)" });
@@ -160,37 +164,37 @@ describe("freezeElo", () => {
   it("applies nothing from a board that lists fewer than half the field, the first time or over everybody", async () => {
     const one = board({ "Ann Ace": 2250 });
     const s = field(false), prior = await published();
-    expect(await freezeElo(s, prior, { now: NEXT_BOARD, inWindow: true, loadBoard: loads(one) }))
+    expect(await freeze(s, prior, NEXT_BOARD, one))
       .toMatchObject({ board: "rejected", reason: "only 1 of 4 players are on the board" });
     expect(overall(s)).toEqual([2200, 2100, 2000, null]);
     expect(s.tournament.eloMeta).toEqual(prior.tournament.eloMeta);
 
     const late = field(true);   // the first board of a tournament already under way
-    expect(await freezeElo(late, null, { now: WEEK_TWO, inWindow: true, loadBoard: loads(one) })).toMatchObject({ board: "rejected" });
+    expect(await freeze(late, null, WEEK_TWO, one)).toMatchObject({ board: "rejected" });
     expect(overall(late)).toEqual([null, null, null, null]);
     expect(late.tournament.eloMeta).toBeUndefined();
 
     const half = field(false);   // exactly half is enough
-    expect(await freezeElo(half, null, { now: DRAW_DAY, inWindow: true, loadBoard: loads(board({ "Ann Ace": 2250, "Di Deuce": 1700 })) }))
+    expect(await freeze(half, null, DRAW_DAY, board({ "Ann Ace": 2250, "Di Deuce": 1700 })))
       .toMatchObject({ board: "applied", matched: 2 });
   });
 
   it("doesn't count the draw's open slots against the board", async () => {
     const s = field(false, ["Ann Ace", "R64P3", "QF1", "F1"]);
-    expect(await freezeElo(s, null, { now: DRAW_DAY, inWindow: true, loadBoard: loads(FIRST) })).toMatchObject({ board: "applied", matched: 1 });
+    expect(await freeze(s, null, DRAW_DAY, FIRST)).toMatchObject({ board: "applied", matched: 1 });
   });
 
   it("outside the tournament's window never reads the board: a re-scrape keeps the ratings it had, whatever is played", async () => {
     for (const started of [false, true]) {
       const s = field(started), prior = await published(), loadBoard = loads(MOVED);
-      const res = await freezeElo(s, prior, { now: new Date("2027-09-01T00:00:00Z"), inWindow: false, loadBoard });
+      const res = await freeze(s, prior, LONG_AFTER, loadBoard, false);
       expect(overall(s)).toEqual([2200, 2100, 2000, null]);
       expect(s.tournament.eloMeta).toEqual({ source: "ta-board", asOf: "2027-01-14" });
       expect(res).toMatchObject({ carried: 3, board: "skipped", reason: "outside the tournament's window" });
       expect(loadBoard).not.toHaveBeenCalled();
     }
     const fresh = field(true), loadBoard = loads(MOVED);   // an edition scraped for the first time long after it
-    await freezeElo(fresh, null, { now: new Date("2027-09-01T00:00:00Z"), inWindow: false, loadBoard });
+    await freeze(fresh, null, LONG_AFTER, loadBoard, false);
     expect(overall(fresh)).toEqual([null, null, null, null]);
     expect(fresh.tournament.eloMeta).toBeUndefined();
     expect(loadBoard).not.toHaveBeenCalled();
@@ -201,7 +205,7 @@ describe("freezeElo", () => {
     delete prior.tournament.eloMeta;
     prior.generatedAt = "2027-01-16T10:30:00.000Z";
     const s = field(true);
-    await freezeElo(s, prior, { now: WEEK_TWO, inWindow: false, loadBoard: loads(MOVED) });
+    await freeze(s, prior, WEEK_TWO, MOVED, false);
     expect(s.tournament.eloMeta).toEqual({ source: "ta-board", asOf: "2027-01-16" });
   });
 
@@ -209,7 +213,7 @@ describe("freezeElo", () => {
     const prior = await published();
     prior.tournament.eloMeta = { source: "replay", asOf: "2027-01-11" };
     const s = field(true), loadBoard = loads(MOVED);
-    expect(await freezeElo(s, prior, { now: WEEK_TWO, inWindow: true, loadBoard })).toMatchObject({ board: "skipped", reason: "the ratings are a replay" });
+    expect(await freeze(s, prior, WEEK_TWO, loadBoard)).toMatchObject({ board: "skipped", reason: "the ratings are a replay" });
     expect(overall(s)).toEqual([2200, 2100, 2000, null]);
     expect(s.tournament.eloMeta).toEqual({ source: "replay", asOf: "2027-01-11" });
     expect(loadBoard).not.toHaveBeenCalled();
