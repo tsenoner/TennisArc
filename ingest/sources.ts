@@ -58,6 +58,17 @@ export function qualChallUrls(tour: Tour, year: number): string[] {
   ];
 }
 
+const ARCHIVE_BASE = "https://raw.githubusercontent.com/Aneeshers/tennis-sackmann-archive/main";
+/**
+ * One tour-year's file with the qualifying of its tour-level events in it (#1). Men: TennisMyLife's
+ * `atp_quali` files (2007 on). Women: the frozen mirror of Sackmann's archive, whose `qual_itf` files hold
+ * tour-level qualifying beside the ITF circuit and end in spring 2026. Not `qualChallUrl`: that one follows
+ * PROVIDER, and the repo it names for the women is gone.
+ */
+export const qualifyingUrl = (tour: Tour, year: number): string => (tour === "ATP"
+  ? `${TML_BASE}/atp_quali/${year}_atp_quali.csv`
+  : `${ARCHIVE_BASE}/wta/wta_matches_qual_itf_${year}.csv`);
+
 export class HttpError extends Error {
   constructor(readonly status: number, message: string) { super(message); }
 }
@@ -74,3 +85,7 @@ export async function fetchText(url: string, what: string, who: string): Promise
 /** One tour-year's main-draw matches CSV. */
 export const fetchMatchesCsv = (tour: Tour, year: number): Promise<string> =>
   fetchText(matchesUrl(tour, year), "matches CSV", `${tour} ${year}`);
+
+/** One tour-year's qualifying CSV. */
+export const fetchQualifyingCsv = (tour: Tour, year: number): Promise<string> =>
+  fetchText(qualifyingUrl(tour, year), "qualifying CSV", `${tour} ${year}`);

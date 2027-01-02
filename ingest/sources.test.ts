@@ -1,7 +1,7 @@
 import { afterEach, describe, it, expect, vi } from "vitest";
 import { parseMatchesCsv } from "./durations";
 import { parsePlayersCsv } from "./players";
-import { PROVIDER, fetchMatchesCsv, fetchText, playersUrl, matchesUrl, qualChallUrls } from "./sources";
+import { PROVIDER, fetchMatchesCsv, fetchText, playersUrl, matchesUrl, qualChallUrls, qualifyingUrl } from "./sources";
 
 const TML = "https://stats.tennismylife.org/data";
 const ARCHIVE = "https://raw.githubusercontent.com/Aneeshers/tennis-sackmann-archive/main/wta";
@@ -64,5 +64,10 @@ describe("the women's files as the new upstreams serve them (#65)", () => {
   it("gives up on a server that never answers", async () => {
     vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => { expect(init.signal).toBeInstanceOf(AbortSignal); return new Response("ok"); });
     expect(await fetchText("https://example.test/x.csv", "players", "WTA")).toBe("ok");
+  });
+
+  it("reads qualifying from TennisMyLife's own files for the men, the archive's qualifying-and-ITF files for the women", () => {
+    expect(qualifyingUrl("ATP", 2025)).toBe("https://stats.tennismylife.org/data/atp_quali/2025_atp_quali.csv");
+    expect(qualifyingUrl("WTA", 2025)).toBe("https://raw.githubusercontent.com/Aneeshers/tennis-sackmann-archive/main/wta/wta_matches_qual_itf_2025.csv");
   });
 });

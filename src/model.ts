@@ -5,8 +5,11 @@ export type EntryType = "Q" | "WC" | "LL" | "PR" | "SE" | "ALT" | null;
 export const ENTRY_WORDS: Record<NonNullable<EntryType>, string> = {
   Q: "qualifier", WC: "wild card", LL: "lucky loser", PR: "protected ranking", SE: "special exempt", ALT: "alternate",
 };
+/** A `bye` is a first-round slot with one player and nobody to play: a small draw sits on the sheet of the
+ *  next power of two (28 players on a sheet of 32), and the seeds with no opponent go through unplayed. It
+ *  is decided (its `winner` is the player it holds) but nothing happened: no score, no time, no loser. */
 export type MatchStatus =
-  | "notstarted" | "scheduled" | "live" | "suspended" | "finished" | "retired" | "walkover";
+  | "notstarted" | "scheduled" | "live" | "suspended" | "finished" | "retired" | "walkover" | "bye";
 
 /** The in-progress statuses: a match being played, or one paused mid-play (rain/bad light/curfew).
  *  Both accrue provisional time and read as "in progress" to the time leaderboard and the slam-status
@@ -21,8 +24,13 @@ export const isInProgress = (status: MatchStatus): boolean =>
 export const isUpcoming = (status: MatchStatus): boolean =>
   status === "scheduled" || status === "notstarted";
 
-/** The statuses with a result and court time: played out, or stopped by a retirement after some play. */
+/** The statuses with a result and court time: played out, or stopped by a retirement after some play. A bye
+ *  is neither played, nor in progress, nor upcoming: all three helpers say no to it. */
 export const isPlayed = (status: MatchStatus): boolean => status === "finished" || status === "retired";
+
+/** A slot that is no match: one player, nobody to play (see MatchStatus). Everything that counts matches,
+ *  wins, sets or time asks here first, because a bye carries a `winner` like a result does. */
+export const isBye = (m: Pick<Match, "status">): boolean => m.status === "bye";
 
 /** The statuses whose scheduled stamp is worth DISPLAYING: the not-yet-played ones, plus a
  *  suspended match — paused mid-play, its stamp rewritten to the resume slot. Deliberately wider
@@ -110,18 +118,40 @@ export interface Player {
 }
 
 /** SofaScore seeds the draw with synthetic "teams" for not-yet-decided future slots — their
- *  `name` is a bracket-slot code (R64P3, R16P1, Qf1, …) rather than a real person. Used by the
- *  ingest (to keep them out of snapshots) and by read-time consumers (to ignore any that slipped
- *  into already-committed snapshots). Matching by the slot-code shape alone is enough at ingest;
+ *  `name` is a bracket-slot code (R64P3, R16P1, Qf1, …) rather than a real person, and the winner-of
+ *  form of one carries a W in front (WQF3, WSF1: "winner of semifinal 1"). Used by the ingest (to keep
+ *  them out of snapshots) and by read-time consumers (to ignore any that slipped into
+ *  already-committed snapshots). Matching by the slot-code shape alone is enough at ingest;
  *  `isPlaceholderPlayer` additionally requires empty identity so a real player can never be dropped. */
-export const PLACEHOLDER_TEAM_NAME = /^(?:R\d+P\d+|(?:Q|S)F\d+|F\d+)$/i;
+export const PLACEHOLDER_TEAM_NAME = /^W?(?:R\d+P\d+|(?:Q|S)F\d+|F\d+)$/i;
 
 /** True when a Player is one of those synthetic future-slot placeholders, not a real draw entrant.
  *  Requires BOTH a slot-code name AND no identity (no country/seed/ranking/elo), so it never
  *  misclassifies a real player. */
 export function isPlaceholderPlayer(p: Player): boolean {
-  return PLACEHOLDER_TEAM_NAME.test(p.name)
+  return PLACEHOLDER_TEAM_NAME.test(p.name.trim())
     && p.country === "" && p.seed == null && p.ranking == null && p.elo == null;
+}
+
+/** A draw with no placeholder among its players: each is taken out, and the side it held is left open
+ *  (null), which is how the ingest writes a slot nobody holds. Snapshots written before the ingest knew a
+ *  code still carry them, and the app reads every draw through here (api.ts): a code is then never drawn,
+ *  found, picked or linked to as a person. The same object when there is nothing to take out. */
+export function withoutPlaceholders(s: Snapshot): Snapshot {
+  const gone = new Set(Object.values(s.players).filter(isPlaceholderPlayer).map((p) => p.id));
+  if (!gone.size) return s;
+  const open = (id: string | null): string | null => (id !== null && gone.has(id) ? null : id);
+  return {
+    ...s,
+    players: Object.fromEntries(Object.entries(s.players).filter(([, p]) => !gone.has(p.id))),
+    matches: Object.fromEntries(Object.entries(s.matches).map(([id, m]) => {
+      const p1 = open(m.p1), p2 = open(m.p2);
+      if (p1 === m.p1 && p2 === m.p2) return [id, m];
+      // nobody holds the side any more, so nobody on it has won: a result needs a person
+      const winner = m.winner && { p1, p2 }[m.winner] === null ? null : m.winner;
+      return [id, { ...m, p1, p2, winner }];
+    })),
+  };
 }
 
 export interface Match {
@@ -135,13 +165,17 @@ export interface Match {
   winner: "p1" | "p2" | null;
   score: SetScore[] | null;
   live: { set: number; game: string; server: "p1" | "p2" } | null;
-  /** Transient live-overlay fields (set by src/live.ts overlayLive on in-play matches only) —
+  /** Transient live-overlay fields (set by src/live.ts joinLive on in-play matches only) —
    *  never present in snapshot JSON, gone the moment the overlay marks the match finished.
    *  flash keys the /api/pbp per-match feed (id) and orients its home/away values (homeIsP1). */
   flash?: { id: string; homeIsP1: boolean };
   serving?: "p1" | "p2";
   durationSec: number | null; // Σ per-set seconds (provisional while live)
   durationProvisional: boolean;
+  /** Seconds each set took, in set order, as long as `score`. Kept only where the feed measured every set
+   *  of a match that is over and no stoppage sits inside one (enrichMatch decides that). Absent = unknown:
+   *  every snapshot written before the field existed, and every match the feed times only as a whole. */
+  setSec?: number[];
   /** Sticky: set once a stoppage is observed (live, when SofaScore stops updating the event) or
    *  inferred (a finished match whose per-set time.periodN carries a suspension-inflated set). Persists
    *  across refreshes (carryForwardSuspended) so a finished-but-once-suspended match stays flagged even
@@ -163,15 +197,19 @@ export interface Match {
   stats: MatchStats | null;
 }
 
-/** The decided winner's playerId, or null while the match is undecided. */
+/** The decided winner's playerId, or null while the match is undecided. A bye's is whoever it holds, on
+ *  either side and whatever a source wrote (or left out) as its `winner`: that player goes through. */
 export function winnerId(m: Match): string | null {
+  if (isBye(m)) return m.p1 ?? m.p2;
   if (m.winner === "p1") return m.p1;
   if (m.winner === "p2") return m.p2;
   return null;
 }
 
-/** The decided loser's playerId, or null while the match is undecided. */
+/** The decided loser's playerId, or null while the match is undecided. A bye has no loser, whatever a
+ *  source wrote on its other side: asked here once, so no caller has to remember it. */
 export function loserId(m: Match): string | null {
+  if (isBye(m)) return null;
   if (m.winner === "p1") return m.p2;
   if (m.winner === "p2") return m.p1;
   return null;
@@ -212,6 +250,25 @@ export interface LiveRecord {
  *  by api/_flashscore.ts, fetched through /api/pbp by src/live.ts, rendered verbatim. */
 export interface CurrentGame { home: string; away: string }
 
+/** How much a tournament counts, highest first. Absent on a snapshot or a manifest entry written before the
+ *  tour's other events were ingested, where it can only be a Grand Slam: read it through `tierOf`. */
+export type Tier = "slam" | "finals" | "1000" | "500" | "250";
+export const TIERS: readonly Tier[] = ["slam", "finals", "1000", "500", "250"];
+export const tierOf = (t: { tier?: Tier }): Tier => t.tier ?? "slam";
+
+/** One match of the qualifying competition that fed a main draw. Its players are written out, not
+ *  referenced: most of them never reach the main draw, so they are not in `players`. `id` is set for the
+ *  ones who did (the qualifiers and lucky losers), and is then their key in `players`. */
+export interface QualifyingSide { id: string | null; name: string; country: string; seed: number | null }
+export interface QualifyingMatch {
+  round: number;               // 1 = first qualifying round … `rounds` = the final round, whose winner qualifies
+  rounds: number;              // how many qualifying rounds this event played
+  winner: QualifyingSide; loser: QualifyingSide;
+  status: "finished" | "retired" | "walkover";
+  score: SetScore[] | null;    // from the WINNER's side: p1 is the winner
+  durationSec: number | null;
+}
+
 export interface Round {
   index: number;
   name: string;               // "Round of 128" … "Final"
@@ -226,9 +283,22 @@ export interface Snapshot {
   tournament: {
     slam: string; name: string; year: number; surface: string;
     sofaUniqueTournamentId: number; sofaSeasonId: number; drawSize: number;
+    /** The event's tier; absent on a Grand Slam snapshot written before the other tiers existed (`tierOf`). */
+    tier?: Tier;
+    /** Sets a match is played over; absent = 5 for the men at a Grand Slam, 3 everywhere else (`bestOfSets`). */
+    bestOf?: 3 | 5;
+    /** The first and last day of play, ISO "YYYY-MM-DD"; absent where the source doesn't say. */
+    start?: string; end?: string;
+    indoor?: boolean;
+    /** Where the order of the lines on the sheet came from. "rebuilt": the source lists results but not
+     *  draw positions, so who met whom in every round is exact and the top-to-bottom order is a
+     *  reconstruction (seeds placed where the rules put them). Absent = the order is the real draw sheet's. */
+    drawOrder?: "rebuilt";
     /** Absent on snapshots written before it existed: read a stored snapshot's through `eloProvenance`. */
     eloMeta?: EloMeta;
   };
+  /** The qualifying competition, where the source has it; absent otherwise (never an empty list). */
+  qualifying?: QualifyingMatch[];
   players: Record<string, Player>;
   matches: Record<string, Match>;
   rounds: Round[];
@@ -245,6 +315,13 @@ export interface AvailableSlam {
   status: SlamStatus;
   generatedAt: string;
   drawSize: number;
+  /** Absent on a manifest written before the other tiers existed: a Grand Slam (`tierOf`). */
+  tier?: Tier;
+  /** The first and last day of play, ISO "YYYY-MM-DD": what orders a season's events. Absent on a manifest
+   *  entry for a Grand Slam written before they existed. */
+  start?: string; end?: string;
+  /** The winner's full name once the final is decided: what a list of past editions shows. */
+  champion?: string;
 }
 
 export interface SlamIndex {
@@ -260,6 +337,10 @@ export const roundNames = (rounds: Round[]): Round[] => rounds.map((r, i) => {
   const players = 2 ** (rounds.length - i);
   return { ...r, name: ROUND_NAME[players] ?? `Round of ${players}` };
 });
+
+/** Sets a match of this draw is played over. */
+export const bestOfSets = (s: Pick<Snapshot, "tour" | "tournament">): 3 | 5 =>
+  s.tournament.bestOf ?? (s.tour === "ATP" && tierOf(s.tournament) === "slam" ? 5 : 3);
 
 /** Canonical per-slam snapshot path under the data root, shared by ingest (writer) and app (reader). */
 export function snapshotPath(tour: Tour, year: number, slam: string): string {

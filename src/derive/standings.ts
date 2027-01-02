@@ -1,7 +1,7 @@
 // Tournament-wide tallies folded from the match list: court time, seeds, nations, who is out.
 import type { Match, Player, Snapshot } from "../model";
 import { isInProgress, isPlaceholderPlayer, isPlayed, loserId, winnerId } from "../model";
-import { eloFavourite, nationOf, surfaceElo, surname } from "./player";
+import { eloFavourite, nationOf, surfaceElo, surname, surnameOf } from "./player";
 
 export interface PlayerTime {
   sec: number;
@@ -15,7 +15,7 @@ export function countsTime(m: Match): { count: boolean; provisional: boolean } {
   // (durationProvisional), which ranks with a `*` until Sackmann's exact minutes backfill it.
   if (isPlayed(m.status)) return { count: true, provisional: m.durationProvisional };
   if (isInProgress(m.status)) return { count: true, provisional: true };
-  return { count: false, provisional: false }; // walkover / scheduled / notstarted
+  return { count: false, provisional: false }; // walkover / bye / scheduled / notstarted
 }
 
 /** Every drawn player's deepest round index; winning a match counts as reaching the next round. */
@@ -25,7 +25,7 @@ function roundsReached(s: Snapshot): Map<string, number> {
     for (const side of ["p1", "p2"] as const) {
       const pid = m[side];
       if (!pid) continue;
-      const reached = m.winner === side ? m.roundIndex + 1 : m.roundIndex;
+      const reached = winnerId(m) === pid ? m.roundIndex + 1 : m.roundIndex;
       if (reached > (out.get(pid) ?? -1)) out.set(pid, reached);
     }
   }
@@ -62,6 +62,15 @@ export function timeOnCourt(s: Snapshot): Map<string, PlayerTime> {
 export interface CumulativeTime {
   /** Cumulative on-court seconds a player had accrued *through* the given round index (inclusive). */
   through(playerId: string, round: number): number;
+  /** On-court seconds of the ONE match a player played in the given round; 0 where there was none, or none
+   *  with a time (a walkover, a match not played yet, a duration the sources don't have). */
+  inRound(playerId: string, round: number): number;
+  /** Whether the time through that round leans on a figure that isn't final: a match still in play, or a
+   *  duration that is an estimate (countsTime's `provisional`). */
+  provisional(playerId: string, round: number): boolean;
+  /** Whether the time through that round is short of the truth: a match played by then has no duration on
+   *  record, so the sum undercounts (what PlayerTime's `complete` says of the whole tournament). */
+  partial(playerId: string, round: number): boolean;
   max: number; // largest end-of-tournament total, for the colour domain
 }
 
@@ -73,18 +82,27 @@ export interface CumulativeTime {
 export function cumulativeOnCourt(s: Snapshot): CumulativeTime {
   const numRounds = s.rounds.length;
   const prefix = new Map<string, number[]>(); // playerId → per-round seconds (later prefix-summed)
+  // playerId → the first round whose match makes every later sum provisional, or short
+  const provisionalFrom = new Map<string, number>(), partialFrom = new Map<string, number>();
   const ensure = (pid: string): number[] => {
     let a = prefix.get(pid);
     if (!a) { a = new Array(Math.max(1, numRounds)).fill(0); prefix.set(pid, a); }
     return a;
   };
+  const from = (first: Map<string, number>, pid: string, round: number): void => {
+    if (round < (first.get(pid) ?? Infinity)) first.set(pid, round);
+  };
   for (const m of Object.values(s.matches)) {
-    const { count } = countsTime(m);
-    if (!count || m.durationSec == null) continue;
+    const { count, provisional } = countsTime(m);
+    if (!count) continue;
     if (m.roundIndex < 0 || m.roundIndex >= numRounds) continue;
     for (const side of ["p1", "p2"] as const) {
       const pid = m[side];
-      if (pid) ensure(pid)[m.roundIndex] += m.durationSec; // ≤ 1 match per player per round
+      if (!pid) continue;
+      if (m.durationSec != null) ensure(pid)[m.roundIndex] += m.durationSec; // ≤ 1 match per player per round
+      // the same three cases timeOnCourt tells apart, kept per round
+      if (provisional) from(provisionalFrom, pid, m.roundIndex);
+      else if (m.durationSec == null) from(partialFrom, pid, m.roundIndex);
     }
   }
   let max = 1;
@@ -92,12 +110,15 @@ export function cumulativeOnCourt(s: Snapshot): CumulativeTime {
     for (let r = 1; r < arr.length; r++) arr[r] += arr[r - 1]; // in-place prefix sum
     if (arr[arr.length - 1] > max) max = arr[arr.length - 1];
   }
+  // a ring past the last round (the centre, which the champion holds) reads as the final
+  const clamp = (round: number): number => Math.max(0, Math.min(round, numRounds - 1));
+  const at = (pid: string, r: number): number => prefix.get(pid)?.[r] ?? 0; // before the first round: nothing
   return {
-    through: (pid, round) => {
-      const arr = prefix.get(pid);
-      if (!arr) return 0;
-      return arr[Math.max(0, Math.min(round, arr.length - 1))];
-    },
+    through: (pid, round) => at(pid, clamp(round)),
+    // one round's own seconds are the step between two sums
+    inRound: (pid, round) => at(pid, clamp(round)) - at(pid, clamp(round) - 1),
+    provisional: (pid, round) => (provisionalFrom.get(pid) ?? Infinity) <= round,
+    partial: (pid, round) => (partialFrom.get(pid) ?? Infinity) <= round,
     max,
   };
 }
@@ -111,7 +132,7 @@ export interface LeaderRow {
   provisional: boolean;
 }
 
-/** Players who lost a decided (finished/retired/walkover) match. */
+/** Players who lost a decided (finished/retired/walkover) match. A bye has no loser. */
 export function eliminatedSet(s: Snapshot): Set<string> {
   const out = new Set<string>();
   for (const m of Object.values(s.matches)) {
@@ -122,6 +143,8 @@ export function eliminatedSet(s: Snapshot): Set<string> {
 }
 
 export type SeedSort = "seed" | "elo";
+/** What the Court time lens shows: each player's time summed so far, or the length of each single match. */
+export type TimeMode = "total" | "match";
 
 export interface SeedRow {
   rank: number;           // the badge number: seed# (seed sort) or ELO position 1..32 (elo sort)
@@ -132,20 +155,32 @@ export interface SeedRow {
   alive: boolean;         // still in the draw
   upset: boolean;         // went out to a lower surface-ELO opponent
 }
-export interface SeedProgress { mode: SeedSort; total: number; remaining: number; rows: SeedRow[]; }
+/** `top` is how many the Elo sort lists (eloTop): what its headings say. Absent = a Grand Slam's 32. */
+export interface SeedProgress { mode: SeedSort; total: number; remaining: number; rows: SeedRow[]; top?: number; }
 
-/** Players ranked by surface ELO, strongest first → pid → 1-based rank. Only players with an ELO. */
-export function eloRank(s: Snapshot): Map<string, number> {
+/** How many of a draw the Elo sort lists and lights: as many as the draw seeded, so the two sorts compare like
+ *  with like. 32 on a full sheet of 128; on a smaller one the seeds it has (8 of 32, 16 of 64), or a quarter
+ *  of its lines where nobody is seeded. */
+export const eloTop = (s: Pick<Snapshot, "tournament" | "players">): number => {
+  const lines = s.tournament.drawSize;
+  if (!(lines < 128)) return 32;
+  const seeds = Object.values(s.players).filter((p) => p.seed != null).length;
+  return Math.min(32, seeds || Math.max(1, Math.round(lines / 4)));
+};
+
+/** Players ranked by surface ELO, strongest first → pid → 1-based rank. Only players with an ELO, and of
+ *  those only the first `top` where one is given: the list and the wheel cut at the same place (eloTop). */
+export function eloRank(s: Snapshot, top = Infinity): Map<string, number> {
   const surface = s.tournament.surface;
   const ranked = Object.values(s.players)
     .map((p) => ({ id: p.id, e: surfaceElo(p, surface) }))
     .filter((x): x is { id: string; e: number } => x.e != null)
     .sort((a, b) => b.e - a.e || a.id.localeCompare(b.id)); // id tie-break → deterministic across snapshots
-  return new Map(ranked.map((x, i) => [x.id, i + 1]));
+  return new Map(ranked.slice(0, top).map((x, i) => [x.id, i + 1]));
 }
 
 /**
- * The draw's strongest 32 and how far each got — by tournament seed, or by surface ELO.
+ * The draw's strongest 32 (of a smaller sheet, as many as it seeds: eloTop) and how far each got — by tournament seed, or by surface ELO.
  * "seed" sort lists the seeds in seed order; "elo" sort lists the top 32 by surface ELO
  * (which can include unseeded players), strongest first — the same set the wheel lights up.
  * `upset` flags a player beaten by a lower surface-ELO opponent, so the fall is shown
@@ -164,10 +199,11 @@ export function seedProgress(s: Snapshot, sort: SeedSort = "seed"): SeedProgress
 
   let pool: Player[];
   let badge: (p: Player) => number;
+  const top = eloTop(s);
   if (sort === "elo") {
-    const rank = eloRank(s);
+    const rank = eloRank(s, top);
     pool = Object.values(s.players)
-      .filter((p) => (rank.get(p.id) ?? Infinity) <= 32)
+      .filter((p) => rank.has(p.id))
       .sort((a, b) => rank.get(a.id)! - rank.get(b.id)!);
     badge = (p) => rank.get(p.id)!;
   } else {
@@ -180,7 +216,7 @@ export function seedProgress(s: Snapshot, sort: SeedSort = "seed"): SeedProgress
     playerId: p.id, name: p.name, short: surname(p), elo: surfaceElo(p, surface),
     roundReached: reached.get(p.id) ?? 0, alive: !out.has(p.id), upset: upsetLosers.has(p.id),
   }));
-  return { mode: sort, total: rows.length, remaining: rows.filter((r) => r.alive).length, rows };
+  return { mode: sort, total: rows.length, remaining: rows.filter((r) => r.alive).length, rows, top };
 }
 
 export interface NationPlayer { id: string; name: string; short: string; roundReached: number; alive: boolean; }
@@ -238,4 +274,28 @@ export function timeLeaderboard(s: Snapshot, time: Map<string, PlayerTime>, limi
     })
     .sort((a, b) => b.sec - a.sec)
     .slice(0, limit);
+}
+
+export interface LongMatchRow {
+  matchId: string;
+  roundIndex: number;
+  /** The two family names, in the draw's order (player 1, player 2). */
+  names: [string, string];
+  sec: number;
+  provisional: boolean;
+}
+
+/** The draw's longest matches, longest first: every match played (to its end or to a retirement) whose
+ *  duration is on record. A walkover has no time, a match in play has no final one, and a match the sources
+ *  didn't time can't be placed, so none of those is listed. */
+export function longestMatches(s: Snapshot, limit = 10): LongMatchRow[] {
+  const name = (id: string | null): string => surnameOf(s, id) || id || "";
+  return Object.values(s.matches)
+    .filter((m) => isPlayed(m.status) && m.durationSec != null && m.durationSec > 0)
+    .sort((a, b) => b.durationSec! - a.durationSec! || b.roundIndex - a.roundIndex || a.slot - b.slot)
+    .slice(0, limit)
+    .map((m) => ({
+      matchId: m.id, roundIndex: m.roundIndex, names: [name(m.p1), name(m.p2)],
+      sec: m.durationSec!, provisional: m.durationProvisional,
+    }));
 }

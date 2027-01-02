@@ -16,10 +16,23 @@
 
 ## About
 
-TennisArc shows the live draw of a Grand Slam as a radial bracket: the centre is the
+TennisArc shows the draw of a tennis tournament as a radial bracket: the centre is the
 final, and each ring outward is an earlier round. It covers both the men's (**ATP**) and
 women's (**WTA**) tours. Tap any arc to open that match, with the score and who was
 expected to win it.
+
+## Choosing a tournament
+
+The name and year at the top say which draw is on screen. Tap it to see every other one.
+
+- **Season** shows one year: pick the year on the line of years (or step with the arrows
+  beside it), then one of its four Grand Slams or any tournament in the calendar below.
+  The chips above the calendar narrow it to one tier (1000, 500 or 250).
+- **Grand Slam champions** lists every year with its four champions, newest first: the
+  quick way to an old draw. Tap a name to open that draw.
+- **ATP** and **WTA** inside the list switch between the men's and the women's draws.
+
+Every entry is a link, so it can be opened in a new tab or copied.
 
 ## Reading the wheel
 
@@ -49,9 +62,23 @@ written shorter (**D-Fokina**, then **DAV**). On a small screen the outermost ri
 fine for names, so they are thin bands of colour: **tap a band** to zoom in on that part of
 the draw, where the names fit.
 
+A tournament smaller than a Grand Slam is drawn on a smaller sheet, 32 or 64 lines, so its
+wheel has fewer rings. Where it has fewer players than lines, the top seeds get a **bye**:
+the empty line beside such a seed is an outline marked **Bye**, not a match still to be
+played. Tapping it picks the player who goes through.
+
+For some draws the source lists the results but not the positions on the sheet. Their line
+order is rebuilt from results: every matchup is exact, the positions on the sheet are
+reconstructed. The foot of the page says so when it applies.
+
 The switch by the wheel sets what the colours mean and which list you see:
 
-- **Court time** — how long each player has spent on court so far.
+- **Court time** — how long each player has spent on court so far. The switch over its list
+  turns that around: **Total so far** colours each arc by the player's hours summed up to
+  that round and lists who has played longest; **This match** colours it by the length of
+  that one match and lists the longest matches, each of which opens when tapped. On a
+  match card a **Minutes** row under the score says how long each set took, where that was
+  measured, and the line below it gives both players' time on court in the whole draw.
 - **Seeds** — seeding bands, so an unseeded player deep in the draw stands out. The list
   marks each seed who lost an **upset**; the next sections explain how Elo defines one.
 - **Nations** — one colour per nation. Tapping an arc or a row in the list lights up
@@ -134,8 +161,11 @@ The larger the Elo gap the favourite lost from, the bigger the surprise.
   No. 1 seed is the top entrant.
 - **Rounds** — the field halves each round: **R128 → R64 → R32 → R16 → QF**
   (quarterfinal) **→ SF** (semifinal) **→ F** (final) **→ W** (champion).
-- **Bye** — a free pass past a first-round match, usually granted to top seeds.
-- **Qualifying** — pre-tournament rounds that decide the final main-draw places.
+- **Bye** — a free pass past a first-round match, usually granted to top seeds. Nothing is
+  played, so it counts as no win, no sets and no time on court.
+- **Qualifying** — the rounds played before the tournament for its last main-draw places. Where the
+  results are known, the **Qualifying** line in the list opens who qualified and the lucky losers, and a
+  qualifier's card shows their qualifying matches (**Q1**, **Q2** …) above their main-draw ones.
 - **Letters after a name (Q, WC, LL …)** — the letters after an unseeded player's name say how they got into the
   draw: **Q** came through qualifying, **WC** is a wild card (an invitation), **LL** a
   lucky loser (lost in the last qualifying round, then took the place of a player who
@@ -167,10 +197,12 @@ TennisArc is built on open tennis data, with full credit to its sources:
 - **[SofaScore](https://www.sofascore.com/)** — live draws and scores for the current slam.
 - **[Wayback Machine](https://web.archive.org/)** — archived historical Elo boards, used to
   calibrate the ratings.
+- **[TennisMyLife](https://stats.tennismylife.org/)** — the men's qualifying results. The women's come
+  from Jeff Sackmann's `tennis_wta` data, which ends in spring 2026.
 - **ATP / WTA points tables** — official per-round ranking points.
 
 Our Elo figures are a faithful *reproduction* of Tennis Abstract's public method, not a
 copy of its database; an exact match isn't possible because TA's own rating code isn't
 public. Spot something wrong? [Open an issue](https://github.com/tsenoner/TennisArc/issues).
 
-*Help last updated 2026-12-25.*
+*Help last updated 2027-01-02.*

@@ -5,7 +5,7 @@ import { nodeAt, type SunNode } from "./derive/bracket";
 /** A piece of the wheel: angles in radians from 12 o'clock, clockwise; radii in px from the centre. */
 export interface Box { x0: number; x1: number; y0: number; y1: number; }
 
-export interface LayoutArc extends Box, Pick<SunNode, "id" | "matchId" | "opens" | "occupant" | "projected" | "depth"> {
+export interface LayoutArc extends Box, Pick<SunNode, "id" | "matchId" | "opens" | "occupant" | "projected" | "depth" | "bye"> {
   live?: boolean;
   suspended?: boolean;
 }

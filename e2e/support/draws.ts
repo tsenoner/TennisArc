@@ -2,12 +2,20 @@
 // the same draw wound back to the middle of the round of 16 and to its first day. Nothing in public/data is
 // touched: the wound-back ones are built in memory and handed to the page in place of the files (app.ts).
 import { readFileSync } from "node:fs";
-import { snapshotPath, winnerId, type LiveRecord, type Match, type MatchStatus, type SlamIndex, type Snapshot } from "../../src/model";
+import { isPlayed, snapshotPath, winnerId, type LiveRecord, type Match, type MatchStatus, type SlamIndex, type Snapshot } from "../../src/model";
+import { seasonIndex } from "../../src/fixtures/season";
 import { SLAM_ORDER } from "../../src/slams";
 
 /** `done`: every match played. `mid`: the round of 16 part-played, with matches live, suspended and still to
  *  start. `early`: day one, most of the first round still to come. */
 export type Draw = "done" | "mid" | "early";
+/** What a page can be served: one of those three states of the tournament; `timed`, which is `done` with
+ *  a time for every set (court-time.spec.ts); or `season`, which is the finished draw again in a manifest
+ *  that holds a whole season round it (src/fixtures/season.ts): both tours' 2026 calendars down to the 250s,
+ *  with their tiers, days and champions, on top of the Grand Slams from 2009 that have none of those. Only
+ *  the Grand Slams have a draw in the seed, so only they can be opened; and the manifest holds all of 2026
+ *  though the page's clock says July, which the tournament browser never reads. */
+export type Staged = Draw | "timed" | "season";
 
 /** The one draw the suite shows, the page it is opened at, and its file under the data root. */
 const DRAW = { tour: "ATP", year: 2026, slam: "wimbledon" } as const;
@@ -22,7 +30,11 @@ const NOW = NOW_MS / 1000;
 const HOUR = 3600, DAY = 86400;
 
 const DATA = new URL("../../public/data/", import.meta.url);
-const read = <T>(file: string): T => JSON.parse(readFileSync(new URL(file, DATA), "utf8")) as T;
+/** A file of the seed in public/data, read fresh: the caller may change what it gets. */
+export const read = <T>(file: string): T => JSON.parse(readFileSync(new URL(file, DATA), "utf8")) as T;
+
+/** The seed's finished draw, read afresh: for a test that serves it with something of its own changed. */
+export const seed = (): Snapshot => read<Snapshot>(SNAPSHOT);
 
 /** Take a match's result away and give it another state. */
 const undecide = (m: Match, status: MatchStatus, extra: Partial<Match> = {}): void => {
@@ -33,7 +45,7 @@ const undecide = (m: Match, status: MatchStatus, extra: Partial<Match> = {}): vo
  *  itself. The rest of that round is three matches live (one, two and three sets in), one suspended, and the
  *  others scheduled for later today. Every round after it is still to come, fed by whoever has won so far. */
 function rewind(round: number, share: number): Snapshot {
-  const s = read<Snapshot>(SNAPSHOT);
+  const s = seed();
   s.generatedAt = new Date((NOW - 12 * 60) * 1000).toISOString();
   for (const r of s.rounds) {
     for (const [i, id] of r.matchIds.entries()) {
@@ -75,6 +87,19 @@ function rewind(round: number, share: number): Snapshot {
   return s;
 }
 
+/** The finished draw with its sets timed, as a refresh writes them now (`Match.setSec`; the seed was written
+ *  before the field was there, and has none). Every match that was played and has a length on record gets
+ *  that length shared out over its sets by the games each took, so the times of a card add up to its total. */
+function timed(): Snapshot {
+  const s = read<Snapshot>(SNAPSHOT);
+  for (const m of Object.values(s.matches)) {
+    if (!isPlayed(m.status) || !m.score?.length || m.durationSec == null || m.wasSuspended) continue;
+    const games = m.score.map((set) => set.p1 + set.p2), all = games.reduce((a, b) => a + b, 0);
+    if (all > 0) m.setSec = games.map((of) => Math.round((m.durationSec! * of) / all));
+  }
+  return s;
+}
+
 /** The manifest as it stood at NOW: the draws up to the suite's own and none after. The clock is pinned, so
  *  the list of draws has to be too, or a seed that has gained a season would give the page later years to
  *  step to and other draws to make the default. */
@@ -98,7 +123,7 @@ export const RETIRED: string | undefined = Object.values(read<Snapshot>(SNAPSHOT
   .sort((a, b) => b.roundIndex - a.roundIndex || (b.score?.length ?? 0) - (a.score?.length ?? 0))[0]?.id;
 
 /** What the page is served for one draw. `done` is the seed's own finished draw, so only its manifest is
- *  stood in for; a wound-back draw also has its snapshot and its live scores. */
+ *  stood in for; `timed` has its snapshot too, and a wound-back draw its snapshot and its live scores. */
 export interface Served { index: SlamIndex; snapshot?: Snapshot; live?: { matches: LiveRecord[] }; }
 
 /** A name as the live feed writes it: "Sinner J.". */
@@ -119,10 +144,15 @@ function serve(snapshot: Snapshot): Served {
   return { index, snapshot, live: { matches } };
 }
 
-const built = new Map<Draw, Served>();
+const built = new Map<Staged, Served>();
 /** The stand-ins for one draw, built once per worker. */
-export function served(draw: Draw): Served {
+export function served(draw: Staged): Served {
   let stand = built.get(draw);
-  if (!stand) built.set(draw, stand = draw === "done" ? { index: manifest() } : serve(draw === "mid" ? rewind(3, 0.25) : rewind(0, 0.3)));
+  if (!stand) {
+    built.set(draw, stand = draw === "done" ? { index: manifest() }
+      : draw === "season" ? { index: seasonIndex() }
+      : draw === "timed" ? { index: manifest(), snapshot: timed() }
+      : serve(draw === "mid" ? rewind(3, 0.25) : rewind(0, 0.3)));
+  }
   return stand;
 }

@@ -12,10 +12,10 @@ const conditions = (css: string) => [...css.matchAll(/@media ([^{]+)\{/g)].flatM
 const SIDEWAYS = "(orientation: landscape) and (min-width: 640px) and (min-height: 300px) and (max-height: 500px)";
 
 describe("one layout for every screen", () => {
-  it("moves the header beside the wheel, folds its picker and stacks its rows under one condition", () => {
+  it("moves the header beside the wheel and stacks its rows under one condition", () => {
     expect(conditions(stage).filter((c) => c === SIDEWAYS)).toHaveLength(1);
-    // header.css: once for the picker becoming a menu, once for the two rows
-    expect(conditions(header).filter((c) => c === SIDEWAYS)).toHaveLength(2);
+    // header.css: the two rows (the draw's title is one control at every width, so nothing folds)
+    expect(conditions(header).filter((c) => c === SIDEWAYS)).toHaveLength(1);
   });
 
   it("stacks on exactly the screens that are not side by side, with no width or height left to neither", () => {

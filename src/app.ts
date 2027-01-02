@@ -3,20 +3,20 @@ import { createDataLoop } from "./controllers/data";
 import { createHelpOverlay } from "./controllers/help-overlay";
 import { createHover } from "./controllers/hover";
 import { createKeys } from "./controllers/keys";
-import { createSlamMenu } from "./controllers/menus";
+import { createBrowser } from "./controllers/browser";
 import { createNavigation } from "./controllers/navigation";
 import { createPointTicker } from "./controllers/points";
 import { createSearch } from "./controllers/search";
 import { createShare } from "./controllers/share";
-import { currentSnap, drawKey, initialState, shownSnap, type Selection } from "./controllers/state";
+import { ARCHIVED_INDEX, currentSnap, drawKey, initialState, shownSnap, type Selection } from "./controllers/state";
 import { whileVisible } from "./controllers/timers";
-import { ancestorId, matchNodeId, nodeAt, parentId, sectionOf } from "./derive/bracket";
+import { ancestorId, matchNodeId, nodeAt, opensBye, parentId, sectionOf } from "./derive/bracket";
 import { nationOf } from "./derive/player";
 import { msToNextSchedChange } from "./derive/schedule";
-import type { SeedSort } from "./derive/standings";
+import type { SeedSort, TimeMode } from "./derive/standings";
 import type { Snapshot, Tour } from "./model";
 import { parseRoute } from "./route";
-import { pickSlam, slamsForYear } from "./slams";
+import { pickSlam, statusFor } from "./slams";
 import { applyTheme, loadTheme, nextTheme, saveTheme } from "./theme";
 import type { CardModel } from "./render/readout";
 import { drawnIn, latestMatch } from "./render/search";
@@ -34,10 +34,10 @@ const SHELL =
   `<div data-region="list"></div><footer class="status" data-region="foot"></footer></div></main>`;
 
 /** Where focus goes when the control that held it is gone or can't be pressed any more; failing that, the wheel. */
-const LANDING: Partial<Record<Region, string[]>> = { header: [".dd-pop .slam.active", ".slam.active"], card: [".card-close"] };
+const LANDING: Partial<Record<Region, string[]>> = { header: ['[data-action="browse"]'], card: [".card-close"] };
 
 /** What makes a control the same one after a redraw: its data-key where pressing it changes what it does (a
- *  year step, a corner), else everything it is wired to. "" when nothing does. */
+ *  corner), else everything it is wired to. "" when nothing does. */
 const identity = (el: HTMLElement): string =>
   (el.dataset.key ? [el.getAttributeNode("data-key")!] : [...el.attributes].filter((a) => /^(data-|href$)/.test(a.name)))
     .map((a) => `[${a.name}="${CSS.escape(a.value)}"]`).join("");
@@ -58,9 +58,9 @@ export function createApp(root: HTMLElement): () => void {
   root.innerHTML = SHELL;
   const hover = createHover(root, signal);
   const keys = createKeys(root, signal);
-  const help = createHelpOverlay({ root, state, signal, drawHeader });
-  const slamMenu = createSlamMenu({ root, state, signal, drawHeader });
-  const search = createSearch({ root, state, signal, drawHeader, show: showPlayer });
+  const help = createHelpOverlay({ root, state, signal });
+  const browser = createBrowser({ root, state, signal, drawHeader, go: (d) => nav.switchDraw(d) });
+  const search = createSearch({ root, state, signal, show: showPlayer });
   const data = createDataLoop({ state, signal, draw });
   const nav = createNavigation({ state, signal, draw, load: (d) => void data.load(d) });
   const points = createPointTicker({ root, state, signal, onGameEnd: () => void data.loadLive() });
@@ -125,7 +125,7 @@ export function createApp(root: HTMLElement): () => void {
     armSchedTimer(snap);
   }
 
-  /** Repaint the top bar alone — all the draw picker needs. */
+  /** Repaint the top bar alone: all the draw's title needs when the tournament browser comes or goes. */
   function drawHeader(): void { paint("header", renderHeader(state)); }
 
   /** After picking from the list on a tall screen, bring the wheel (and the card below it) back into view.
@@ -167,7 +167,7 @@ export function createApp(root: HTMLElement): () => void {
   // ---- actions ----
   // One handler per data-action. Each owns its redraw.
   const actions: Record<string, (el: HTMLElement) => void> = {
-    "toggle-menu": () => slamMenu.toggle(),
+    browse: () => browser.toggle(),
     "toggle-help": () => help.set(!state.helpOpen),
     "find-player": () => search.open(),
 
@@ -176,18 +176,6 @@ export function createApp(root: HTMLElement): () => void {
       if (!state.index) return;
       // keep the edition on screen when the other tour has it
       nav.switchDraw({ tour, ...(pickSlam(state.index, tour, state.year, state.slam) ?? { year: state.year, slam: state.slam }) });
-    },
-    slam(el) {
-      slamMenu.dismiss();
-      nav.switchDraw({ tour: state.tour, year: state.year, slam: el.dataset.slam! });
-    },
-    year(el) {
-      const year = Number(el.dataset.year);
-      if (!year || !state.index) return;
-      const held = slamsForYear(state.index, year, state.tour).filter((s) => s.entry);
-      const slot = held.find((s) => s.slam === state.slam) ?? held[0];
-      // the menu stays open: a year is a step on the way to a slam, not the choice itself
-      nav.switchDraw({ tour: state.tour, year, slam: slot?.slam ?? state.slam });
     },
 
     colordim(el) {
@@ -201,10 +189,19 @@ export function createApp(root: HTMLElement): () => void {
       nav.lensChanged();
       draw();
     },
+    "time-mode"(el) { // swaps the list under the lens AND recolours the wheel
+      state.timeMode = el.dataset.mode as TimeMode;
+      nav.lensChanged();
+      draw();
+    },
     country(el) {
       const country = el.dataset.country!;
       state.selectedCountry = state.selectedCountry === country ? undefined : country;
       closeCard(); // one player's lit path would dim the nation just picked
+    },
+    "toggle-qualifying"() {
+      state.qualifyingOpen = !state.qualifyingOpen;
+      draw();
     },
     theme() {
       state.theme = nextTheme(state.theme);
@@ -315,19 +312,27 @@ export function createApp(root: HTMLElement): () => void {
     }
     if (tick) {
       // Too thin to tell from its neighbours, let alone to hit the right one: go two rounds closer, with
-      // this player's path lit and their card open. The arc that opens a match is one tap away there.
+      // this player's path lit and their card open (one nobody has won yet has no player: it only goes
+      // closer). The arc that opens a match is one tap away there.
       // The zoom goes into history before the card does, so Back closes them in turn, one step each.
       state.selected = undefined; state.pinnedId = undefined;
       nav.setFocus(ancestorId(id, (nodeAt(shown!.tree, state.focusId ?? "")?.depth ?? 0) + 2));
     }
+    // A bye is no match: its empty line (data-bye) and the arc of the player it lets through both pick the
+    // player, and no card of a match opens.
+    const bye = !tick && !!shown && opensBye(shown.snap, { opens: match });
+    // An arc nobody has won yet is drawn for the ratings' favourite, and a guess is nobody to pick, on any
+    // lens: the card opens on the match, and neither a path nor a nation lights as if its player were there.
+    const picked = el.dataset.bye || (nodeAt(shown!.tree, id)?.projected ? undefined : occupant || undefined);
     if (state.colorDim === "country") {
       // The Nations lens lights a nation instead of one player's path. A player with no known country
       // selects their "—" row.
-      const p = shown?.snap.players[occupant ?? ""];
+      const p = shown?.snap.players[picked ?? ""];
       if (p) state.selectedCountry = nationOf(p.country);
       state.pinnedId = undefined;
-    } else state.pinnedId = occupant || undefined;
-    if (tick) draw();
+    } else state.pinnedId = picked;
+    if (bye) state.selected = undefined;
+    if (tick || bye) draw();
     else select({ matchId: match, nodeId: id });
   }
 
@@ -346,12 +351,11 @@ export function createApp(root: HTMLElement): () => void {
     actions[el.dataset.action!]?.(el);
   }, { signal });
 
-  // Escape unwinds the most recently opened layer, one per press: Help → menu → card → zoomed section.
+  // Escape unwinds the most recently opened layer, one per press: Help → card → zoomed section.
   // Zoom is the LAST rung — the corners, the hub and browser Back are its primary exits.
   window.addEventListener("keydown", (e) => {
     if (e.key !== "Escape") return;
     if (state.helpOpen) help.set(false);
-    else if (state.slamMenuOpen) slamMenu.dismiss();
     else if (!letGo() && state.focusId) { nav.setFocus(undefined); draw(); }
   }, { signal });
 
@@ -361,8 +365,13 @@ export function createApp(root: HTMLElement): () => void {
     data.prefetch(wanted);
     await index;
     if (signal.aborted) return;
-    if (state.index) nav.settle(wanted);
-    if (!state.year) { state.loadFailed = true; draw(); return; } // no manifest → Retry state
+    // A link to a draw the archived manifest has never heard of is not a link to the default draw: the
+    // data host is down, so the address stays as it is and the page says so, with a way to try again.
+    const { tour, year, slam } = wanted;
+    const unknownToArchive = tour && year && slam && state.archived.has(ARCHIVED_INDEX) &&
+      !statusFor(state.index, { tour, year, slam });
+    if (state.index && !unknownToArchive) nav.settle(wanted);
+    if (!state.year) { state.loadFailed = true; draw(); return; } // no manifest, or not this draw → Retry state
     await data.firstPaint();
     data.warmOtherTour();
   }

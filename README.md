@@ -35,6 +35,8 @@ Historical Elo is **recomputed** from Jeff Sackmann's full match history and fro
 
 After any backfill, run `pnpm backfill-durations` (optionally with years: `pnpm backfill-durations 2024 2025`). It re-sources every snapshot's match durations from the Sackmann-schema match CSVs (from TML for both tours — the women's from 1990 on, a frozen mirror of Sackmann's repos before that; provider routing lives in `ingest/sources.ts`) and sanity-bounds the rest — SofaScore's historical `time.periodN` is missing before mid-2014, has whole-event holes, and counts rain/curfew suspensions as play time (`ingest/durations.ts` documents the merge policy). Where the CSVs have a hole (Roland Garros 2022/2024/2025, ATP 2015 Wimbledon + US Open, WTA 2015), plausible SofaScore values are kept.
 
+`pnpm backfill-qualifying` (optionally with years) writes the qualifying competition into each snapshot as `qualifying` (#1): the men's from TennisMyLife's `atp_quali` season files (2007 on), the women's from the frozen mirror of Sackmann's `qual_itf` files (to spring 2026). One file per tour-year is fetched and kept in `ingest/.cache/qualifying`; the raw files are never committed or published, only the results derived from them (`ingest/qualifying.ts`). The live ingest carries a draw's `qualifying` forward from the snapshot it replaces.
+
 Known coverage gaps in the committed history: Wimbledon 2020 (cancelled), WTA before 2015 (no usable SofaScore draws), and the **2011 ATP US Open is omitted entirely** — SofaScore's `cuptrees` for that edition is missing a main-draw match, so the full draw can't be assembled and `index.json` simply doesn't list it.
 
 ### Refreshing data

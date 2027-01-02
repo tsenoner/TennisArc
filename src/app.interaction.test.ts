@@ -115,7 +115,16 @@ const click = (s: string | Element) => {
   el.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
 };
 const lens = (d: string) => click(`[data-action="colordim"][data-dim="${d}"]`);
-const key = (k: string) => window.dispatchEvent(new KeyboardEvent("keydown", { key: k, cancelable: true }));
+/** The tournament browser, which is outside the app root: the dialog itself, or something in it. */
+const tb = <T extends HTMLElement = HTMLElement>(s = "") => document.querySelector<T>(`.tb ${s}`.trim());
+const browse = () => click('[data-action="browse"]');
+/** Pick another draw the way a visitor does: the draw's title opens the browser, and the draw is a link in
+ *  its season (another year's season is a step along the year rail first). */
+const pickDraw = (slam: string, year?: number) => {
+  if (!tb()) browse();
+  if (year != null) click(tb(`.tb-year[data-year="${year}"]`) ?? `.tb-year[data-year="${year}"]`);
+  click(tb(`a[data-tb="draw"][data-slam="${slam}"]`) ?? `a[data-tb="draw"][data-slam="${slam}"]`);
+};
 const pop = (url: string, state: unknown = null) => {
   history.replaceState(state, "", url);
   window.dispatchEvent(new PopStateEvent("popstate", { state }));
@@ -176,29 +185,30 @@ describe("switching draws", () => {
     await tick(5);
     expect($(".chart svg")).toBe(chart);
   });
-  it("the year stepper keeps the slam and loads the draw; the menu stays open for the next step", async () => {
+  it("a year in the browser is a step on the way to a draw: nothing loads until a draw is picked", async () => {
     await mount();
-    click('[data-action="toggle-menu"]');
-    click('.dd-pop [data-action="year"][data-year="2025"]');
+    browse();
+    const asked = calls.length;
+    click(tb('.tb-year[data-year="2025"]')!);
+    expect(url()).toBe("/atp/2026/roland-garros");
+    expect(calls.length).toBe(asked);
+    expect(tb()).not.toBeNull(); // still open, on the season that was asked for
+    expect(tb('.tb-year[aria-checked="true"]')!.dataset.year).toBe("2025");
+    expect(document.activeElement).toBe(tb('.tb-year[aria-checked="true"]'));
+    expect([...document.querySelectorAll<HTMLElement>('.tb a[data-tb="draw"]')].map((a) => `${a.dataset.year} ${a.dataset.slam}`))
+      .toEqual(["2025 australian-open", "2025 roland-garros"]);
+    click(tb('a[data-tb="draw"][data-slam="roland-garros"]')!);
     expect(url()).toBe("/atp/2025/roland-garros");
-    expect(document.activeElement).toBe($('.dd-pop [aria-checked="true"]')); // no year further back to step to
     await tick(20);
     expect(title()).toContain("ATP roland-garros 2025");
-    expect($(".dd-pop")).not.toBeNull();
   });
-  it("the year stepper falls back to the first slam that year has", async () => {
-    await mount("/atp/2026/wimbledon");
-    click('[data-year="2025"]');
-    expect(url()).toBe("/atp/2025/australian-open");
-  });
-  it("a slam click loads the uncached draw, closes the menu and clears pin, nation and match", async () => {
+  it("picking a draw loads the uncached draw, closes the browser and clears pin, nation and match", async () => {
     await mount();
     lens("country");
     click(".ct-row");
     expect($(".ct-row.on")).not.toBeNull();
-    click('[data-action="toggle-menu"]');
-    click('.dd-pop [data-slam="wimbledon"]');
-    expect($(".dd-pop")).toBeNull();
+    pickDraw("wimbledon");
+    expect(tb()).toBeNull();
     await tick(20);
     expect(title()).toContain("ATP wimbledon 2026");
     expect($(".ct-row.on")).toBeNull();
@@ -207,20 +217,25 @@ describe("switching draws", () => {
     net({ snap: (t, y, s) => (s === "roland-garros" ? null : snapFor(t, y, s)) });
     await mount();
     expect($(".load-error")).not.toBeNull();
-    click('[data-slam="wimbledon"]');
+    pickDraw("wimbledon");
     expect($(".load-error")).toBeNull();
     expect($(".loading")).not.toBeNull();
   });
-  it("a disabled slam button does nothing", async () => {
+  it("a Grand Slam the season has no draw for is there, says why, and is not a link", async () => {
     await mount();
-    click('[data-slam="us-open"]');
-    expect(url()).toBe("/atp/2026/roland-garros");
+    browse();
+    expect(tb(".tb-slams")!.children).toHaveLength(4);
+    expect(tb('[data-slam="us-open"], [data-slam="australian-open"]')).toBeNull();
+    // later than every draw the tour has: still to come. Earlier than one: a gap, not a promise.
+    expect([...document.querySelectorAll(".tb .tb-slam.none")].map((c) => c.textContent))
+      .toEqual(["Australian OpenNo draw", "US OpenNot played yet"]);
+    expect(document.querySelector(".tb .tb-slam.none")!.closest("a")).toBeNull();
   });
   it("a slam switch while zoomed: the next zoom pushes its own entry", async () => {
     await mount();
     const push = vi.spyOn(history, "pushState");
     click(".corner");
-    click('[data-slam="wimbledon"]');
+    pickDraw("wimbledon");
     await tick(20);
     push.mockClear();
     click(".corner");
@@ -237,6 +252,35 @@ describe("lens and sort", () => {
     expect($('[data-sort="elo"]')!.getAttribute("aria-pressed")).toBe("true");
     pop("/atp/2026/roland-garros?view=seed");
     expect($('[data-sort="elo"]')!.getAttribute("aria-pressed")).toBe("false");
+  });
+  it("the court-time switch swaps the list, recolours the wheel, writes the URL, and Back restores it", async () => {
+    await mount();
+    const fills = () => [...document.querySelectorAll(".arc")].map((a) => a.getAttribute("fill")).join();
+    const summed = fills();
+    expect($(".leaderboard h2")!.textContent).toBe("Most time on court");
+    click('[data-action="time-mode"][data-mode="match"]');
+    expect(url()).toBe("/atp/2026/roland-garros?sub=match");
+    expect($('[data-mode="match"]')!.getAttribute("aria-pressed")).toBe("true");
+    expect($(".leaderboard h2")!.textContent).toBe("Longest matches");
+    expect($(".legend")!.textContent).toContain("Length of each match");
+    expect(fills()).not.toBe(summed);
+    // another lens has no use for it; coming back finds the mode as it was left
+    lens("seed");
+    expect(url()).toBe("/atp/2026/roland-garros?view=seed");
+    lens("time");
+    expect(url()).toBe("/atp/2026/roland-garros?sub=match");
+    pop("/atp/2026/roland-garros");
+    expect($('[data-mode="total"]')!.getAttribute("aria-pressed")).toBe("true");
+    expect($(".leaderboard h2")!.textContent).toBe("Most time on court");
+    expect(fills()).toBe(summed);
+  });
+  it("a row of the longest matches opens that match, and the address keeps the mode beside it", async () => {
+    await mount("/atp/2026/roland-garros?sub=match");
+    const row = $<HTMLElement>(".lm-row")!;
+    click(row);
+    expect(url()).toBe(`/atp/2026/roland-garros?sub=match&match=${row.dataset.match}`);
+    expect($(".match-card")).not.toBeNull();
+    expect($(".leaderboard h2")!.textContent).toBe("Longest matches"); // the list stays as it was under the card
   });
   it("leaving the country lens drops the nation", async () => {
     await mount();
@@ -269,49 +313,106 @@ describe("lens and sort", () => {
   });
 });
 
-describe("draw picker keyboard and focus", () => {
-  const items = () => [...root.querySelectorAll<HTMLElement>('.dd-pop [role^="menuitem"]:not([disabled])')];
-  it("opens onto the current slam, roves with arrows/Home/End, wraps", async () => {
+describe("tournament browser keyboard and focus", () => {
+  /** A key pressed where the keyboard is: inside the dialog, from where it rises to the window. */
+  const press = (k: string, shiftKey = false) => {
+    const e = new KeyboardEvent("keydown", { key: k, shiftKey, bubbles: true, cancelable: true });
+    (document.activeElement ?? document.body).dispatchEvent(e);
+    return e;
+  };
+  it("opens as a dialog onto the draw on screen, with the page behind it out of reach", async () => {
     await mount();
-    click('[data-action="toggle-menu"]');
-    const it = items();
-    expect((document.activeElement as HTMLElement).dataset.slam).toBe("roland-garros");
-    key("Home");
-    key("ArrowDown");
-    expect(document.activeElement).toBe(it[1]);
-    key("End");
-    expect(document.activeElement).toBe(it[it.length - 1]);
-    key("ArrowDown");
-    expect(document.activeElement).toBe(it[0]);
-    key("ArrowUp");
-    expect(document.activeElement).toBe(it[it.length - 1]);
-    key("Home");
-    expect(document.activeElement).toBe(it[0]);
+    browse();
+    expect(tb()!.getAttribute("role")).toBe("dialog");
+    expect(tb()!.getAttribute("aria-modal")).toBe("true");
+    expect(root.contains(tb())).toBe(false);
+    expect(root.hasAttribute("inert")).toBe(true);
+    expect($('[data-action="browse"]')!.getAttribute("aria-expanded")).toBe("true");
+    const here = document.activeElement as HTMLElement;
+    expect(here).toBe(tb('a[aria-current="page"]'));
+    expect([here.dataset.year, here.dataset.slam, here.getAttribute("href")]).toEqual(["2026", "roland-garros", "/atp/2026/roland-garros"]);
+    expect(tb('.tb-year[aria-checked="true"]')!.dataset.year).toBe("2026");
   });
-  it.each(["Tab", "Escape"])("%s closes it and returns focus to the trigger", async (k) => {
+  it("the arrow keys, Home and End step the year rail, and stop at its ends", async () => {
     await mount();
-    click('[data-action="toggle-menu"]');
-    key(k);
-    expect($(".dd-pop")).toBeNull();
-    expect(document.activeElement).toBe($('[data-action="toggle-menu"]'));
+    browse();
+    const chosen = () => tb('.tb-year[aria-checked="true"]')!;
+    chosen().focus();
+    expect(press("ArrowLeft").defaultPrevented).toBe(true);
+    expect(chosen().dataset.year).toBe("2025");
+    expect(document.activeElement).toBe(chosen());
+    press("ArrowLeft"); // no year further back
+    expect(chosen().dataset.year).toBe("2025");
+    press("End");
+    expect(chosen().dataset.year).toBe("2026");
+    press("ArrowRight");
+    expect(chosen().dataset.year).toBe("2026");
+    press("Home");
+    expect(chosen().dataset.year).toBe("2025");
+    expect(document.activeElement).toBe(chosen());
+    expect(url()).toBe("/atp/2026/roland-garros"); // a year is not a draw
   });
-  it("choosing an item closes it and returns focus to the trigger", async () => {
+  it("Tab stays inside it: off the last stop to the first, and back", async () => {
     await mount();
-    click('[data-action="toggle-menu"]');
-    click('.dd-pop [data-slam="wimbledon"]');
-    expect($(".dd-pop")).toBeNull();
-    expect(document.activeElement).toBe($('[data-action="toggle-menu"]'));
+    browse();
+    const stops = [...document.querySelectorAll<HTMLElement>('.tb a[href], .tb button:not([disabled]):not([tabindex="-1"])')];
+    const first = stops[0], last = stops[stops.length - 1];
+    last.focus();
+    expect(press("Tab").defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(first);
+    expect(press("Tab", true).defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(last);
+    expect(tb()).not.toBeNull();
   });
-  it("an outside tap closes it, an inside one does not; Back closes it too", async () => {
+  it("Escape closes it and returns focus to the title, and takes nothing else with it", async () => {
     await mount();
-    click('[data-action="toggle-menu"]');
-    $(".dd-pop")!.dispatchEvent(new Event("pointerdown", { bubbles: true }));
-    expect($(".dd-pop")).not.toBeNull();
-    $(".chart svg")!.dispatchEvent(new Event("pointerdown", { bubbles: true }));
-    expect($(".dd-pop")).toBeNull();
-    click('[data-action="toggle-menu"]');
+    click('path.arc[data-id="r.0"]');
+    expect($(".match-card")).not.toBeNull();
+    browse();
+    press("Escape");
+    expect(tb()).toBeNull();
+    expect(root.hasAttribute("inert")).toBe(false);
+    expect(document.activeElement).toBe($('[data-action="browse"]'));
+    expect($('[data-action="browse"]')!.getAttribute("aria-expanded")).toBe("false");
+    expect($(".match-card")).not.toBeNull(); // the card is the next press's
+  });
+  it("the close button closes it and returns focus to the title", async () => {
+    await mount();
+    browse();
+    click(tb('button[data-tb="close"]')!);
+    expect(tb()).toBeNull();
+    expect(document.activeElement).toBe($('[data-action="browse"]'));
+  });
+  it("choosing a draw closes it and returns focus to the title", async () => {
+    await mount();
+    pickDraw("wimbledon");
+    expect(tb()).toBeNull();
+    expect(url()).toBe("/atp/2026/wimbledon");
+    expect(document.activeElement).toBe($('[data-action="browse"]'));
+    await tick(20);
+    expect(document.activeElement).toBe($('[data-action="browse"]')); // and it is still there once the draw is
+  });
+  it("a press beside it closes it, one inside does not; Back closes it too", async () => {
+    await mount();
+    browse();
+    click(tb(".tb-head")!);
+    expect(tb()).not.toBeNull();
+    click(document.querySelector(".tb-scrim")!);
+    expect(tb()).toBeNull();
+    expect(url()).toBe("/atp/2026/roland-garros");
+    browse();
     pop("/atp/2026/roland-garros?view=seed");
-    expect($(".dd-pop")).toBeNull();
+    expect(tb()).toBeNull();
+    expect(root.hasAttribute("inert")).toBe(false);
+  });
+  it("a press on a draw with a modifier is left to the link: a new tab, and the browser stays", async () => {
+    await mount();
+    browse();
+    const e = new MouseEvent("click", { bubbles: true, cancelable: true, metaKey: true });
+    tb('a[data-tb="draw"][data-slam="wimbledon"]')!.dispatchEvent(e);
+    expect(e.defaultPrevented).toBe(false);
+    expect(tb()).not.toBeNull();
+    expect(url()).toBe("/atp/2026/roland-garros");
   });
 });
 
@@ -450,7 +551,7 @@ describe("retry and refresh", () => {
     let ok = false;
     net({ snap: (t, y, sl) => (sl === "wimbledon" && !ok ? null : snapFor(t, y, sl)) });
     await mount();
-    click('[data-slam="wimbledon"]');
+    pickDraw("wimbledon");
     await tick(20);
     expect($(".load-error")).not.toBeNull();
     ok = true;
@@ -469,16 +570,16 @@ describe("retry and refresh", () => {
       },
     });
     await mount();
-    click('[data-slam="wimbledon"]');
+    pickDraw("wimbledon");
     await tick(20);
-    click('[data-slam="roland-garros"]');
+    pickDraw("roland-garros");
     await tick(20);
     const rg = deferred<unknown>(),
       w = deferred<unknown>();
     gates["roland-garros"] = rg.promise;
     gates.wimbledon = w.promise;
     click(".status-refresh");
-    click('[data-slam="wimbledon"]');
+    pickDraw("wimbledon");
     click(".status-refresh");
     await tick(5);
     rg.resolve(0);
@@ -530,18 +631,25 @@ describe("retry and refresh", () => {
     expect($(".status-label")!.textContent).toMatch(/^Updated/);
     expect(document.activeElement).toBe($(".status-refresh"));
   });
-  it("a refresh brings the header up to date with the manifest, even when the draw itself is unchanged", async () => {
+  it("a refresh brings the tournament browser up to date with the manifest, even when the draw itself is unchanged", async () => {
     let slams = [entry("ATP", 2026, "roland-garros", "live")];
     net({ index: () => indexOf(slams) });
     await mount();
-    const slam = (name: string) => $<HTMLButtonElement>(`[data-slam="${name}"]`)!;
-    expect(slam("roland-garros").querySelector(".live-dot")).not.toBeNull();
-    expect(slam("wimbledon").disabled).toBe(true);
+    /** What the browser, opened now, says of one Grand Slam of the season: its cell, a link only when it has a draw. */
+    const cell = (name: string) => {
+      browse();
+      const at = [...document.querySelectorAll<HTMLElement>(".tb .tb-slam")].find((c) => c.textContent!.startsWith(name))!;
+      const seen = { link: at.matches("a[href]"), says: at.querySelector(".tb-state")!.textContent };
+      click(tb('button[data-tb="close"]')!);
+      return seen;
+    };
+    expect(cell("Roland Garros")).toEqual({ link: true, says: "In play" });
+    expect(cell("Wimbledon")).toEqual({ link: false, says: "Not played yet" });
     slams = [entry("ATP", 2026, "roland-garros"), entry("ATP", 2026, "wimbledon", "upcoming")];
     click(".status-refresh");
     await tick(20);
-    expect(slam("roland-garros").querySelector(".live-dot")).toBeNull();
-    expect(slam("wimbledon").disabled).toBe(false);
+    expect(cell("Roland Garros")).toEqual({ link: true, says: "View" });
+    expect(cell("Wimbledon")).toEqual({ link: true, says: "Upcoming" });
   });
   it("a failed refresh keeps the bracket and says so until data arrives", async () => {
     let ok = true;
@@ -570,7 +678,7 @@ describe("retry and refresh", () => {
     const d = deferred<unknown>();
     gate = d.promise;
     click(".status-refresh");
-    click('[data-slam="wimbledon"]');
+    pickDraw("wimbledon");
     await tick(20);
     const chart = $(".chart svg");
     d.resolve(0);
@@ -669,7 +777,7 @@ describe("live overlay gating and races", () => {
     const d = deferred<unknown>();
     gate = d.promise;
     await tick(15_000);
-    click('[data-slam="wimbledon"]');
+    pickDraw("wimbledon");
     await tick(20);
     d.resolve(0);
     await tick(20);
@@ -705,7 +813,7 @@ describe("live overlay gating and races", () => {
     const d = deferred<unknown>();
     net({ index: LIVE, snap: liveSnap, live: (_t, s) => (s === "roland-garros" ? d.promise : { matches: [] }) });
     await mount(undefined, 1300);
-    click('[data-slam="wimbledon"]');
+    pickDraw("wimbledon");
     await tick(20);
     d.resolve({ matches: [rec()] });
     await tick(10);
@@ -740,7 +848,7 @@ describe("polling and wall-clock timers", () => {
     await tick(90_000);
     expect(hits(/index\.json/)).toBe(ix + 1);
     expect(hits(/slams\//)).toBe(sn);
-    click('[data-slam="roland-garros"]');
+    pickDraw("roland-garros");
     await tick(20);
     ix = hits(/index\.json/);
     await tick(90_000);
@@ -806,9 +914,9 @@ describe("polling and wall-clock timers", () => {
     expect($(".status")!.textContent).toContain("Final results");
     expect($(".status-refresh")).toBeNull();
     await mount("/atp/2026/wimbledon"); // upcoming, written on 7 June
-    expect($(".status-label")!.textContent).toBe("Updated 7 Jun at 00:00");
+    expect($(".status-label")!.textContent).toBe("Updated 7 Jun"); // eight days back: the date alone
     await tick(120_000);
-    expect($(".status-label")!.textContent).toBe("Updated 7 Jun at 00:00");
+    expect($(".status-label")!.textContent).toBe("Updated 7 Jun");
   });
   const sched = (start: number, precise: boolean) =>
     net({
@@ -859,7 +967,7 @@ describe("polling and wall-clock timers", () => {
     await tick(62_000);
     expect($(".chart svg")).toBe(chart);
   });
-  it("a resume slot only the overlay supplied still retires once the feed has gone quiet", async () => {
+  it("a resume slot only the overlay supplied outlasts a blip of the feed, and goes with the live scores once the feed is down", async () => {
     vi.setSystemTime(new Date("2026-06-15T12:00:00.000Z"));
     let up = true;
     const heldOver = rec({ stage: 3, interrupted: true, resumesAt: Date.UTC(2026, 5, 15, 12, 1) / 1000 });
@@ -867,10 +975,189 @@ describe("polling and wall-clock timers", () => {
     await mount("/atp/2026/wimbledon");
     expect(tags()).toBeGreaterThan(0);
     up = false;
-    await tick(6 * 3600_000 + 50_000);
+    await tick(31_000); // two reads unanswered
     expect(tags()).toBeGreaterThan(0);
-    await tick(20_000);
+    expect($(".status-note")).toBeNull();
+    await tick(15_000); // the third: the page now shows the half-hourly data alone, and says so
     expect(tags()).toBe(0);
+    expect($(".status-note")!.textContent).toContain("Live scores are unavailable");
+  });
+});
+
+describe("when the live scores stop answering", () => {
+  const note = () => $(".status-note")?.textContent ?? "";
+  const DOWN = "Live scores are unavailable. The scores here update every 30 minutes.";
+  for (const [how, failed] of [["no answer", () => null], ["an answer naming an upstream failure", () => ({ matches: [], upstream: 403 })]] as const) {
+    it(`${how}: the foot says so after the third read in a row, lets go of the last live scores, and clears on the next good one`, async () => {
+      let up = true;
+      net({ index: LIVE, snap: liveSnap, live: () => (up ? { matches: [rec()] } : failed()) });
+      await mount("/atp/2026/wimbledon");
+      expect(liveArcs()).toBe(1);
+      up = false;
+      await tick(15_000);
+      await tick(15_000);
+      expect(note()).toBe("");          // two misses are a blip
+      expect(liveArcs()).toBe(1);       // and the last scores stay meanwhile
+      await tick(15_000);
+      expect(note()).toBe(DOWN);
+      expect(liveArcs()).toBe(0);       // what is shown is what the notice says: the half-hourly data
+      expect($(".status-label")!.textContent).toMatch(/^Updated /); // the time of that data, and the refresh, stay
+      await tick(60_000);
+      expect(note()).toBe(DOWN);
+      up = true;
+      await tick(15_000);
+      expect(note()).toBe("");
+      expect(liveArcs()).toBe(1);
+    });
+  }
+  it("counts from the first paint, so a feed that never answered is said within three reads", async () => {
+    net({ index: LIVE, snap: liveSnap, live: () => null });
+    await mount("/atp/2026/wimbledon");
+    expect(note()).toBe("");
+    await tick(30_000);
+    expect(note()).toBe(DOWN);
+  });
+  it("one good read between misses starts the count again", async () => {
+    const answers = [null, null, { matches: [] }, null, null];
+    let i = 0;
+    net({ index: LIVE, snap: liveSnap, live: () => answers[Math.min(i++, answers.length - 1)] });
+    await mount("/atp/2026/wimbledon"); // read 1 (a miss)
+    await tick(15_000 * 4);             // reads 2–5: miss, good, miss, miss
+    expect(note()).toBe("");
+    await tick(15_000);                 // the third miss in a row
+    expect(note()).toBe(DOWN);
+  });
+  it("keeps a draw's count while another draw is looked at: the notice is still there on coming back", async () => {
+    const both = () => indexOf([entry("ATP", 2026, "wimbledon", "live"), entry("WTA", 2026, "wimbledon", "live")]);
+    net({ index: both, snap: liveSnap, live: () => null });
+    await mount("/atp/2026/wimbledon");
+    await tick(30_000);
+    expect(note()).toBe(DOWN);
+    click('[data-tour="WTA"]');
+    await tick(15_000);                 // the other draw's own count: one or two misses, a blip
+    expect(note()).toBe("");
+    click('[data-tour="ATP"]');
+    await tick(0);
+    expect(note()).toBe(DOWN);
+    await tick(15_000);                 // one more miss here is the fourth or later, not the first
+    expect(note()).toBe(DOWN);
+  });
+  it("says nothing on a draw that is not live, and nothing of a draw since left", async () => {
+    net({ live: () => null });
+    await mount("/atp/2026/wimbledon"); // upcoming
+    await tick(120_000);
+    expect(note()).toBe("");
+  });
+});
+
+describe("when the data host doesn't answer", () => {
+  const HOST = "https://cdn.example";
+  /** The app built for a data host: it answers `host()` (null: unreachable), the site's own copy `seed`. */
+  const hosted = (host: () => SlamIndex | null, seed: SlamIndex, snap: (t: Tour, y: number, s: string, fromHost: boolean) => unknown = (t, y, s) => snapFor(t, y, s)) => {
+    vi.stubEnv("VITE_DATA_BASE_URL", HOST);
+    globalThis.fetch = (async (u: unknown) => {
+      const url = String(u), fromHost = url.startsWith(HOST);
+      calls.push(url);
+      const up = host();
+      const m = /slams\/(\d+)\/(atp|wta)-([a-z-]+)\.json/.exec(url);
+      let body: unknown = null;
+      if (url.includes("/api/live")) body = { matches: [] };
+      else if (fromHost && !up) body = null;
+      else if (url.includes("index.json")) body = fromHost ? up : seed;
+      else if (m) {
+        const known = (fromHost ? up! : seed).slams.some((x) => x.tour.toLowerCase() === m[2] && x.year === Number(m[1]) && x.slam === m[3]);
+        body = known ? snap(m[2].toUpperCase() as Tour, Number(m[1]), m[3], fromHost) : null;
+      }
+      return { ok: body != null, status: body != null ? 200 : 503, json: async () => clone(body) };
+    }) as unknown as typeof fetch;
+  };
+  afterEach(() => vi.unstubAllEnvs());
+  const note = () => $(".status-note")?.textContent ?? "";
+  const SEED = () => indexOf([entry("ATP", 2026, "roland-garros"), entry("ATP", 2026, "wimbledon")]);
+  const BRANCH = () => indexOf([...SEED().slams, entry("ATP", 2026, "us-open", "live")]);
+  const ARCHIVED = "Live data is unreachable. This is an archived copy from 7 Jun 2026.";
+
+  it("a link to a draw the archived list doesn't have keeps its address and says why, and Try again opens it once the host is back", async () => {
+    let up = false;
+    hosted(() => (up ? BRANCH() : null), SEED());
+    await mount("/atp/2026/us-open?view=seed");
+    expect(location.pathname + location.search).toBe("/atp/2026/us-open?view=seed"); // not rewritten to the default draw
+    expect($(".load-error")!.textContent).toContain("Live data is unreachable, and the archived copy doesn’t have this draw.");
+    expect($(".chart svg")).toBeNull();
+    expect(title()).toBe("TennisArc");
+    click(".retry"); // still down: the same notice, the same address
+    await tick(20);
+    expect($(".load-error")).not.toBeNull();
+    expect(location.pathname).toBe("/atp/2026/us-open");
+    up = true;
+    click(".retry");
+    await tick(20);
+    expect($(".load-error")).toBeNull();
+    expect(title()).toContain("us-open 2026");
+    expect(location.pathname).toBe("/atp/2026/us-open");
+    expect(note()).toBe("");
+  });
+
+  it("a draw the archive does have is shown from it, with the notice and Try again, and the notice clears on the next load that succeeds", async () => {
+    let up = false;
+    hosted(() => (up ? BRANCH() : null), SEED());
+    await mount("/atp/2026/wimbledon");
+    expect(title()).toContain("wimbledon 2026");
+    expect(note()).toBe(ARCHIVED);
+    expect($(".status-label")!.textContent).toBe("Try again");
+    expect($(".status-final")).toBeNull(); // a finished draw too: its list of draws is the archive's
+    click(".status-refresh"); // still down
+    await tick(20);
+    expect(note()).toBe(ARCHIVED);
+    expect($(".status-label")!.textContent).toBe("Try again");
+    up = true;
+    click(".status-refresh");
+    await tick(20);
+    expect(note()).toBe("");
+    expect($(".status")!.textContent).toContain("Final results");
+  });
+
+  it("the notice goes on its own once the data host answers again, with nothing pressed", async () => {
+    let up = false;
+    hosted(() => (up ? BRANCH() : null), SEED());
+    await mount("/atp/2026/wimbledon"); // a finished draw: nothing else would ever ask again
+    expect(note()).toBe(ARCHIVED);
+    await tick(200_000);
+    expect(note()).toBe(ARCHIVED);
+    up = true;
+    await tick(150_000); // the next read of the data, then the foot's own minute
+    expect(note()).toBe("");
+    expect($(".status")!.textContent).toContain("Final results");
+  });
+
+  it("a bare address still opens the archive's default draw, under the notice", async () => {
+    hosted(() => null, SEED());
+    await mount("/");
+    expect(location.pathname).toBe("/atp/2026/wimbledon");
+    expect(note()).toBe(ARCHIVED);
+  });
+
+  it("an outage after a good load never swaps newer data for the archive, and says nothing", async () => {
+    let up = true;
+    const newer = (t: Tour, y: number, s: string, fromHost: boolean) =>
+      ({ ...snapFor(t, y, s, 1), generatedAt: fromHost ? "2026-06-15T11:50:00.000Z" : "2026-06-07T00:00:00.000Z" });
+    const branch = () => ({ ...BRANCH(), generatedAt: "2026-06-15T11:50:00.000Z" });
+    hosted(() => (up ? branch() : null), SEED(), newer);
+    await mount("/atp/2026/us-open");
+    expect(note()).toBe("");
+    up = false;
+    await tick(95_000); // a poll of the manifest and the draw, both answered by the archive
+    expect(note()).toBe("");
+    expect(title()).toContain("us-open 2026");
+    expect($(".status-label")!.textContent).toBe("Updated 11:50");
+  });
+
+  it("the site's own copy is no archive where no data host is configured", async () => {
+    net({ index: SEED });
+    await mount("/atp/2026/us-open"); // a draw it doesn't know: the default, as ever
+    expect(location.pathname).toBe("/atp/2026/wimbledon");
+    expect(note()).toBe("");
+    expect($(".status")!.textContent).toContain("Final results");
   });
 });
 

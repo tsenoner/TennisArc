@@ -1,6 +1,6 @@
 // The app's single mutable state, and the questions every controller asks of it.
 import type { ColorDim } from "../color";
-import type { SeedSort } from "../derive/standings";
+import type { SeedSort, TimeMode } from "../derive/standings";
 import { applyLivePatch } from "../live";
 import type { Match, SlamIndex, Snapshot, Tour } from "../model";
 import type { Route } from "../route";
@@ -19,28 +19,33 @@ export interface AppState extends DrawRef { // year 0 = not resolved against the
   livePatch: Record<string, Record<string, Partial<Match>>>; // drawKey → matchId → live overlay
   colorDim: ColorDim;
   seedSort: SeedSort;
+  timeMode: TimeMode;       // the court-time lens: each player's time summed so far, or each match's own
   focusId: string | undefined;
   selected: Selection | undefined;
   selectedCountry: string | undefined;
+  qualifyingOpen: boolean;  // the list's qualifying section, folded until asked for
   theme: Theme;
-  slamMenuOpen: boolean;    // the header's draw picker (narrow screens)
+  browserOpen: boolean;     // the tournament browser, opened from the draw's title (controllers/browser.ts)
   pinnedId: string | undefined; // picked player: their path stays lit, and their card shows unless a match has it
   helpOpen: boolean;        // the Help modal (sourced from docs/HELP.md) — global overlay
   loadFailed: boolean;      // nothing renderable AND the last fetch failed → draw() shows Retry, not a spinner
   refreshing: string | undefined;    // drawKey of the view whose manual refresh is in flight — its chip shows "updating…"
   refreshFailed: string | undefined; // drawKey of the view whose last manual refresh got no data — its chip says so
+  archived: Set<string>;             // what was last read from the archived copy because the data host didn't answer: ARCHIVED_INDEX, a drawKey
+  liveDown: string | undefined;      // drawKey of the live view whose score feed has stopped answering — its chip says so
 }
 
 /** The view a URL asks for. The resource stays unresolved (year 0, the loading state) until the
- *  manifest can vouch for it; lens and sort were whitelisted at parse time. */
+ *  manifest can vouch for it; lens, sort and court-time mode were whitelisted at parse time. */
 export function initialState(route: Partial<Route>, theme: Theme): AppState {
   return {
     tour: route.tour ?? "ATP", year: 0, slam: "", index: undefined, snapshots: {}, livePatch: {},
-    colorDim: route.view ?? "time", seedSort: route.sub ?? "seed", theme,
+    colorDim: route.view ?? "time", seedSort: route.sub ?? "seed", timeMode: route.time ?? "total", theme,
     focusId: undefined, selected: undefined,
     selectedCountry: undefined, pinnedId: undefined,
-    slamMenuOpen: false, helpOpen: false,
+    browserOpen: false, helpOpen: false, qualifyingOpen: false,
     loadFailed: false, refreshing: undefined, refreshFailed: undefined,
+    archived: new Set(), liveDown: undefined,
   };
 }
 
@@ -48,6 +53,12 @@ export const drawKey = ({ tour, year, slam }: DrawRef): string => `${tour}:${yea
 
 /** The published snapshot of the draw on screen, without the live overlay. */
 export const currentSnap = (s: AppState): Snapshot | undefined => s.snapshots[drawKey(s)];
+
+/** The manifest's place in `AppState.archived`, beside the draws'. */
+export const ARCHIVED_INDEX = "index";
+/** The data host is configured and didn't answer: the list of draws, or the draw on screen, is the copy
+ *  that ships with the site. */
+export const isArchivedView = (s: AppState): boolean => s.archived.has(ARCHIVED_INDEX) || s.archived.has(drawKey(s));
 
 export const isLiveView = (s: AppState): boolean => statusFor(s.index, s) === "live";
 

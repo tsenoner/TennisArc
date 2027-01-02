@@ -131,7 +131,7 @@ export interface Probes {
   /** The middle of an arc on screen: half way round it and half way through its ring. */
   arcMiddle(arc: SVGGeometryElement): { x: number; y: number };
   arcs(): ArcReport;
-  /** `of`: a selector for the controls this state of the page is about (the rows of the draw menu, the
+  /** `of`: a selector for the controls this state of the page is about (the links of the tournament browser, the
    *  search's suggestions), so that a test can see they were among those measured. `corners`: measure the
    *  wheel's corners too, by what takes a press for each. */
   targets(of: string, corners: boolean): TargetReport;
@@ -141,12 +141,13 @@ export interface Probes {
   /** The forms a name box can show, longest first: the whole name, the short one and, where there is a
    *  third, the shorter one. */
   forms(box: HTMLElement): string[];
-  cutText(): string[];
+  /** `within`: one part of the page (the tournament browser) to be swept alone. */
+  cutText(within?: ParentNode): string[];
   /** What clips or scrolls sideways and holds something wider than itself, and by how much: "WIDER
    *  div.find-list holds something 60px wider than itself (468px in 408px), and scrolls sideways". The
    *  page, the stage and the side column are asked whatever their overflow, in words of their own. A box
    *  of text that is cut short is not listed here: that is cutText()'s to say, with the text. */
-  wider(): string[];
+  wider(within?: ParentNode): string[];
   /** How wide a text would be on one line, in the type of the element it is in. */
   lineWidth(inside: Element, text: string): number;
   /** `letters`: whether this browser says where the letters of a label along its ring stand (Chromium
@@ -523,6 +524,11 @@ export function installProbes(): void {
       const level = (side: number): Element[] => [...row.querySelectorAll("*")].filter((e) => {
         if (!within.contains(e) || !(box.compareDocumentPosition(e) & side) || box.contains(e) || e.contains(box)) return false;
         if (!shown(e) || e.closest(".sr-only")) return false;
+        // another name box is held against as the box it is, not by what is in it: the form it does not
+        // show is wrapped out of sight there, a line lower, where the next line of the row may be (a Grand
+        // Slam's name over its champion's, in the tournament browser)
+        const inBox = e.closest(".fit");
+        if (inBox && inBox !== e) return false;
         const r = e.getBoundingClientRect();
         // on the same line: more than half of the lower of the two is level with the other
         return r.width > 0 && r.height > 0 && Math.min(b.bottom, r.bottom) - Math.max(b.top, r.top) > Math.min(b.height, r.height) / 2;
@@ -547,16 +553,17 @@ export function installProbes(): void {
     return { boxes: beside.length, problems, shown: showing, beside };
   };
 
-  /** What both probes below are made of: one walk over everything on the page that shows. `text` is
-   *  whether text is judged too (cutText) or only what is wider than its box (wider). */
-  const boxes = (text: boolean): string[] => {
+  /** What both probes below are made of: one walk over everything on the page that shows, or over everything
+   *  in one part of it (`within`). `text` is whether text is judged too (cutText) or only what is wider than
+   *  its box (wider). */
+  const boxes = (text: boolean, within: ParentNode = document): string[] => {
     const found = new Set<string>();
     // The boxes whose lines hold text, each with the place its text has on screen. A piece of text
     // belongs to the nearest box round it that is a box of its own: a letter in bold or a seed is part of
     // its line, and what holds the line is judged, whatever else it holds (a flag, a seed, an icon). Text
     // for a screen reader alone is no text here, and the wheel's drawing is wheel.spec.ts's.
     const lines = new Map<Element, Place>();
-    const range = document.createRange(), walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    const range = document.createRange(), walk = document.createTreeWalker(within === document ? document.body : within as Node, NodeFilter.SHOW_TEXT);
     for (let node = walk.nextNode(); node; node = walk.nextNode()) {
       let box = node.parentElement!;
       if (!node.nodeValue!.trim() || box.closest(".sr-only, svg")) continue;
@@ -581,7 +588,7 @@ export function installProbes(): void {
     // makes the page no wider
     const stage = document.querySelector(".stage"), side = document.querySelector(".side");
 
-    for (const el of document.querySelectorAll<HTMLElement>("*")) {
+    for (const el of within.querySelectorAll<HTMLElement>("*")) {
       if (el.closest(".sr-only, svg") || !shown(el)) continue;
       const style = getComputedStyle(el);
       if (el.classList.contains("fit")) {
@@ -613,9 +620,10 @@ export function installProbes(): void {
       } else if (el === side) {
         if (over > 0) found.add(`SIDE column holds something wider than itself: ${el.scrollWidth} > ${el.clientWidth}`);
       } else if (style.overflowX !== "visible" && over > 1 && !(ofText && clipsX(style))) {
-        // (by design, and the one thing that is: a block of code in Help scrolls sideways where a line of
-        // it is longer than the sheet, because a command is not to be wrapped: `.help-body pre`, help.css)
-        if (el.matches(".help-body pre") && !clipsX(style)) continue;
+        // (by design, and the two things that are: a block of code in Help scrolls sideways where a line of
+        // it is longer than the sheet, because a command is not to be wrapped: `.help-body pre`, help.css;
+        // and the tournament browser's rail of years is a line to be scrolled along: `.tb-rail`, browser.css)
+        if (el.matches(".help-body pre, .tb-rail") && !clipsX(style)) continue;
         found.add(`WIDER ${named(el)} holds something ${over}px wider than itself ${room}, and ${clipsX(style) ? "cuts it off" : "scrolls sideways"}`);
       }
     }
@@ -635,7 +643,7 @@ export function installProbes(): void {
       for (const edge of reaches(nameAt(box, typeHigh), box, false, () => false)) found.add(`CUT ${called} ${edge}`);
     // The draw's title shows whole or short, as a name does. Its short form has to fit, and the form that
     // is on show has to be whole: the whole one is on the box's one line unless it has wrapped out of sight.
-    const title = document.querySelector<HTMLElement>(".dd-now");
+    const title = within.querySelector<HTMLElement>(".dd-now");
     if (title?.clientHeight) {
       const short = title.querySelector<HTMLElement>(".nm-short")!, whole = title.querySelector<HTMLElement>(".nm-full")!;
       const w = whole.getBoundingClientRect(), room = title.clientWidth;
@@ -646,8 +654,8 @@ export function installProbes(): void {
     return [...found];
   };
 
-  const wider: Probes["wider"] = () => boxes(false);
-  const cutText: Probes["cutText"] = () => boxes(true);
+  const wider: Probes["wider"] = (within) => boxes(false, within);
+  const cutText: Probes["cutText"] = (within) => boxes(true, within);
 
   const drawn: Probes["drawn"] = () => {
     const chart = document.querySelector<HTMLElement>(".chart")!, svg = chart.querySelector<SVGSVGElement>(":scope > svg")!;
@@ -993,14 +1001,14 @@ export function installProbes(): void {
 
   /** Whether one element lies over another on purpose, at a height `y` of the screen: it is in one of the
    *  things the app lays over the page, and the other is not in there with it. They are named, each with
-   *  what it is placed by: the lens bar, which stays put while its list scrolls under it (sticky); the draw
-   *  menu (a z-index of its own); the search and Help, each with the scrim behind it (fixed). Anything else
+   *  what it is placed by: the lens bar, which stays put while its list scrolls under it (sticky); the
+   *  tournament browser, the search and Help, each with the scrim behind it (fixed). Anything else
    *  that lies over a control is reported, however it is placed: one that is meant to has to be added here.
    *  The lens bar is over the page only as far as its list has been scrolled under it. Its own place among
    *  what scrolls is at the top of what the side column holds (or under whatever stands before it there),
    *  and there nothing else may be: so it is let through from the foot of that place down, and with nothing
    *  scrolled that is nowhere. */
-  const OVERLAYS = ".lens, .dd-pop, .find, .find-scrim, .help-sheet, .help-scrim";
+  const OVERLAYS = ".lens, .tb, .tb-scrim, .find, .find-scrim, .help-sheet, .help-scrim";
   const overPage = (over: Element, under: Element, y: number): boolean => {
     const layer = over.closest(OVERLAYS);
     if (!layer || layer.contains(under)) return false;

@@ -16,10 +16,11 @@ export interface MatchCardOptions {
 /** What the current game reads while its points aren't known. controllers/points.ts fills them in. */
 export const NO_POINTS = "–";
 
-/** "3h 46m", "45m", "2h": a length of time as it is said. */
+/** "3h 46m", "1h 02m", "45m", "2h": a length of time as it is said. Past the hour the minutes keep two
+ *  digits, so times set one under the other, or side by side, line up. */
 const spoken = (sec: number): string => {
   const min = Math.round(sec / 60), h = Math.floor(min / 60), m = min % 60;
-  return h ? `${h}h${m ? ` ${m}m` : ""}` : `${m}m`;
+  return h ? `${h}h${m ? ` ${String(m).padStart(2, "0")}m` : ""}` : `${m}m`;
 };
 
 /** How the match stands, in words. Every state has some: the card never leaves it to a colour, a dot or a
@@ -40,6 +41,7 @@ export function matchState(ins: MatchInsight, nowSec: number): string {
         ? `Suspended, resumes ${slotWords(ins.scheduled.start, nowSec).replace(/^Today /, "").replace(/^Tomorrow/, "tomorrow")}`
         : "Suspended";
     case "walkover": return "Walkover";
+    case "bye": return "Bye, no match";
     case "retired": return `Retired${took}`;
     case "finished": return ins.winner ? `Final score${took}` : "Finished, result not known";
     default: return ins.scheduled ? slotWords(ins.scheduled.start, nowSec) : "Not scheduled yet";
@@ -63,13 +65,21 @@ function setCell(score: SetScore[], i: number, side: Side): string {
   return `<td class="mc-set${winner === side ? " won" : ""}">${set[side]}${loser != null ? `<sup>${loser}</sup>` : ""}</td>`;
 }
 
+/** A match that stopped before its end: the word for the player who stopped, its short form on their row,
+ *  and how the other one won. */
+const ENDED_EARLY = {
+  retired: { word: "retired", short: "ret.", by: "retirement" },
+  walkover: { word: "walkover", short: "w/o", by: "walkover" },
+} as const;
+
 function playerRow(ins: MatchInsight, side: Side): string {
   const p = ins[side], name = escapeHtml(p.name);
   const won = ins.winner === side, lost = ins.winner === otherSide(side);
   // How it ended, where the winner's tick would be, on the row of the player who stopped. With the tick on
-  // the other row, a retirement or a walkover never reads as an ordinary win.
-  const end = !lost ? "" : ins.status === "retired" ? mark("mc-end", "retired", "ret.")
-    : ins.status === "walkover" ? mark("mc-end", "walkover", "w/o") : "";
+  // the other row, a retirement or a walkover never reads as an ordinary win; and the tick says how it was
+  // won as well: it is the only mark on the winner's row.
+  const early = ins.status === "retired" || ins.status === "walkover" ? ENDED_EARLY[ins.status] : null;
+  const end = lost && early ? mark("mc-end", early.word, early.short) : "";
   // nothing was played in a walkover, so it has no set columns, whatever the feed sent along
   const score = ins.status === "walkover" ? [] : ins.score ?? [];
   return (
@@ -87,7 +97,7 @@ function playerRow(ins: MatchInsight, side: Side): string {
       : `<span class="mc-name mc-open">${name}</span>`) +
     seedTag(p) +
     (ins.live?.serving === side ? mark("mc-serve", "serving") : "") +
-    (won ? mark("mc-tick", "won") : "") + end +
+    (won ? mark("mc-tick", early ? `won by ${early.by}` : "won") : "") + end +
     `</span></th>` +
     score.map((_, i, all) => setCell(all, i, side)).join("") +
     // the current game, written IN PLACE by controllers/points.ts (data-side addressing)
@@ -95,6 +105,31 @@ function playerRow(ins: MatchInsight, side: Side): string {
       ? `<td class="mc-game"><span class="mc-chip" data-side="${side}" hidden></span><span class="mc-pts" data-side="${side}">${NO_POINTS}</span></td>` : "") +
     `</tr>`
   );
+}
+
+/** How long each set took, under its column: a third row of the scoreboard, headed by what it holds, so a
+ *  screen reader says "Minutes" before the figures as it says a player's name before their games. Whole
+ *  minutes and nothing beside them, with the unit in the heading: two digits are no wider than a set's
+ *  games, so the row makes no column wider and takes no room from the two names. (Written as "1h 04m" it
+ *  took up to 12px a set, and names that fitted without the row were cut.) */
+const timeRow = (ins: MatchInsight): string => (ins.setSec
+  ? `<tr class="mc-times"><th scope="row">Minutes</th>${ins.setSec.map((sec) => `<td>${Math.round(sec / 60)}</td>`).join("")}</tr>` : "");
+
+/** Where the match stands in each player's tournament: their time on court in the whole draw, through
+ *  this match, or before it while it is still to come. The match's own length is in the state above; this
+ *  is the sum it adds to. "about" marks a sum that leans on an estimate, as it does there. */
+function courtLine(ins: MatchInsight): string {
+  const court = ins.courtTime;
+  if (!court) return "";
+  // Each side is a piece of its own for the line to break between (.mc-court in card.css), and a time
+  // never breaks at its space ("9h 05m").
+  const sides = (["p1", "p2"] as const).flatMap((side) => {
+    const t = court[side];
+    if (!t) return [];
+    const words = `${ins[side].short} ${t.provisional ? "about " : ""}${spoken(t.sec).replace(" ", "\u00a0")}`;
+    return [`<span>${escapeHtml(words)}</span>`];
+  });
+  return `<p class="mc-court">${court.before ? "On court before this match" : "On court so far"}: ${sides.join(" · ")}</p>`;
 }
 
 /** A two-sided count: the numbers either side of their name, over a bar split in the same proportion. */
@@ -130,8 +165,8 @@ export function renderMatchCard(ins: MatchInsight, { zoomTo, sofaUrl, nowSec }: 
   return (
     `<section class="card match-card" aria-label="${escapeHtml(`${ins.roundName}: ${ins.p1.name} against ${ins.p2.name}`)}">` +
     cardHead(escapeHtml(round), "match", stateTag(ins, nowSec)) +
-    `<table class="mc-score"><tbody>${playerRow(ins, "p1")}${playerRow(ins, "p2")}</tbody></table>` +
-    favouriteLine(ins) + when +
+    `<table class="mc-score"><tbody>${playerRow(ins, "p1")}${playerRow(ins, "p2")}${timeRow(ins)}</tbody></table>` +
+    courtLine(ins) + favouriteLine(ins) + when +
     (ins.badges.length ? `<p class="mc-facts">${escapeHtml(ins.badges.join(", "))}</p>` : "") +
     (stats ? `<dl class="mc-stats">${stats}</dl>` : "") +
     `<div class="card-actions">${zoom}${SHARE_BUTTON}${link}${SHARE_NOTE}</div>` +

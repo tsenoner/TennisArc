@@ -5,7 +5,7 @@
 // It reads the wheel from the DOM (path.arc[data-id]) and never asks how it was laid out. Ids are paths in
 // a binary tree: "r" is the centre, "r.0" and "r.1" its two children one ring out. A zoomed wheel draws
 // only part of that tree.
-import { parentId as parentOf } from "../derive/bracket";
+import { nodeAt, opensBye, parentId as parentOf } from "../derive/bracket";
 import { scoreLine } from "../derive/insight";
 import { surnameOf } from "../derive/player";
 import { isInProgress, otherSide, setWinner, type Match, type Snapshot } from "../model";
@@ -154,6 +154,9 @@ export function createKeys(root: HTMLElement, signal: AbortSignal): Keys {
     // the app has redrawn by now, and attach() has run
     if (landing(arcs, "") !== hub) say(status, zoomName());
     else if (model?.match) say(status, `Match card opened: ${matchName(model.snap, model.match)}`);
+    // a bye opens no match: the press picked the player it lets through, and their card is what came up
+    else if (model?.pinned && opensBye(model.snap, nodeAt(model.tree, active)))
+      say(status, `Bye. Player card opened: ${model.snap.players[model.pinned]?.name ?? ""}`);
   };
 
   chart.addEventListener("keydown", (e) => {
