@@ -220,8 +220,8 @@ describe("renderMatchCard — how an unseeded player got in", () => {
   it("prints the draw sheet's code after the name, with its meaning in words", () => {
     const el = card({ p2: { id: "b", name: "Jannik Sinner", short: "Sinner", country: "ITA", seed: null, entry: "Q" } });
     const [seeded, qualifier] = rows(el).map((r) => r.querySelector<HTMLElement>(".seed")!);
-    expect(seeded.textContent).toBe("2");
-    expect(seeded.classList.contains("entry")).toBe(false);
+    expect(seeded.textContent).toBe("seed 2");
+    expect(seeded.hasAttribute("aria-label")).toBe(false);
     expect(qualifier.textContent).toBe("Q");
     expect(qualifier.getAttribute("aria-label")).toBe("qualifier");
     expect(qualifier.title).toBe("Qualifier");

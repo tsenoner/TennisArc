@@ -58,8 +58,8 @@ export function plainText(html: string): string {
   const template = document.createElement("template"); // inert: a flag in the tip is not fetched to be read out
   template.innerHTML = html;
   const box = template.content;
-  // an entry code ("Q") is said as its words, which the tag carries as its accessible name
-  for (const seed of box.querySelectorAll(".seed")) seed.textContent = `, ${seed.getAttribute("aria-label") ?? `seed ${seed.textContent}`}`;
+  // the tag after a name, as it is said: "seed 4" is its own text, an entry code ("Q") has its words as its name
+  for (const tag of box.querySelectorAll(".seed")) tag.textContent = `, ${tag.getAttribute("aria-label") ?? tag.textContent}`;
   const text = (el: Node): string => (el.textContent ?? "").replace(/\s+/g, " ").replace(/ ,/g, ",").trim();
   return (box.children.length ? [...box.children].map(text) : [text(box)]).filter(Boolean).join(". ");
 }

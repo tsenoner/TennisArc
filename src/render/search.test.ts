@@ -68,7 +68,7 @@ describe("findPlayers", () => {
     const s = named();
     Object.assign(s.players.p0, { seed: null, entry: "WC" });
     const html = renderOptions(findPlayers(s, s.players.p0.name, ALL).hits, s.rounds.length, 0);
-    expect(html).toContain('<span class="seed entry" role="img" aria-label="wild card" title="Wild card">WC</span>');
+    expect(html).toContain('<span class="seed" role="img" aria-label="wild card" title="Wild card">WC</span>');
   });
   it("finds a seed by its number, and only that seed", () => {
     const big = named(64);

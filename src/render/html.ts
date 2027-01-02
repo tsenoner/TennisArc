@@ -68,15 +68,19 @@ export const fitName = (full: string, short: string, shorter = ""): string =>
     : `<span class="nm fit" data-short="${escapeHtml(short)}">`) +
   `<span class="nm-full">${escapeHtml(full)}</span></span>`;
 
+/** A word or sign that stands for a longer one, which is its accessible name (and its tooltip, given one). */
+export const mark = (cls: string, name: string, text = "", title = ""): string =>
+  `<span class="${cls}" role="img" aria-label="${name}"${title && ` title="${title}"`}>${text}</span>`;
+
 /** What follows a name: the seed, or for an unseeded player how they got into the draw (Q, WC, LL…), which
- *  a draw sheet prints in the same place. "" for a direct entrant. The code is shorthand, so it carries its
- *  meaning in words: as its accessible name, and as a tooltip. */
-export const seedTag = (seed: number | null | undefined, entry?: EntryType): string => {
-  if (seed != null) return ` <span class="seed">${seed}</span>`;
-  if (!entry) return "";
-  const words = ENTRY_WORDS[entry];
-  return ` <span class="seed entry" role="img" aria-label="${words}" title="${sentence(words)}">${entry === "ALT" ? "Alt" : entry}</span>`;
-};
+ *  a draw sheet prints in the same place. "" for a direct entrant. Either way it says what it is to a screen
+ *  reader: a bare number is not a seed, and the code is shorthand. */
+export function seedTag(who: { seed: number | null; entry: EntryType } | null | undefined): string {
+  if (!who) return "";
+  if (who.seed != null) return ` <span class="seed"><span class="sr-only">seed </span>${who.seed}</span>`;
+  const words = who.entry && ENTRY_WORDS[who.entry];
+  return words ? ` ${mark("seed", words, who.entry!, sentence(words))}` : "";
+}
 
 /** A card's top line: what it is about (`title` and `extra` are HTML) and the ✕ that puts it away. */
 export const cardHead = (title: string, about: "match" | "player", extra = ""): string =>

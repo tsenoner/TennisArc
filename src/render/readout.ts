@@ -47,7 +47,7 @@ export function renderTip({ snap, tree, nowSec }: CardModel, arcId: string): str
     const title = a && b ? `${a} – ${b}` : a || b ? `${a || b} – to be decided` : "To be decided";
     return `<b>${escapeHtml(title)}</b>` + lines(matchLines(snap, m, null, nowSec));
   }
-  return `<b>${flagImg(p.country, 11)} ${escapeHtml(p.name)}${seedTag(p.seed, p.entry)}</b>` + lines(matchLines(snap, m, p.id, nowSec));
+  return `<b>${flagImg(p.country, 11)} ${escapeHtml(p.name)}${seedTag(p)}</b>` + lines(matchLines(snap, m, p.id, nowSec));
 }
 
 /** The pinned player: who they are, then their road through the draw — each row opens that match. */
@@ -77,7 +77,7 @@ export function renderPlayerCard(s: Snapshot, id: string, time: PlayerTime | und
           (m.status === "retired" ? ` <span aria-hidden="true">ret.</span><span class="sr-only">retired</span>` : "");
       return `<li><button class="road${won ? " won" : ""}" data-action="open-match" data-match="${escapeHtml(m.id)}">` +
         `<span class="road-rd">${escapeHtml(roundAbbrev(m.roundIndex, s.rounds))}</span>` +
-        `<span class="road-who${rival ? "" : " open"}">${how ? `<span class="sr-only">${how}</span>` : ""}${flagImg(rival?.country ?? "", 10)} ${escapeHtml(who)}${seedTag(rival?.seed, rival?.entry)}</span>` +
+        `<span class="road-who${rival ? "" : " open"}">${how ? `<span class="sr-only">${how}</span>` : ""}${flagImg(rival?.country ?? "", 10)} ${escapeHtml(who)}${seedTag(rival)}</span>` +
         `<span class="road-score">${result}</span></button></li>`;
     }).join("");
   return (

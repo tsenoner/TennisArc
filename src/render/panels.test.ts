@@ -146,8 +146,8 @@ describe("renderOnNow", () => {
     const s = busyDay(), row = rowOf(renderOnNow(s, NOW), "1-0");
     const [a, b] = names(s, "1-0");
     const m = s.matches["1-0"];
-    expect(row).toContain(`<span class="nm">${a}</span> <span class="seed">${s.players[m.p1!].seed}</span>`);
-    expect(row).toContain(`<span class="nm">${b}</span> <span class="seed">${s.players[m.p2!].seed}</span>`);
+    expect(row).toContain(`<span class="nm">${a}</span> <span class="seed"><span class="sr-only">seed </span>${s.players[m.p1!].seed}</span>`);
+    expect(row).toContain(`<span class="nm">${b}</span> <span class="seed"><span class="sr-only">seed </span>${s.players[m.p2!].seed}</span>`);
     expect(row.match(/<img class="flag"/g)).toHaveLength(2);
     expect(row).toContain(`<span class="on-rd">QF</span>`);
     // player 1 lost the tiebreak 5-7: the 5 sits on their 6, and the set is player 2's

@@ -232,9 +232,9 @@ describe("the wheel by keyboard", () => {
 
 describe("the tip as plain words", () => {
   it("reads each line as a sentence and the seed as a seed", () => {
-    expect(plainText(`<b><img alt=""> Ana Li <span class="seed">4</span></b><p>Final: beat Roe</p><p>6-2 6-3</p>`))
+    expect(plainText(`<b><img alt=""> Ana Li <span class="seed"><span class="sr-only">seed </span>4</span></b><p>Final: beat Roe</p><p>6-2 6-3</p>`))
       .toBe("Ana Li, seed 4. Final: beat Roe. 6-2 6-3");
-    expect(plainText(`<b>Ana Li <span class="seed entry" role="img" aria-label="wild card">WC</span></b><p>Final: beat Roe</p>`))
+    expect(plainText(`<b>Ana Li <span class="seed" role="img" aria-label="wild card">WC</span></b><p>Final: beat Roe</p>`))
       .toBe("Ana Li, wild card. Final: beat Roe");
     expect(plainText("")).toBe("");
   });

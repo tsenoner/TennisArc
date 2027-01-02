@@ -99,7 +99,7 @@ describe("renderPlayerCard", () => {
   it("names an undecided match's state, and where an unknown rival comes from", () => {
     const s = snap(1), sf = s.matches["1-0"], me = sf.p1!;
     Object.assign(sf, { status: "live", score: [{ p1: 4, p2: 3 }] });
-    expect(road(s, me)[0].said).toMatch(new RegExp(`^SF \\| against ${name(s, sf.p2).split(" ").pop()}( \\d+)? \\| Live 4-3$`));
+    expect(road(s, me)[0].said).toMatch(new RegExp(`^SF \\| against ${name(s, sf.p2).split(" ").pop()}( seed \\d+)? \\| Live 4-3$`));
     Object.assign(sf, { status: "suspended" });
     expect(road(s, me)[0].said).toMatch(/\| Suspended 4-3$/);
     // the rival's slot empties: the row says which match fills it, as the match card does

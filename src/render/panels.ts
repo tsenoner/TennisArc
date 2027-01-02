@@ -61,7 +61,7 @@ function matchRow(s: Snapshot, m: Match, nowSec: number, kind: keyof OnNow): str
     (score ? `, ${score}` : "") + (when ? `, ${kind === "suspended" ? "resumes " : ""}${when}` : "") +
     (slot?.court ? `, ${slot.court}` : "");
   const who = sides.map((p) => `<span class="on-p">` + (p
-    ? `${flagImg(p.country, 11, p.country)}<span class="nm">${escapeHtml(surname(p))}</span>${seedTag(p.seed, p.entry)}`
+    ? `${flagImg(p.country, 11, p.country)}<span class="nm">${escapeHtml(surname(p))}</span>${seedTag(p)}`
     : `<span class="nm on-tbd">${OPEN_SLOT}</span>`) + `</span>`).join("");
   const end = kind === "next"
     ? `<span class="on-slot"><span>${escapeHtml(when)}</span>` +

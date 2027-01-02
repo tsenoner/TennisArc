@@ -17,7 +17,8 @@ describe("normalizeCuptrees", () => {
 
   it("reads an entry code however the feed cases it, and takes nothing else for one", () => {
     const cup = structuredClone(cuptreesSample);
-    const [wildCard, qualifier] = [cup.cupTrees[0].rounds[0].blocks[0].participants[1], cup.cupTrees[0].rounds[0].blocks[1].participants[1]];
+    const [first, second] = cup.cupTrees[0].rounds[0].blocks;
+    const wildCard = first.participants[1], qualifier = second.participants[1];
     wildCard.teamSeed = "Alt";
     qualifier.teamSeed = "toString"; // a name every object has: not a code
     const s = normalizeCuptrees(cup, meta);

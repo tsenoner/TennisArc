@@ -155,5 +155,5 @@ export const renderOptions = (hits: Hit[], rounds: number, active: number): stri
     `<li class="find-opt${h.alive ? " in" : ""}" id="${optionId(i)}" role="option" aria-selected="${i === active}" data-player="${escapeHtml(h.id)}">` +
     `<span class="find-flag">${flagImg(h.country, 13, h.country)}</span>` +
     `<span class="find-name"><span class="nm">${markName(h.name, h.marks)}</span>` +
-    (h.seed != null ? ` <span class="seed"><span class="sr-only">seed </span>${h.seed}</span>` : seedTag(null, h.entry)) + `</span>` +
+    seedTag(h) + `</span>` +
     `<span class="find-where">${escapeHtml(standing(h, rounds))}</span></li>`).join("");
