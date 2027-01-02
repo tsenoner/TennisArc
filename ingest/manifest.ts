@@ -16,7 +16,7 @@ export function slamStatus(snap: Snapshot, now: Date): SlamStatus {
   const matches = Object.values(snap.matches);
   const final = matches.find((m) => m.nextMatchId === null);
   const finalDecided = !!final && decided(final.status);
-  const window = eventWindow(snap.tournament.slam, snap.tournament.year);
+  const window = eventWindow(snap.tournament.slam, snap.tournament.year) ?? datedWindow(snap);
   if (!window) return finalDecided ? "complete" : "live";
 
   const ts = now.getTime();
@@ -25,6 +25,14 @@ export function slamStatus(snap: Snapshot, now: Date): SlamStatus {
   // inside the window: genuinely in progress (a suspended match is paused mid-play, still in progress)
   if (matches.some((m) => isInProgress(m.status))) return "live";
   return finalDecided ? "complete" : "live";
+}
+
+/** The window of an event that is not in the slam table: its own first and last day of play, opened three
+ *  days early (the draw is out before the first ball) and closed two days late, as the slam windows are. */
+const DAY = 86_400_000;
+function datedWindow(snap: Snapshot): { from: number; to: number } | null {
+  const from = Date.parse(`${snap.tournament.start}T00:00:00Z`), to = Date.parse(`${snap.tournament.end}T00:00:00Z`);
+  return Number.isFinite(from) && Number.isFinite(to) ? { from: from - 3 * DAY, to: to + 3 * DAY } : null;
 }
 
 /** Build the index.json entry describing a snapshot. `now` anchors the status to event recency. */
@@ -38,5 +46,15 @@ export function availableSlamOf(snap: Snapshot, now: Date): AvailableSlam {
     status: slamStatus(snap, now),
     generatedAt: snap.generatedAt,
     drawSize: snap.tournament.drawSize,
+    ...optional(snap),
   };
+}
+
+/** The fields a manifest entry carries only when the snapshot has them, so an entry for a Grand Slam
+ *  written before the other tiers existed is byte-identical to what it was. */
+function optional(snap: Snapshot): Pick<AvailableSlam, "tier" | "start" | "end" | "champion"> {
+  const { tier, start, end } = snap.tournament;
+  const final = Object.values(snap.matches).find((m) => m.nextMatchId === null);
+  const champion = final?.winner ? snap.players[final.winner]?.name : undefined;
+  return { ...(tier && { tier }), ...(start && { start }), ...(end && { end }), ...(champion && { champion }) };
 }
