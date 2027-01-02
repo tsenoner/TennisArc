@@ -210,14 +210,21 @@ describe("qualifyingFor", () => {
 });
 
 describe("fillEntries", () => {
+  const filled = (players: Player[], rows = SECTION): (string | null)[] => {
+    const snap = draw(players);
+    snap.qualifying = qualifyingFor(parseQualifyingCsv(tml(rows)), snap);
+    fillEntries(snap);
+    return Object.values(snap.players).map((p) => p.entry);
+  };
+  const dee = (over: Partial<Player> = {}): Player => entrant("2", "Dee Dunn", { country: "DEU", ...over });
   it("marks the qualifier and the lucky loser of a draw without marks", () => {
-    const snap = draw([entrant("1", "Ann Archer"), entrant("2", "Dee Dunn", { country: "DEU" }), entrant("3", "Main One")]);
-    expect(fillEntries(snap, qualifyingFor(parseQualifyingCsv(tml(SECTION)), snap)!)).toBe(2);
-    expect(Object.values(snap.players).map((p) => p.entry)).toEqual(["Q", "LL", null]);
+    expect(filled([entrant("1", "Ann Archer"), dee(), entrant("3", "Main One")])).toEqual(["Q", "LL", null]);
   });
   it("leaves every mark the draw has", () => {
-    const snap = draw([entrant("1", "Ann Archer", { entry: "WC" }), entrant("2", "Dee Dunn", { country: "DEU", entry: "Q" })]);
-    expect(fillEntries(snap, qualifyingFor(parseQualifyingCsv(tml(SECTION)), snap)!)).toBe(0);
-    expect(Object.values(snap.players).map((p) => p.entry)).toEqual(["WC", "Q"]);
+    expect(filled([entrant("1", "Ann Archer", { entry: "WC" }), dee({ entry: "Q" })])).toEqual(["WC", "Q"]);
+  });
+  it("marks nobody while a place is still being played for", () => {
+    const other: Row[] = ["Gus Gray", "Hal Hart", "Ian Ives", "Jay Jude"].map((w, i) => ({ round: "Q1", w, l: `Lost ${"KLMN"[i]}` }));
+    expect(filled([entrant("1", "Ann Archer"), dee()], [...SECTION, ...other])).toEqual([null, null]);
   });
 });
