@@ -1,4 +1,4 @@
-import { roundNames, type Snapshot, type SlamIndex, type Tour, snapshotPath } from "./model";
+import { roundNames, withoutPlaceholders, type Snapshot, type SlamIndex, type Tour, snapshotPath } from "./model";
 
 /** The data host the app is built for (the `data` branch), if any. Read when asked, not once at load. */
 export const dataHost = (): string | undefined =>
@@ -60,5 +60,5 @@ export async function fetchSnapshot(
   delete page.__tennisarcEarly; // the request above has taken what it could use
   const got = await pending;
   // the sources disagree on names ("R64", "1/32", "Round of 64"); the size of the draw doesn't
-  return got && { ...got, data: { ...got.data, rounds: roundNames(got.data.rounds) } };
+  return got && { ...got, data: { ...withoutPlaceholders(got.data), rounds: roundNames(got.data.rounds) } };
 }

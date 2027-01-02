@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { fetchSnapshot, fetchIndex } from "./api";
+import { player } from "./fixtures/entities";
 import { makeSyntheticSnapshot } from "./fixtures/synthetic";
 
 afterEach(() => vi.unstubAllGlobals());
@@ -35,6 +36,18 @@ describe("fetchSnapshot", () => {
   it("returns null when both fail", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => ({ ok: false, status: 500 } as Response)));
     expect(await fetchSnapshot("ATP", 2026, "roland-garros", "https://cdn.example")).toBeNull();
+  });
+
+  it("shows nobody for a slot code an older draw still lists as a player", async () => {
+    const snap = makeSyntheticSnapshot({ tour: "ATP", drawSize: 8, seed: 4, completedRounds: 2 });
+    snap.players.wsf1 = player("wsf1", { name: "WSF1" });
+    snap.matches["2-0"].p1 = "wsf1";
+    vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, json: async () => snap } as Response)));
+    const { data: got, source } = (await fetchSnapshot("ATP", 2026, "us-open", undefined))!;
+    expect(source).toBe("seed");
+    expect(got.players.wsf1).toBeUndefined();
+    expect(got.matches["2-0"].p1).toBeNull();
+    expect(Object.keys(got.players)).toHaveLength(8);
   });
 
   it("accepts schemaVersion 2 (and rejects 0)", async () => {

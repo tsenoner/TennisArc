@@ -1,4 +1,5 @@
 // Naming people: the tip that follows the pointer, the pinned player's card, and the centre pill.
+import type { ColorDim } from "../color";
 import { nodeAt, roundAbbrev, type SunNode } from "../derive/bracket";
 import { fromSide, openSlotName } from "../derive/insight";
 import { birthFacts, surfaceElo, surname, surnameOf } from "../derive/player";
@@ -16,6 +17,7 @@ export interface CardModel {
   nowSec: number;
   pinned: string | null;
   match: Match | null;       // selected: decides whether one path or both contenders' light up
+  lens: ColorDim;            // Nations lights a nation, and no path over it for a match still to come
   outline: string[];         // the arcs of the selected match's two players, outlined on the wheel
 }
 

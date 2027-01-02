@@ -1,6 +1,6 @@
 // One match, explained: the score, the ratings' favourite, and what stood out — for the match card.
 import {
-  isInProgress, isPlayed, isUpcoming, otherSide, setTiebreak, setWinner, winnerId,
+  isInProgress, isPlaceholderPlayer, isPlayed, isUpcoming, otherSide, setTiebreak, setWinner, winnerId,
   type EntryType, type Match, type MatchStatus, type Player, type SetScore, type Side, type Snapshot,
 } from "../model";
 import { eloFavourite, surname } from "./player";
@@ -14,8 +14,9 @@ export const scoreLine = (score: SetScore[] | null, side: Side): string =>
     return `${set[side]}-${set[otherSide(side)]}${loser != null ? `(${loser})` : ""}`;
   }).join(" ");
 
-/** What a feed writes where it has nobody to name: a bracket code ("R64P3", "QF2", "WSF1") or a stand-in word. */
-const STAND_IN_NAME = /^(?:w?(?:r\d+p\d+|[qs]f\d+|f\d+)|qualifier|lucky loser|bye|tb[adc]|to be (?:decided|determined|announced|confirmed))$/i;
+/** A word a feed writes where it has nobody to name. (Its bracket codes, "R64P3" or "WSF1", are
+ *  isPlaceholderPlayer's to know: the ingest keeps those out of a draw, and api.ts out of an old one.) */
+const STAND_IN_WORD = /^(?:qualifier|lucky loser|bye|tb[adc]|to be (?:decided|determined|announced|confirmed))$/i;
 
 /** The person in a slot, or null while there is none: an empty slot, an id the draw doesn't know, or a
  *  stand-in. A stand-in has such a name AND nothing else that makes a player (country, seed, ranking,
@@ -23,7 +24,8 @@ const STAND_IN_NAME = /^(?:w?(?:r\d+p\d+|[qs]f\d+|f\d+)|qualifier|lucky loser|by
 export function knownPlayer(s: Snapshot, id: string | null | undefined): Player | null {
   const p = id ? s.players[id] : undefined;
   if (!p) return null;
-  const standIn = STAND_IN_NAME.test(p.name.trim()) && p.country === "" && p.seed == null && p.ranking == null && p.elo == null;
+  const standIn = isPlaceholderPlayer(p) ||
+    (STAND_IN_WORD.test(p.name.trim()) && p.country === "" && p.seed == null && p.ranking == null && p.elo == null);
   return standIn ? null : p;
 }
 
@@ -46,6 +48,11 @@ export function openSlotName(s: Snapshot, m: Match, side: Side): string {
   return names.length ? `Winner of ${names[0]} v ${names[1] ?? "to be decided"}` : OPEN_SLOT;
 }
 
+/** Nothing was played in a walkover: a score, minutes or counts a feed sent along with one are no result,
+ *  and the card, the tip and a player's road all read the match through here. */
+const withoutPlay = (m: Match): Match => m.status !== "walkover" ? m
+  : { ...m, score: null, durationSec: null, durationProvisional: false, setSec: undefined, stats: null };
+
 /** One match from one player's side: whom they met, and how it went (`won` is null while undecided). */
 export interface MatchSide { rival: Player | undefined; won: boolean | null; score: string; slot: ScheduledInfo | null; }
 /** With no player the score reads from player 1's side and there is no rival to name. */
@@ -54,7 +61,7 @@ export function fromSide(s: Snapshot, m: Match, playerId: string | null, nowSec:
   return {
     rival: (playerId && knownPlayer(s, m[otherSide(me)])) || undefined,
     won: winnerId(m) === null ? null : m.winner === me,
-    score: scoreLine(m.score, me),
+    score: scoreLine(withoutPlay(m).score, me),
     slot: scheduledInfo(m, nowSec, s.tournament.slam),
   };
 }
@@ -126,7 +133,8 @@ function courtTimes(s: Snapshot, m: Match, status: MatchStatus): MatchInsight["c
  *  `nowSec` is deliberately required: the one-wall-clock-capture-per-draw() invariant is enforced
  *  by the signature, not by caller discipline — a defaulted Date.now() here would let a second,
  *  drifting clock sneak into a render pass unnoticed. */
-export function matchInsight(s: Snapshot, m: Match, nowSec: number): MatchInsight {
+export function matchInsight(s: Snapshot, match: Match, nowSec: number): MatchInsight {
+  const m = withoutPlay(match);
   const surface = s.tournament.surface;
   const badges: string[] = [];
   const favourite = eloFavourite(s.players[m.p1 ?? ""], s.players[m.p2 ?? ""], surface);

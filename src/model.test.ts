@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
+import { player } from "./fixtures/entities";
 import { makeSyntheticSnapshot } from "./fixtures/synthetic";
-import { roundNames, setTiebreak, setWinner, snapshotPath } from "./model";
+import { PLACEHOLDER_TEAM_NAME, isPlaceholderPlayer, roundNames, setTiebreak, setWinner, snapshotPath, withoutPlaceholders, type Player } from "./model";
 
 describe("roundNames", () => {
   const rounds = (...names: string[]) => names.map((name, i) => ({ index: i, name, size: 2 ** (names.length - i) })) as Parameters<typeof roundNames>[0];
@@ -122,5 +123,56 @@ describe("setTiebreak", () => {
   it("doubts a deciding set won with 10 whichever player's points are the ones stored", () => {
     expect(setTiebreak([A, B, { p1: 6, p2: 7, tb2: 10 }], 2)).toEqual({ loser: null });
     expect(setTiebreak([B, { p1: 6, p2: 7, tb2: 10 }, A], 1)).toEqual({ loser: 8 });
+  });
+});
+
+describe("a slot code is not a player", () => {
+  const nobody = (name: string, more: Partial<Player> = {}): Player => player(name.trim().toLowerCase(), { name, ...more });
+
+  it("knows the codes of a slot nobody holds, with and without the W of 'winner of'", () => {
+    for (const code of ["R64P3", "R16P1", "Qf1", "QF4", "SF2", "F1", "WQF3", "WSF1", "wsf2", "WR16P5", "WF1"])
+      expect(PLACEHOLDER_TEAM_NAME.test(code), code).toBe(true);
+    for (const name of ["Wu Yibing", "W", "Fils", "Wolf J.", "SF", "WSF", "F", "R64", "Zhang Z.", "WSF1 Smith"])
+      expect(PLACEHOLDER_TEAM_NAME.test(name), name).toBe(false);
+  });
+
+  it("takes a code for a placeholder only while nothing else makes it a person", () => {
+    expect(isPlaceholderPlayer(nobody("WSF1"))).toBe(true);
+    expect(isPlaceholderPlayer(nobody(" WQF3 "))).toBe(true);
+    expect(isPlaceholderPlayer(nobody("WSF1", { country: "KOR" }))).toBe(false);
+    expect(isPlaceholderPlayer(nobody("WSF1", { seed: 4 }))).toBe(false);
+    expect(isPlaceholderPlayer(nobody("WSF1", { ranking: 80 }))).toBe(false);
+    expect(isPlaceholderPlayer(nobody("Jannik Sinner"))).toBe(false);
+  });
+
+  it("takes placeholders out of a draw: gone from its players, their sides left open, everything else as it was", () => {
+    const s = makeSyntheticSnapshot({ tour: "ATP", drawSize: 8, seed: 3, completedRounds: 2 });
+    const final = s.matches["2-0"], semi = s.matches["1-1"], kept = semi.p1;
+    s.players.wsf1 = nobody("WSF1");
+    s.players.wsf2 = nobody("WSF2");
+    Object.assign(final, { p1: "wsf1", p2: "wsf2" });
+    semi.p2 = "wsf2";
+    const clean = withoutPlaceholders(s);
+    expect(Object.keys(clean.players).sort()).toEqual(Object.keys(s.players).filter((id) => !id.startsWith("wsf")).sort());
+    expect(clean.matches["2-0"]).toMatchObject({ p1: null, p2: null, status: final.status });
+    expect(clean.matches["1-1"]).toMatchObject({ p1: kept, p2: null });
+    expect(clean.matches["0-0"]).toBe(s.matches["0-0"]);            // a match without one is not copied
+    expect(s.matches["2-0"].p1).toBe("wsf1");                        // and what was read is not written to
+    expect(JSON.stringify(clean)).not.toMatch(/WSF\d/);
+  });
+
+  it("gives nobody a win: a result that names a placeholder's side names no winner", () => {
+    const s = makeSyntheticSnapshot({ tour: "ATP", drawSize: 8, seed: 3 });
+    const m = s.matches["0-1"];
+    s.players.r64p3 = nobody("R64P3");
+    Object.assign(m, { p1: "r64p3", winner: "p1" });
+    expect(withoutPlaceholders(s).matches["0-1"]).toMatchObject({ p1: null, p2: m.p2, winner: null });
+    Object.assign(m, { winner: "p2" }); // the person on the other side keeps theirs
+    expect(withoutPlaceholders(s).matches["0-1"]).toMatchObject({ p1: null, winner: "p2" });
+  });
+
+  it("hands back the very same draw when it has none", () => {
+    const s = makeSyntheticSnapshot({ tour: "WTA", drawSize: 8, seed: 5 });
+    expect(withoutPlaceholders(s)).toBe(s);
   });
 });

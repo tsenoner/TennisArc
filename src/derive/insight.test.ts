@@ -81,6 +81,18 @@ describe("matchInsight — a match cut short, or a status that lags", () => {
     expect(ins({ status: "retired", score: straight }).favourite).toEqual({ side: lost, pct: 76 }); // the rating is still a fact
     expect(ins({ status: "live", score: straight })).toMatchObject({ status: "finished", upset: true }); // a lagging status is a result
   });
+  it("keeps nothing of a walkover that would read as play: no sets, no time, no counts, whatever a feed sent along", () => {
+    const m = s.matches["0-0"];
+    const sent = { score: [{ p1: 7, p2: 6, tb: 7, tb2: 3 }, { p1: 0, p2: 0 }], durationSec: 11000, durationProvisional: false,
+      stats: { aces: [3, 1] as [number, number], doubleFaults: [0, 2] as [number, number] } };
+    const ins = matchInsight(s, { ...m, ...sent, status: "walkover" }, 0);
+    expect(ins).toMatchObject({ status: "walkover", winner: m.winner, score: null, durationSec: null, durationProvisional: false, aces: null, doubleFaults: null, badges: [] });
+    expect(fromSide(s, { ...m, ...sent, status: "walkover" }, m.p1, 0).score).toBe("");
+    // a retirement was played: it keeps all of it
+    const ret = matchInsight(s, { ...m, ...sent, status: "retired" }, 0);
+    expect(ret).toMatchObject({ score: sent.score, durationSec: 11000, aces: [3, 1], badges: ["1 tiebreak", "Marathon"] });
+    expect(fromSide(s, { ...m, ...sent, status: "retired" }, m.p1, 0).score).toBe("7-6(3) 0-0");
+  });
   it("reads as finished once it has a winner, whatever the status still says", () => {
     const m = { ...s.matches["0-0"], winner: "p1" as const, status: "live" as const, flash: { id: "f", homeIsP1: true } };
     expect(matchInsight(s, m, 0)).toMatchObject({ status: "finished", live: null });
@@ -178,6 +190,21 @@ describe("matchInsight — time on court in the whole draw", () => {
   it("a first-round match still to come has nothing to say: nobody has played", () => {
     expect(court("0-0", { status: "scheduled", winner: null, score: null, durationSec: null })).toBeNull();
     expect(court("0-0", { status: "notstarted", winner: null, score: null, durationSec: null })).toBeNull();
+  });
+  it("a walkover adds nothing, whatever a feed sent along: no set minutes on its card, no time on anyone's line", () => {
+    const walked = structuredClone(s), a = feeder("1-0", "p1"), b = feeder("1-0", "p2");
+    // the feeder of one side, recorded as a walkover with a length and set minutes still on it
+    walked.matches[a.id] = { ...walked.matches[a.id], status: "walkover", durationSec: 5000, setSec: [2500, 2500], wasSuspended: false };
+    const own = matchInsight(walked, walked.matches[a.id], 0);
+    expect(own).toMatchObject({ status: "walkover", score: null, durationSec: null, setSec: null, courtTime: null });
+    // the next match's line counts the time that was played and nothing of the walkover
+    expect(court("1-0", {}, walked)).toEqual({
+      before: false, p1: { sec: sec("1-0"), provisional: false }, p2: { sec: b.durationSec! + sec("1-0"), provisional: false },
+    });
+    // a retirement with the same on it was played: its minutes stand
+    walked.matches[a.id] = { ...walked.matches[a.id], status: "retired" };
+    expect(matchInsight(walked, walked.matches[a.id], 0)).toMatchObject({ durationSec: 5000, setSec: walked.matches[a.id].score!.length === 2 ? [2500, 2500] : null });
+    expect(court("1-0", {}, walked)!.p1).toEqual({ sec: 5000 + sec("1-0"), provisional: false });
   });
   it("leaves out a side with no time: one who came through on a walkover, or a slot nobody holds", () => {
     const upcoming = { status: "scheduled", winner: null, score: null, durationSec: null } as const;
