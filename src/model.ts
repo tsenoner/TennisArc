@@ -24,8 +24,13 @@ export const isInProgress = (status: MatchStatus): boolean =>
 export const isUpcoming = (status: MatchStatus): boolean =>
   status === "scheduled" || status === "notstarted";
 
-/** The statuses with a result and court time: played out, or stopped by a retirement after some play. */
+/** The statuses with a result and court time: played out, or stopped by a retirement after some play. A bye
+ *  is neither played, nor in progress, nor upcoming: all three helpers say no to it. */
 export const isPlayed = (status: MatchStatus): boolean => status === "finished" || status === "retired";
+
+/** A slot that is no match: one player, nobody to play (see MatchStatus). Everything that counts matches,
+ *  wins, sets or time asks here first, because a bye carries a `winner` like a result does. */
+export const isBye = (m: Pick<Match, "status">): boolean => m.status === "bye";
 
 /** The statuses whose scheduled stamp is worth DISPLAYING: the not-yet-played ones, plus a
  *  suspended match — paused mid-play, its stamp rewritten to the resume slot. Deliberately wider
@@ -184,15 +189,19 @@ export interface Match {
   stats: MatchStats | null;
 }
 
-/** The decided winner's playerId, or null while the match is undecided. */
+/** The decided winner's playerId, or null while the match is undecided. A bye's is whoever it holds, on
+ *  either side and whatever a source wrote (or left out) as its `winner`: that player goes through. */
 export function winnerId(m: Match): string | null {
+  if (isBye(m)) return m.p1 ?? m.p2;
   if (m.winner === "p1") return m.p1;
   if (m.winner === "p2") return m.p2;
   return null;
 }
 
-/** The decided loser's playerId, or null while the match is undecided. */
+/** The decided loser's playerId, or null while the match is undecided. A bye has no loser, whatever a
+ *  source wrote on its other side: asked here once, so no caller has to remember it. */
 export function loserId(m: Match): string | null {
+  if (isBye(m)) return null;
   if (m.winner === "p1") return m.p2;
   if (m.winner === "p2") return m.p1;
   return null;

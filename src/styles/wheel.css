@@ -18,6 +18,14 @@
    the dashed line is what draws the slot. */
 .arc.projected { stroke: var(--pending-line); stroke-width: 1px; stroke-dasharray: 3 3; vector-effect: non-scaling-stroke; }
 
+/* A bye's empty line: nobody was drawn on it, and nobody will be. An open slot is NEUTRAL inside a dashed
+   line; this has no fill at all, only a hairline, and the word "Bye" where it fits. Nothing is painted, so it
+   is told to take the pointer all the same: a press on it is a press on the player beside it. */
+.arc.bye { fill: none; stroke: var(--line); stroke-width: 1px; vector-effect: non-scaling-stroke; pointer-events: all; }
+/* (said for a lit wheel too, so that the word keeps its quiet ink while a path is lit: the rule that gives a
+   lit wheel's other labels the page's ink would give it theirs) */
+.arc-label.arc-bye-word, .sunburst.arc-dim-mode .arc-label.arc-bye-word:not(.arc-hl) { fill: var(--dim); stroke: none; font-weight: 500; }
+
 /* In play: a ball-yellow edge, still and solid, over the arc's own colour. Yellow can't be seen against a
    light page or a pale step, so it sits in a dark casing: the arc carries the wide dark stroke and the
    hatch overlay (renderSunburst paints a second path with the same shape right after a live arc) carries

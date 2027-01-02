@@ -1,6 +1,7 @@
 // The wheel itself, as one self-contained SVG string, drawn in real pixels: a size of 11 is 11px on screen.
 import { arc as d3arc } from "d3-shape";
 import type { Ink } from "../color";
+import { BYE_SLOT } from "../derive/insight";
 import type { ArcSched } from "../derive/schedule";
 import { isTick, type LayoutArc } from "../layout";
 import { emitArcLabel, fitText, fontAttrs, MIN_FONT, type Forms, type LabelSink } from "./arc-label";
@@ -58,6 +59,9 @@ const lastWordApart = (t: string): string[] => {
 /** A tag from richest to shortest: day, date and time; day and time; the two on a line each; the day. */
 const schedForms = (st: ArcSched): Forms => [[st.full], [st.base], lastWordApart(st.base), [st.short]];
 
+/** What a bye's empty line says. One form: a word that doesn't fit is left out, never cut. */
+const BYE_FORMS: Forms = [[BYE_SLOT]];
+
 /** A round's name at 12 o'clock, where the wheel opens for it. `minor` rings are bands of ticks: they are
  *  named only where that doesn't crowd a ring of names. */
 export interface RingLabel { y: number; label: string; minor?: boolean; }
@@ -104,6 +108,14 @@ export function renderSunburst(
     .map((a) => {
       const d = arcGen(a) ?? "";
       const tick = isTick(a);
+      if (a.bye) {
+        // The empty line of a bye. Nobody was drawn on it and nobody will be, so it is no slot to fill: no
+        // colour of any lens, no name, no flag, only an outline (.arc.bye) and the word a draw sheet prints
+        // there, where it fits. A press on it is a press on the player who goes through beside it (data-bye).
+        if (!tick && labels) emitArcLabel(out, a, BYE_FORMS, " arc-bye-word");
+        return `<path class="arc bye${tick ? " tick" : ""}" d="${d}" fill="none" data-action="inspect" data-id="${a.id}" ` +
+          `data-match="${a.opens}" data-occupant="" data-bye="${escapeHtml(a.bye)}"></path>`;
+      }
       const out_ = !a.projected && !!a.occupant && !!eliminated?.has(a.occupant);
       // Arc emphasis tiers (all presentation): .projected = not decided yet (dashed);
       // .live = match in progress (coloured by its current time, transparent + a static hatch overlay
@@ -163,9 +175,12 @@ export function renderSunburst(
   // The final's slot reaches screen readers the same way live-ness does: as accessible-name text
   // (SVG <text> inside role="img" is presentational to AT).
   const schedNote = centerSched ? ` — final ${centerSched}` : "";
+  // a draw smaller than its sheet: said once here, since an empty line has no text of its own for a reader
+  const byes = arcs.filter((a) => a.bye).length;
+  const byeNote = byes ? ` — ${byes} ${byes === 1 ? "bye" : "byes"} in the first round` : "";
   return (
     `<svg viewBox="0 0 ${size} ${size}" preserveAspectRatio="xMidYMid meet" font-family="${WHEEL_FONT}" font-weight="${WHEEL_WEIGHT}" ` +
-    `role="img" aria-label="Tournament bracket sunburst${liveNote}${schedNote}">` +
+    `role="img" aria-label="Tournament bracket sunburst${liveNote}${schedNote}${byeNote}">` +
     `<g transform="translate(${c},${c})">` +
     `<defs>${out.defs.join("")}</defs>${paths}${OUTLINE}${out.texts.join("")}${ringTexts}</g></svg>`
   );

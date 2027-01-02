@@ -1,6 +1,6 @@
 // One match, explained: the score, the ratings' favourite, and what stood out — for the match card.
 import {
-  isInProgress, isPlaceholderPlayer, isPlayed, isUpcoming, otherSide, setTiebreak, setWinner, winnerId,
+  isBye, isInProgress, isPlaceholderPlayer, isPlayed, isUpcoming, otherSide, setTiebreak, setWinner, winnerId,
   type EntryType, type Match, type MatchStatus, type Player, type SetScore, type Side, type Snapshot,
 } from "../model";
 import { eloFavourite, surname } from "./player";
@@ -31,6 +31,8 @@ export function knownPlayer(s: Snapshot, id: string | null | undefined): Player 
 
 /** What a slot reads when nothing is known about who will fill it. */
 export const OPEN_SLOT = "To be decided";
+/** What the empty side of a bye reads: nobody will fill it. */
+export const BYE_SLOT = "Bye";
 
 /** The match whose winner comes into `side` of `m`. A match's feeders are the matches that name it as their
  *  next, in slot order: the first feeds player 1, the second player 2. (A lone feeder goes by its slot.) */
@@ -43,6 +45,7 @@ function feeder(s: Snapshot, m: Match, side: Side): Match | undefined {
  *  Zverev v Fritz", "Winner of Zverev v to be decided", or only "To be decided". The match card and a
  *  player's road both read it here, so they say the same. */
 export function openSlotName(s: Snapshot, m: Match, side: Side): string {
+  if (isBye(m)) return BYE_SLOT;
   const from = feeder(s, m, side);
   const names = [from?.p1, from?.p2].map((id) => knownPlayer(s, id)).filter((p) => p !== null).map((p) => surname(p));
   return names.length ? `Winner of ${names[0]} v ${names[1] ?? "to be decided"}` : OPEN_SLOT;
@@ -60,7 +63,8 @@ export function fromSide(s: Snapshot, m: Match, playerId: string | null, nowSec:
   const me: Side = playerId && m.p2 === playerId ? "p2" : "p1";
   return {
     rival: (playerId && knownPlayer(s, m[otherSide(me)])) || undefined,
-    won: winnerId(m) === null ? null : m.winner === me,
+    // a bye is nobody's win: it is not undecided either, so ask isBye before reading `won` as a result
+    won: winnerId(m) === null || isBye(m) ? null : m.winner === me,
     score: scoreLine(withoutPlay(m).score, me),
     slot: scheduledInfo(m, nowSec, s.tournament.slam),
   };
@@ -134,7 +138,9 @@ function courtTimes(s: Snapshot, m: Match, status: MatchStatus): MatchInsight["c
  *  by the signature, not by caller discipline — a defaulted Date.now() here would let a second,
  *  drifting clock sneak into a render pass unnoticed. */
 export function matchInsight(s: Snapshot, match: Match, nowSec: number): MatchInsight {
-  const m = withoutPlay(match);
+  // Nobody won a bye and nothing was played in it, whatever a feed wrote beside it: read as such, it has
+  // no favourite (one player), no badge (no sets, no time) and no court time (countsTime leaves it out).
+  const m = isBye(match) ? { ...match, winner: null, score: null, durationSec: null } : withoutPlay(match);
   const surface = s.tournament.surface;
   const badges: string[] = [];
   const favourite = eloFavourite(s.players[m.p1 ?? ""], s.players[m.p2 ?? ""], surface);

@@ -1,6 +1,6 @@
 // One draw, start to finish: app state + snapshot → the HTML of each page region, plus what the hover layer
 // needs to name people on the wheel. Pure — createApp swaps the results in and owns every side effect.
-import { colorScale } from "./color";
+import { colorScale, timeBandsOf } from "./color";
 import { ARCHIVED_INDEX, drawKey, isArchivedView, isFinishedView, isLiveView, type AppState } from "./controllers/state";
 import {
   buildSunburst, labelAnchors, matchNodeId, nodeAt, parentId, quarterOwners, roundAbbrev, sectionName, sectionOf, siblingId, type SunNode,
@@ -14,7 +14,7 @@ import {
 import { sofascoreMatchUrl } from "./deeplink";
 import { flagAssetUrl } from "./flags";
 import { isTick, layout, type LayoutArc } from "./layout";
-import type { Match, Snapshot } from "./model";
+import { isBye, winnerId, type Match, type Snapshot } from "./model";
 import { renderControls, renderLegend, renderLensBar } from "./render/controls";
 import { icon, NEW_TAB } from "./render/html";
 import { renderMatchCard } from "./render/match";
@@ -37,6 +37,7 @@ export interface View { title: string; regions: Record<Region, string>; card: Ca
  *  on-arc tags always agree. `wheelPx` is the side of the square the wheel is drawn in, as it is on screen. */
 export function renderView(state: AppState, snap: Snapshot, nowMs: number, wheelPx: number): View {
   const nowSec = Math.floor(nowMs / 1000);
+  state = byeAsPlayer(state, snap);
   const time = timeOnCourt(snap);
   const tree = buildSunburst(snap);
   const arcs = layout(tree, wheelPx / 2 - 2, state.focusId); // 2px: room for the selected match's outline (.arc-sel)
@@ -58,12 +59,19 @@ export function renderView(state: AppState, snap: Snapshot, nowMs: number, wheel
       card: match ? matchCard(state.focusId, snap, tree, match, nowSec)
         : pinned ? renderPlayerCard(snap, pinned, time.get(pinned), nowSec) : "",
       list: listLead(state, snap, nowSec) + renderQualifyingPanel(snap, state.qualifyingOpen, pinned) +
-        renderLegend(state.colorDim, state.seedSort, arcs.some(color.pending), snap.tour, state.timeMode) +
+        renderLegend(state.colorDim, state.seedSort, arcs.some(color.pending), timeBandsOf(snap), state.timeMode) +
         lensList(state, snap, time, pinned),
       foot: renderFooter(state, snap, nowMs),
     },
     card: { snap, tree, nowSec, pinned, match, lens: state.colorDim, outline: outlineOf(tree, match) },
   };
+}
+
+/** A bye is no match to put on a card: whoever asks for one (a link, a press) gets the player it lets through,
+ *  unless a player is picked already. */
+function byeAsPlayer(state: AppState, snap: Snapshot): AppState {
+  const picked = state.selected && snap.matches[state.selected.matchId];
+  return picked && isBye(picked) ? { ...state, selected: undefined, pinnedId: state.pinnedId ?? winnerId(picked) ?? undefined } : state;
 }
 
 /** A match on the wheel is its two players, side by side in its round's ring: their arcs. */
@@ -148,6 +156,9 @@ function freshnessLabel(state: AppState, snap: Snapshot, nowMs: number): string 
   return `Updated ${updatedAt(at, nowMs)}${stale ? ", may be out of date" : ""}`;
 }
 
+/** What a draw whose line order was reconstructed says about itself (Snapshot.tournament.drawOrder). */
+export const DRAW_ORDER_NOTE = "Line order rebuilt from results: every matchup is exact, the positions on the sheet are reconstructed.";
+
 /** What the page has to own up to, in words, above the chip: the data host didn't answer and this is the
  *  copy that ships with the site; or the live feed stopped answering and a live draw is showing the
  *  half-hourly scores. The first covers the second. Nothing to say → "". */
@@ -171,7 +182,10 @@ export function renderFooter(state: AppState, snap: Snapshot, nowMs: number): st
     ? `<button class="status-refresh" data-action="refresh" title="Refresh now"><span class="status-label">${freshnessLabel(state, snap, nowMs)}</span>${icon("refresh")}</button>`
     : `<p class="status-final">Final results${Number.isFinite(at) ? `, as of ${fullDate(at)}` : ""}</p>`;
   // CC BY-NC-SA: historical durations + ELO + birthdates come from Jeff Sackmann's data
-  return statusNotice(state, snap) + chip + `<p class="credits">Match times and ratings from <a href="https://www.tennisabstract.com/" ${NEW_TAB}>Tennis Abstract</a>, ` +
+  // Said once, where the sources are: the order of the lines is a reconstruction, the matches are not.
+  const order = snap.tournament.drawOrder === "rebuilt"
+    ? `<p class="credits draw-order">${DRAW_ORDER_NOTE}</p>` : "";
+  return statusNotice(state, snap) + chip + order + `<p class="credits">Match times and ratings from <a href="https://www.tennisabstract.com/" ${NEW_TAB}>Tennis Abstract</a>, ` +
     `live scores from <a href="https://www.flashscore.com/" ${NEW_TAB}>Flashscore</a>. ` +
     `<a href="https://github.com/tsenoner/TennisArc/issues" ${NEW_TAB}>Report a problem</a></p>`;
 }

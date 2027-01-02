@@ -41,6 +41,7 @@ export function matchState(ins: MatchInsight, nowSec: number): string {
         ? `Suspended, resumes ${slotWords(ins.scheduled.start, nowSec).replace(/^Today /, "").replace(/^Tomorrow/, "tomorrow")}`
         : "Suspended";
     case "walkover": return "Walkover";
+    case "bye": return "Bye, no match";
     case "retired": return `Retired${took}`;
     case "finished": return ins.winner ? `Final score${took}` : "Finished, result not known";
     default: return ins.scheduled ? slotWords(ins.scheduled.start, nowSec) : "Not scheduled yet";

@@ -10,7 +10,7 @@ import { createSearch } from "./controllers/search";
 import { createShare } from "./controllers/share";
 import { ARCHIVED_INDEX, currentSnap, drawKey, initialState, shownSnap, type Selection } from "./controllers/state";
 import { whileVisible } from "./controllers/timers";
-import { ancestorId, matchNodeId, nodeAt, parentId, sectionOf } from "./derive/bracket";
+import { ancestorId, matchNodeId, nodeAt, opensBye, parentId, sectionOf } from "./derive/bracket";
 import { nationOf } from "./derive/player";
 import { msToNextSchedChange } from "./derive/schedule";
 import type { SeedSort, TimeMode } from "./derive/standings";
@@ -318,9 +318,12 @@ export function createApp(root: HTMLElement): () => void {
       state.selected = undefined; state.pinnedId = undefined;
       nav.setFocus(ancestorId(id, (nodeAt(shown!.tree, state.focusId ?? "")?.depth ?? 0) + 2));
     }
+    // A bye is no match: its empty line (data-bye) and the arc of the player it lets through both pick the
+    // player, and no card of a match opens.
+    const bye = !tick && !!shown && opensBye(shown.snap, { opens: match });
     // An arc nobody has won yet is drawn for the ratings' favourite, and a guess is nobody to pick, on any
     // lens: the card opens on the match, and neither a path nor a nation lights as if its player were there.
-    const picked = nodeAt(shown!.tree, id)?.projected ? undefined : occupant || undefined;
+    const picked = el.dataset.bye || (nodeAt(shown!.tree, id)?.projected ? undefined : occupant || undefined);
     if (state.colorDim === "country") {
       // The Nations lens lights a nation instead of one player's path. A player with no known country
       // selects their "—" row.
@@ -328,7 +331,8 @@ export function createApp(root: HTMLElement): () => void {
       if (p) state.selectedCountry = nationOf(p.country);
       state.pinnedId = undefined;
     } else state.pinnedId = picked;
-    if (tick) draw();
+    if (bye) state.selected = undefined;
+    if (tick || bye) draw();
     else select({ matchId: match, nodeId: id });
   }
 

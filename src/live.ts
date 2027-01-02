@@ -1,8 +1,8 @@
-import { isPlaceholderPlayer } from "./model";
+import { bestOfSets, isPlaceholderPlayer } from "./model";
 import type { CurrentGame, LiveRecord, Match, SetScore, Snapshot, Tour } from "./model";
 import { tryFetch } from "./api";
 import { flashNameMatch, parseFlashName, parseFullName } from "./names";
-import { bestOfForTour, isTiebreak, setsToWin } from "./points";
+import { isTiebreak, setsToWin } from "./points";
 
 /** Fetch the same-origin live overlay for a view. Null on any failure (dev server has no function,
  *  network error, non-JSON, or an answer that names an `upstream` failure) → the caller applies no
@@ -92,7 +92,7 @@ export function joinLive(
   };
   const pairs = Object.values(snap.matches).filter((m) => m.p1 && m.p2);
 
-  const toWin = setsToWin(bestOfForTour(snap.tour));
+  const toWin = setsToWin(bestOfSets(snap));
   const out: Record<string, Partial<Match>> = {};
   const unjoined: UnjoinedRecord[] = [];
   for (const r of records) {
