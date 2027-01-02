@@ -40,9 +40,11 @@ button.mc-name { align-self: stretch; }
 .mc-set { min-width: 26px; padding: 0 0 0 10px; text-align: right; font-size: 20px; color: var(--dim); }
 .mc-set.won { color: var(--text); font-weight: 700; }
 .mc-set sup { font-size: 11px; font-weight: 500; vertical-align: 7px; line-height: 0; }
-/* how long each set took, under its games: a line to look up, so it is small and dim and no taller than its text */
+/* how long each set took, under its games: a line to look up, so it is small and dim and no taller than its
+   text. The row may never make a column wider, or the two names would pay for it: its figures are minutes
+   alone ("64"), and they have the whole of their column, the room between two sets included. */
 .mc-times th, .mc-times td { padding: 5px 0; color: var(--dim); font-size: var(--fs-xs); font-weight: 500; }
-.mc-times td { padding-left: 10px; text-align: right; line-height: 1.25; white-space: nowrap; }
+.mc-times td { text-align: right; line-height: 1.25; white-space: nowrap; }
 .mc-won .mc-name { font-weight: 800; }
 /* the loser recedes twice over: dimmer, and no longer bold (the winner has the weight and the tick) */
 .mc-lost .mc-name { color: var(--dim); font-weight: 400; }
@@ -52,14 +54,12 @@ button.mc-name { align-self: stretch; }
   text-align: center; font-size: var(--fs-m); font-weight: 700; }
 .mc-chip { margin-right: 8px; color: var(--live-text); font-size: var(--fs-xs); font-weight: 700; }
 /* A card as narrow as a phone: the sets close up, and "break point" sits over the points instead of
-   beside them, so the names keep the room. A set of an hour or more breaks its time in two there ("1h"
-   over "05m"): on one line, five of them would take the width the two names need. */
+   beside them, so the names keep the room. */
 .match-card { container-type: inline-size; }
 @container (max-width: 420px) {
   .mc-who { gap: 6px; }
   .mc-name { font-size: 15px; }
   .mc-set { min-width: 20px; padding-left: 6px; }
-  .mc-times td { padding-left: 6px; white-space: normal; }
   .mc-game { padding-left: 8px; }
   .mc-chip:not([hidden]) { display: block; margin: 0 0 2px; font-size: 11px; line-height: 1; }
 }

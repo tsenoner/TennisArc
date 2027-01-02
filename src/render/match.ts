@@ -99,9 +99,12 @@ function playerRow(ins: MatchInsight, side: Side): string {
 }
 
 /** How long each set took, under its column: a third row of the scoreboard, headed by what it holds, so a
- *  screen reader says "Time" before the figures as it says a player's name before their games. */
+ *  screen reader says "Minutes" before the figures as it says a player's name before their games. Whole
+ *  minutes and nothing beside them, with the unit in the heading: two digits are no wider than a set's
+ *  games, so the row makes no column wider and takes no room from the two names. (Written as "1h 04m" it
+ *  took up to 12px a set, and names that fitted without the row were cut.) */
 const timeRow = (ins: MatchInsight): string => (ins.setSec
-  ? `<tr class="mc-times"><th scope="row">Time</th>${ins.setSec.map((sec) => `<td>${spoken(sec)}</td>`).join("")}</tr>` : "");
+  ? `<tr class="mc-times"><th scope="row">Minutes</th>${ins.setSec.map((sec) => `<td>${Math.round(sec / 60)}</td>`).join("")}</tr>` : "");
 
 /** Where the match stands in each player's tournament: their time on court in the whole draw, through
  *  this match, or before it while it is still to come. The match's own length is in the state above; this

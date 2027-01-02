@@ -261,11 +261,12 @@ describe("renderMatchCard — a player who isn't known yet", () => {
 
 describe("renderMatchCard — how long each set took", () => {
   const times = (el: Element) => el.querySelector(".mc-times");
-  it("is a third row of the scoreboard: headed 'Time', one figure under each set, hours only from an hour up", () => {
+  it("is a third row of the scoreboard: headed 'Minutes', one figure under each set, in whole minutes", () => {
     const row = times(card({ setSec: [2280, 3720, 3600] }))!;
     expect(rows(row.closest("table")!)).toHaveLength(3);
-    expect(row.querySelector('th[scope="row"]')!.textContent).toBe("Time");
-    expect([...row.querySelectorAll("td")].map((c) => c.textContent)).toEqual(["38m", "1h 02m", "1h"]);
+    expect(row.querySelector('th[scope="row"]')!.textContent).toBe("Minutes");
+    // digits alone, the unit is in the heading: a figure must be no wider than a set's games (card.css)
+    expect([...row.querySelectorAll("td")].map((c) => c.innerHTML)).toEqual(["38", "62", "60"]);
     // the player rows are as they were: the figures are no set of anybody's
     expect(sets(row.closest("table")!)).toEqual([["4", "7*", "6*"], ["6*", "6<sup>5</sup>", "3"], []]);
   });
