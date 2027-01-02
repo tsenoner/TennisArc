@@ -50,9 +50,22 @@ export class HttpError extends Error {
   constructor(readonly status: number, message: string) { super(message); }
 }
 
-/** GET a text file, throwing an HttpError (`<what> HTTP <status> for <who>`) on any non-2xx answer. */
-export async function fetchText(url: string, what: string, who: string): Promise<string> {
-  const res = await fetch(url, { headers: { "User-Agent": "Mozilla/5.0 TennisArc/1.0" } });
+/** A tour-season's results CSV on TML, both tours: the file the tour events (1000/500/250) are built from.
+ *  Not `matchesUrl`: that one follows PROVIDER, which keeps the women on Sackmann for the slam backfills. */
+export const tourResultsUrl = (tour: Tour, year: number): string =>
+  `${TML_BASE}/${year}${tour === "WTA" ? "_wta" : ""}.csv`;
+/** The events still being played, which the season file may not hold yet. */
+export const tourOngoingUrl = (tour: Tour): string =>
+  `${TML_BASE}/${tour === "WTA" ? "wta_" : ""}ongoing_tourneys.csv`;
+
+/** GET a text file, throwing an HttpError (`<what> HTTP <status> for <who>`) on any non-2xx answer.
+ *  `timeoutMs` bounds the whole request for a caller that runs unattended (the default waits as long as
+ *  the host does, which is what the backfills have always done). */
+export async function fetchText(url: string, what: string, who: string, timeoutMs?: number): Promise<string> {
+  const res = await fetch(url, {
+    headers: { "User-Agent": "Mozilla/5.0 TennisArc/1.0" },
+    ...(timeoutMs && { signal: AbortSignal.timeout(timeoutMs) }),
+  });
   if (!res.ok) throw new HttpError(res.status, `${what} HTTP ${res.status} for ${who}`);
   return res.text();
 }

@@ -47,6 +47,17 @@ describe("check-manifest.sh", () => {
     expect(r.stdout).toContain("2 slams");
   });
 
+  it("counts a tour event's snapshot like any other, and names one the manifest lacks", async () => {
+    // the 1000 / 500 / 250 events (ingest/tour.ts) sit beside the slams under their own slugs
+    await snapshots("atp-wimbledon.json", "atp-indian-wells.json", "wta-s-hertogenbosch.json", "atp-adelaide-2.json");
+    await manifest("ATP/2026/wimbledon", "ATP/2026/indian-wells", "WTA/2026/s-hertogenbosch", "ATP/2026/adelaide-2");
+    expect(run().stdout).toContain("4 slams");
+    await manifest("ATP/2026/wimbledon", "ATP/2026/indian-wells", "ATP/2026/adelaide-2");
+    const r = run();
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain("on disk but not in the manifest: WTA/2026/s-hertogenbosch");
+  });
+
   it("names the slam that is on disk but missing from the manifest", async () => {
     await snapshots("atp-wimbledon.json", "wta-wimbledon.json");
     await manifest("ATP/2026/wimbledon");

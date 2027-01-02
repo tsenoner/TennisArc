@@ -4,7 +4,7 @@ import { TOURNEY } from "../src/names";
 import { applyHistoricalElo, computeRatingsAsOfSorted } from "./historical-elo";
 import { loadEloRows, type EloMatchRow } from "./elo-rows";
 import { ELO_CONFIG } from "./elo-config";
-import { DATA_DIR, listSnapshots, readSnapshot, writeSnapshot, yearArgs } from "./snapshots";
+import { builtFromResults, DATA_DIR, listSnapshots, readSnapshot, writeSnapshot, yearArgs } from "./snapshots";
 
 // Recompute surface-aware historical Elo for every on-disk snapshot, frozen at each slam's own start
 // date, from Jeff Sackmann's FULL match history (every event per tour, not just slams). The only
@@ -48,8 +48,12 @@ async function main(): Promise<void> {
     return r;
   };
 
+  let tourEvents = 0;
   for (const file of files) {
     const snap = await readSnapshot(file);
+    // A tour event is not frozen here: the cutoff is found by a slam's name, and its Elo is a later piece
+    // of work (#203). Skipped before the history is loaded, so a season of them costs no download.
+    if (builtFromResults(snap)) { tourEvents++; continue; }
     const rows = await rowsFor(snap.tour);
 
     const cutoff = slamCutoff(rows, snap.tournament.slam, snap.tournament.year);
@@ -71,6 +75,7 @@ async function main(): Promise<void> {
     await writeSnapshot(file, snap);
     console.log(`${file}: cutoff=${cutoff} matched=${matched}/${matched + unmatched.length}`);
   }
+  if (tourEvents) console.log(`${tourEvents} tour events skipped (their Elo stays as built: null)`);
 }
 
 runMain(import.meta.url, main);

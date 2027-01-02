@@ -1,6 +1,6 @@
 import type { Tour } from "../src/model";
 import { applyDurations, parseMatchesCsv } from "./durations";
-import { DATA_DIR, listSnapshots, readSnapshot, writeSnapshot, yearArgs } from "./snapshots";
+import { builtFromResults, DATA_DIR, listSnapshots, readSnapshot, writeSnapshot, yearArgs } from "./snapshots";
 import { fetchMatchesCsv } from "./sources";
 
 // Re-source every on-disk snapshot's match durations from the Sackmann-schema CSVs (see durations.ts
@@ -25,14 +25,19 @@ function matchesCsv(tour: Tour, year: number): Promise<string | null> {
 }
 
 async function main(): Promise<void> {
+  let tourEvents = 0;
   for (const file of await listSnapshots(DATA_DIR, yearArgs())) {
     const snap = await readSnapshot(file);
+    // A tour event was built from these same files, minutes included: there is nothing to re-source, and
+    // no name list to find its rows by (parseMatchesCsv knows the four slams).
+    if (builtFromResults(snap)) { tourEvents++; continue; }
     const { slam, year } = snap.tournament;
     const csv = await matchesCsv(snap.tour, year);
     const s = applyDurations(snap.matches, snap.players, csv ? parseMatchesCsv(csv, slam) : []);
     await writeSnapshot(file, snap);
     console.log(`${file}: csv=${s.fromCsv} kept=${s.keptLocal} dropped=${s.dropped} none=${s.unmatched}`);
   }
+  if (tourEvents) console.log(`${tourEvents} tour events left as built (their durations come from the result files)`);
 }
 
 main().catch((err) => { console.error(err); process.exitCode = 1; });
