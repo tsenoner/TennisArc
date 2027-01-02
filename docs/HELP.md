@@ -125,6 +125,12 @@ The larger the Elo gap the favourite lost from, the bigger the surprise.
   (quarterfinal) **→ SF** (semifinal) **→ F** (final) **→ W** (champion).
 - **Bye** — a free pass past a first-round match, usually granted to top seeds.
 - **Qualifying** — pre-tournament rounds that decide the final main-draw places.
+- **Letters after a name (Q, WC, LL …)** — the letters after an unseeded player's name say how they got into the
+  draw: **Q** came through qualifying, **WC** is a wild card (an invitation), **LL** a
+  lucky loser (lost in the last qualifying round, then took the place of a player who
+  withdrew), **PR** a protected ranking (back from a long injury), **SE** a special
+  exempt and **ALT** an alternate. A player with no letters and no seed got in on their
+  ranking.
 - **Tour level** — the main tour spans the **Grand Slams** (the four majors) and the
   season-ending **Tour Finals** at the top, through **Masters 1000 / WTA 1000** and
   **ATP & WTA 250–500** events, plus **team events** (Davis Cup, Billie Jean King Cup).

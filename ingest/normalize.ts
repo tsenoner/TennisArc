@@ -1,5 +1,5 @@
 import type { EntryType, Match, MatchStatus, Player, Round, Snapshot, Tour } from "../src/model";
-import { PLACEHOLDER_TEAM_NAME, isUpcoming } from "../src/model";
+import { ENTRY_WORDS, PLACEHOLDER_TEAM_NAME, isUpcoming } from "../src/model";
 
 export interface TournamentMeta {
   tour: Tour; slam: string; name: string; year: number; surface: string;
@@ -17,12 +17,13 @@ interface SofaBlock {
 }
 export interface SofaCuptrees { cupTrees: { rounds: { description: string; blocks: SofaBlock[] }[] }[] }
 
-const ENTRY_TYPES = new Set(["Q", "WC", "LL", "PR"]);
-
 function parseSeed(teamSeed?: string): { seed: number | null; entry: EntryType } {
-  if (!teamSeed) return { seed: null, entry: null };
-  if (/^\d+$/.test(teamSeed)) return { seed: Number(teamSeed), entry: null };
-  return { seed: null, entry: ENTRY_TYPES.has(teamSeed) ? (teamSeed as EntryType) : null };
+  const text = teamSeed?.trim();
+  if (!text) return { seed: null, entry: null };
+  if (/^\d+$/.test(text)) return { seed: Number(text), entry: null };
+  // The feed writes the codes of a draw sheet ("Q", "WC", "Alt"); anything else it puts there is not one.
+  const code = text.toUpperCase();
+  return { seed: null, entry: Object.hasOwn(ENTRY_WORDS, code) ? (code as EntryType) : null };
 }
 
 function blockStatus(b: SofaBlock, anyPresent: boolean): MatchStatus {

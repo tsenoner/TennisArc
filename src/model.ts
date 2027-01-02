@@ -1,6 +1,10 @@
 export type Tour = "ATP" | "WTA";
 export const otherTour = (t: Tour): Tour => (t === "ATP" ? "WTA" : "ATP");
-export type EntryType = "Q" | "WC" | "LL" | "PR" | null;
+export type EntryType = "Q" | "WC" | "LL" | "PR" | "SE" | "ALT" | null;
+/** How an unseeded player got into the draw, in words: the codes are draw-sheet shorthand a newcomer can't read. */
+export const ENTRY_WORDS: Record<NonNullable<EntryType>, string> = {
+  Q: "qualifier", WC: "wild card", LL: "lucky loser", PR: "protected ranking", SE: "special exempt", ALT: "alternate",
+};
 export type MatchStatus =
   | "notstarted" | "scheduled" | "live" | "suspended" | "finished" | "retired" | "walkover";
 

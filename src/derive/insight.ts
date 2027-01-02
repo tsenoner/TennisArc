@@ -1,7 +1,7 @@
 // One match, explained: the score, the ratings' favourite, and what stood out — for the match card.
 import {
   isInProgress, isPlayed, isUpcoming, otherSide, setTiebreak, setWinner, winnerId,
-  type Match, type MatchStatus, type Player, type SetScore, type Side, type Snapshot,
+  type EntryType, type Match, type MatchStatus, type Player, type SetScore, type Side, type Snapshot,
 } from "../model";
 import { eloFavourite, surname } from "./player";
 import { scheduledInfo, type ScheduledInfo } from "./schedule";
@@ -63,7 +63,7 @@ export function fromSide(s: Snapshot, m: Match, playerId: string | null, nowSec:
  *  comes from (openSlotName), never a stand-in's code. */
 export interface InsightSide {
   id: string | null; name: string; country: string;
-  seed: number | null;
+  seed: number | null; entry: EntryType;
   /** The family name alone, for where the whole name has no room; the same as `name` for an open slot. */
   short: string;
 }
@@ -95,9 +95,9 @@ export interface MatchInsight {
 
 function insightSide(s: Snapshot, m: Match, side: Side): InsightSide {
   const p = knownPlayer(s, m[side]);
-  if (p) return { id: m[side], name: p.name, short: surname(p), country: p.country, seed: p.seed };
+  if (p) return { id: m[side], name: p.name, short: surname(p), country: p.country, seed: p.seed, entry: p.entry };
   const name = openSlotName(s, m, side);
-  return { id: null, name, short: name, country: "", seed: null };
+  return { id: null, name, short: name, country: "", seed: null, entry: null };
 }
 
 /** The sets' times, for a match that was played and has one for every set on the board: see

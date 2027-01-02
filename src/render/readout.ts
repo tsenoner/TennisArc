@@ -4,8 +4,8 @@ import { fromSide, openSlotName } from "../derive/insight";
 import { birthFacts, surfaceElo, surname, surnameOf } from "../derive/player";
 import { formatScheduled } from "../derive/schedule";
 import type { PlayerTime } from "../derive/standings";
-import { isInProgress, isPlayed, isUpcoming, type Match, type Snapshot } from "../model";
-import { cardHead, escapeHtml, flagImg, formatDuration, seedTag } from "./html";
+import { ENTRY_WORDS, isInProgress, isPlayed, isUpcoming, type Match, type Snapshot } from "../model";
+import { cardHead, escapeHtml, flagImg, formatDuration, seedTag, sentence } from "./html";
 import { SHARE_BUTTON, SHARE_NOTE } from "./share";
 
 /** Everything the hover layer needs to name anyone on the wheel, fixed when the wheel is drawn. */
@@ -47,7 +47,7 @@ export function renderTip({ snap, tree, nowSec }: CardModel, arcId: string): str
     const title = a && b ? `${a} – ${b}` : a || b ? `${a || b} – to be decided` : "To be decided";
     return `<b>${escapeHtml(title)}</b>` + lines(matchLines(snap, m, null, nowSec));
   }
-  return `<b>${flagImg(p.country, 11)} ${escapeHtml(p.name)}${seedTag(p.seed)}</b>` + lines(matchLines(snap, m, p.id, nowSec));
+  return `<b>${flagImg(p.country, 11)} ${escapeHtml(p.name)}${seedTag(p)}</b>` + lines(matchLines(snap, m, p.id, nowSec));
 }
 
 /** The pinned player: who they are, then their road through the draw — each row opens that match. */
@@ -57,6 +57,7 @@ export function renderPlayerCard(s: Snapshot, id: string, time: PlayerTime | und
   const elo = surfaceElo(p, s.tournament.surface);
   const facts: [string, string][] = [];
   if (p.seed != null) facts.push(["Seed", String(p.seed)]);
+  else if (p.entry) facts.push(["Entry", sentence(ENTRY_WORDS[p.entry])]);
   if (p.ranking != null) facts.push(["Ranking", String(p.ranking)]);
   if (elo != null) facts.push([`${s.tournament.surface} Elo`, String(Math.round(elo))]);
   if (time?.sec) facts.push(["On court", formatDuration(time.sec) + (time.provisional ? "*" : "")]);
@@ -80,7 +81,7 @@ export function renderPlayerCard(s: Snapshot, id: string, time: PlayerTime | und
         ? `<span class="road-time"><span class="sr-only">in </span>${formatDuration(m.durationSec)}${m.durationProvisional ? "*" : ""}</span>` : "";
       return `<li><button class="road${won ? " won" : ""}" data-action="open-match" data-match="${escapeHtml(m.id)}">` +
         `<span class="road-rd">${escapeHtml(roundAbbrev(m.roundIndex, s.rounds))}</span>` +
-        `<span class="road-who${rival ? "" : " open"}">${how ? `<span class="sr-only">${how}</span>` : ""}${flagImg(rival?.country ?? "", 10)} ${escapeHtml(who)}${seedTag(rival?.seed)}</span>` +
+        `<span class="road-who${rival ? "" : " open"}">${how ? `<span class="sr-only">${how}</span>` : ""}${flagImg(rival?.country ?? "", 10)} ${escapeHtml(who)}${seedTag(rival)}</span>` +
         `<span class="road-end"><span class="road-score">${result}</span>${took}</span></button></li>`;
     }).join("");
   return (

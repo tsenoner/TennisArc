@@ -2,13 +2,13 @@
 import type { SunNode } from "../derive/bracket";
 import { countryBreakdown } from "../derive/standings";
 import { iso3to2 } from "../flags";
-import type { Match, Snapshot } from "../model";
+import type { EntryType, Match, Snapshot } from "../model";
 import { nameTokens } from "../names";
-import { escapeHtml, flagImg, icon } from "./html";
+import { escapeHtml, flagImg, icon, seedTag } from "./html";
 
 /** One suggestion. */
 export interface Hit {
-  id: string; name: string; country: string; seed: number | null;
+  id: string; name: string; country: string; seed: number | null; entry: EntryType;
   alive: boolean;                 // still in the draw
   reached: number;                // the deepest round they got to, by index; one past the last = champion
   marks: Array<[number, number]>; // the [from, to) stretches of `name` that were typed
@@ -76,7 +76,7 @@ export function findPlayers(snap: Snapshot, typed: string, limit: number): Found
       const p = snap.players[id];
       const byName = startsWords(parts, nameTokens(name));
       if (!byName && !byCountry && !(seed != null && p.seed === seed)) continue;
-      all.push({ id, name, country: p.country, seed: p.seed, alive, reached: roundReached, marks: [], byName });
+      all.push({ id, name, country: p.country, seed: p.seed, entry: p.entry, alive, reached: roundReached, marks: [], byName });
     }
   }
   const last = (n: number | null): number => n ?? 1e9; // the unseeded after every seed
@@ -155,5 +155,5 @@ export const renderOptions = (hits: Hit[], rounds: number, active: number): stri
     `<li class="find-opt${h.alive ? " in" : ""}" id="${optionId(i)}" role="option" aria-selected="${i === active}" data-player="${escapeHtml(h.id)}">` +
     `<span class="find-flag">${flagImg(h.country, 13, h.country)}</span>` +
     `<span class="find-name"><span class="nm">${markName(h.name, h.marks)}</span>` +
-    (h.seed != null ? ` <span class="seed"><span class="sr-only">seed </span>${h.seed}</span>` : "") + `</span>` +
+    seedTag(h) + `</span>` +
     `<span class="find-where">${escapeHtml(standing(h, rounds))}</span></li>`).join("");

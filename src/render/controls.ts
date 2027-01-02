@@ -4,7 +4,7 @@ import type { SeedSort, TimeMode } from "../derive/standings";
 import type { SlamIndex, Tour } from "../model";
 import { availableYears, SLAM_ORDER, slamsForYear } from "../slams";
 import type { Theme } from "../theme";
-import { escapeHtml, icon, segBtn } from "./html";
+import { escapeHtml, icon, segBtn, sentence } from "./html";
 
 const DIM_LABELS: Record<ColorDim, string> = { time: "Court time", seed: "Seeds", country: "Nations" };
 
@@ -107,4 +107,3 @@ export function renderLegend(
       : `<span class="legend-key">Tap a player or a nation to light it up</span>`;
   return `<div class="legend">${key}${pending}</div>`;
 }
-const sentence = (words: string): string => words.charAt(0).toUpperCase() + words.slice(1);
