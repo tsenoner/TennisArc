@@ -25,7 +25,7 @@ export interface AppState extends DrawRef { // year 0 = not resolved against the
   selectedCountry: string | undefined;
   qualifyingOpen: boolean;  // the list's qualifying section, folded until asked for
   theme: Theme;
-  slamMenuOpen: boolean;    // the header's draw picker (narrow screens)
+  browserOpen: boolean;     // the tournament browser, opened from the draw's title (controllers/browser.ts)
   pinnedId: string | undefined; // picked player: their path stays lit, and their card shows unless a match has it
   helpOpen: boolean;        // the Help modal (sourced from docs/HELP.md) — global overlay
   loadFailed: boolean;      // nothing renderable AND the last fetch failed → draw() shows Retry, not a spinner
@@ -43,7 +43,7 @@ export function initialState(route: Partial<Route>, theme: Theme): AppState {
     colorDim: route.view ?? "time", seedSort: route.sub ?? "seed", timeMode: route.time ?? "total", theme,
     focusId: undefined, selected: undefined,
     selectedCountry: undefined, pinnedId: undefined,
-    slamMenuOpen: false, helpOpen: false, qualifyingOpen: false,
+    browserOpen: false, helpOpen: false, qualifyingOpen: false,
     loadFailed: false, refreshing: undefined, refreshFailed: undefined,
     archived: new Set(), liveDown: undefined,
   };

@@ -47,19 +47,25 @@
             return answer;
           };
           const draw = (tour, year, slam) => get("slams/" + year + "/" + tour.toLowerCase() + "-" + slam + ".json");
-          const slams = ["australian-open", "roland-garros", "wimbledon", "us-open"];
+          const slams = { "australian-open": "01-15", "roland-garros": "05-25", wimbledon: "07-01", "us-open": "08-28" };
           const [tour = "", year = "", slam = ""] = location.pathname.split("/").filter(Boolean);
           const named = /^(atp|wta)$/i.test(tour);
-          const wanted = /^\d{4}$/.test(year) && slams.includes(slam) ? +year : 0; // a year counts only with its slam
+          const wanted = /^\d{4}$/.test(year) && /^[a-z0-9-]{2,40}$/.test(slam) ? +year : 0; // a year counts only with its event
           const index = get("index.json");
           if (named && wanted) draw(tour, wanted, slam);
           else index.then((manifest) => {
-            const recent = (a, b) => b.year - a.year || (slams.indexOf(b.slam) + 5) % 5 - (slams.indexOf(a.slam) + 5) % 5;
+            // slams.ts's pickDefaultSlam: the highest tier in play, else the last finished Grand Slam, else the last of anything
+            const tiers = ["slam", "finals", "1000", "500", "250"];
+            const rank = (s) => tiers.indexOf(s.tier || "slam");
+            const day = (s) => s.start || s.year + "-" + (slams[s.slam] || "12-31");
+            const recent = (a, b) => day(b).localeCompare(day(a)) || rank(a) - rank(b);
             const first = named ? tour.toUpperCase() : "ATP";
             for (const t of [first, first === "ATP" ? "WTA" : "ATP"]) {
               const held = manifest.slams.filter((s) => s.tour === t).sort(recent);
+              const live = held.filter((s) => s.status === "live");
+              const top = Math.min(...live.map(rank));
               const pick = held.find((s) => s.year === wanted && s.slam === slam) ||
-                held.find((s) => s.status === "live") || held.find((s) => s.status === "complete") || held[0];
+                live.find((s) => rank(s) === top) || held.find((s) => s.status === "complete" && !rank(s)) || held[0];
               if (pick) return void draw(t, pick.year, pick.slam);
             }
           }).catch(() => {});

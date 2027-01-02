@@ -7,7 +7,7 @@ import { DRAW_PATH, NOW_MS, PLAYERS, SNAPSHOT, served, type Draw, type Staged } 
 import { installProbes } from "./probes";
 
 export { expect };
-export { DRAW_PATH, PLAYERS, type Draw };
+export { DRAW_PATH, PLAYERS, type Draw, type Staged };
 
 /** Where the screenshots go, one folder per engine: uploaded by CI, never compared. */
 export const SHOTS = "e2e/.output/screenshots";
@@ -162,8 +162,7 @@ export const boxOf = (page: Page, selector: string): Promise<string> =>
 export const arcPoint = (page: Page, selector: string, nth = 0): Promise<{ x: number; y: number }> =>
   page.locator(selector).nth(nth).evaluate((arc) => window.e2e.arcMiddle(arc as SVGGeometryElement));
 
-/** The first of these that is on screen. The header holds its draw picker twice, as a bar and as a menu,
- *  and shows one of them (header.css): a selector alone finds both. */
+/** The first of these that is on screen: a selector alone also finds what the page holds and does not show. */
 export const firstShown = (page: Page, selector: string): Locator => page.locator(selector).locator("visible=true").first();
 
 /** A real press at a point of the screen: the tap of a finger on a touch screen, a click of the mouse on any

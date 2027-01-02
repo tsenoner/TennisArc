@@ -92,11 +92,12 @@ export function msToNextSchedChange(snap: Snapshot, nowMs: number): number | nul
   return next === Infinity ? null : Math.min(next, startOfLocalDay(new Date(nowMs), 1)) - nowMs;
 }
 
-// Order-of-play formatters, built once, on first use: the first Intl.DateTimeFormat of a page loads the
-// browser's locale data, which would hold up every start, and a finished draw shows no scheduled time.
+// Formatters are built once, on first use: the first Intl.DateTimeFormat of a page loads the browser's
+// locale data, which would hold up every start, and a finished draw shows no scheduled time. The order of
+// play's are below; the tournament browser's days (render/browser.ts) are made the same way.
 // (The zone is fixed per session, and each date's UTC offset — incl. DST — is still resolved at format()
 // time.) All viewer-local: see formatScheduled for the one-coherent-timestamp rationale.
-const lazyFormat = (options: Intl.DateTimeFormatOptions): { format(d: Date): string } => {
+export const lazyFormat = (options: Intl.DateTimeFormatOptions): { format(d: Date): string } => {
   let fmt: Intl.DateTimeFormat | undefined;
   return { format: (d) => (fmt ??= new Intl.DateTimeFormat("en-GB", options)).format(d) };
 };
