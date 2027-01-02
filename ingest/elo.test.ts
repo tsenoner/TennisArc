@@ -40,6 +40,17 @@ describe("applyElo", () => {
     expect(res).toEqual({ matched: 1, unmatched: ["Nobody Here", "Once Listed"] });
   });
 
+  it("takes a row whose rating didn't parse for no listing: it is never written over a rating", () => {
+    const had = { overall: 2100, hard: 2050, clay: 2000, grass: 1950 };
+    const players: Record<string, Player> = { a: player("Jannik Sinner", { elo: had }), b: player("Jannik Sinner") };
+    for (const overall of [null, NaN]) {
+      const unread = new Map([["janniksinner", { name: "Jannik Sinner", elo: { overall, hard: 2263.2, clay: null, grass: null } }]]);
+      expect(applyElo(players, unread)).toEqual({ matched: 0, unmatched: ["Jannik Sinner", "Jannik Sinner"] });
+      expect(players.a.elo).toBe(had);
+      expect(players.b.elo).toBeNull();
+    }
+  });
+
   it("fills only the unrated when asked to, and counts only them", () => {
     const had = { overall: 2000, hard: null, clay: null, grass: null };
     const players: Record<string, Player> = { a: player("Jannik Sinner", { elo: had }), b: player("Nobody Here"), c: player("Jannik Sinner") };
@@ -75,6 +86,22 @@ describe("validateBoard", () => {
     expect(validateBoard(board({ "Jannik Sinner": 2319.8, "Rank Column": 37 }))).toMatch(/37 is outside 800–3000/);
     expect(validateBoard(board({ "Jannik Sinner": 2319.8, "Points Column": 11830 }))).toMatch(/11830 is outside 800–3000/);
   });
+  it("holds each surface column to the same test, since the lists rank by them", () => {
+    const shifted = (change: (e: PlayerElo, i: number) => void) => {
+      const b = board({ "Jannik Sinner": 2319.8 });
+      [...b.values()].forEach((e, i) => change(e.elo, i));
+      return validateBoard(b);
+    };
+    // a column put in after Elo: the hard-court rank is read where the rating was
+    expect(shifted((e, i) => { e.hard = i + 1; })).toMatch(/a hard rating of 1 is outside 800–3000/);
+    // the page as it was from 2020 to 2024: a blank cell where clay is read today
+    expect(shifted((e) => { e.clay = null; })).toMatch(/only 0 of 201 rows have a clay rating/);
+    // and as it was before: the player's age where grass is read
+    expect(shifted((e) => { e.grass = 24.7; })).toMatch(/a grass rating of 24.7 is outside 800–3000/);
+    // a player with no rating on a surface is no fault: four in five rows is enough
+    expect(shifted((e, i) => { if (i % 6 === 0) e.grass = null; })).toBeNull();
+  });
+
   it("turns down a board whose best player is not a best player", () => {
     const low = new Map([...board()].map(([k, e]): [string, EloEntry] => [k, { ...e, elo: rating(e.elo.overall! - 200) }]));
     expect(validateBoard(low)).toMatch(/top overall rating, 1799, is outside 1900–2800/);
@@ -141,7 +168,8 @@ describe("freezeElo", () => {
     const s = field(true);
     const res = await freeze(s, null, WEEK_TWO, FIRST);
     expect(overall(s)).toEqual([2200, 2100, 2000, null]);
-    expect(s.tournament.eloMeta).toEqual({ source: "ta-board", asOf: "2027-01-25" });
+    // and says it was read once play was under way, so nothing calls it pre-tournament
+    expect(s.tournament.eloMeta).toEqual({ source: "ta-board", asOf: "2027-01-25", afterStart: true });
     expect(res).toMatchObject({ board: "filled", matched: 3, unmatched: 1 });
   });
 
@@ -179,6 +207,14 @@ describe("freezeElo", () => {
       .toMatchObject({ board: "applied", matched: 2 });
   });
 
+  it("keeps a published rating when the board's row for that player didn't parse", async () => {
+    const unread = board({ "Ann Ace": 2250, "Bea Break": 2050, "Cy Chip": 2020 });
+    unread.get("beabreak")!.elo.overall = null;
+    const s = field(false);
+    expect(await freeze(s, await published(), NEXT_BOARD, unread)).toMatchObject({ board: "applied", matched: 2, unmatched: 2 });
+    expect(overall(s)).toEqual([2250, 2100, 2020, null]);
+  });
+
   it("doesn't count the draw's open slots against the board", async () => {
     const s = field(false, ["Ann Ace", "R64P3", "QF1", "F1"]);
     expect(await freeze(s, null, DRAW_DAY, FIRST)).toMatchObject({ board: "applied", matched: 1 });
@@ -207,6 +243,12 @@ describe("freezeElo", () => {
     const s = field(true);
     await freeze(s, prior, WEEK_TWO, MOVED, false);
     expect(s.tournament.eloMeta).toEqual({ source: "ta-board", asOf: "2027-01-16" });
+
+    // one written while matches were on had read the board again on every refresh: not pre-tournament
+    prior.matches["0"].status = "finished";
+    const later = field(true);
+    await freeze(later, prior, WEEK_TWO, MOVED, false);
+    expect(later.tournament.eloMeta).toEqual({ source: "ta-board", asOf: "2027-01-16", afterStart: true });
   });
 
   it("never mixes the board into replayed ratings", async () => {

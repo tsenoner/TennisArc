@@ -101,7 +101,8 @@ describe("pnpm ingest", () => {
     expect(snap.matches["0-2"]).toMatchObject({ status: "scheduled", scheduledStart: sec + 86_400 });
     expect(snap.players["500"].elo?.overall).toBe(2100);
     expect(snap.players["501"].elo).toBeNull();
-    expect(snap.tournament.eloMeta).toEqual({ source: "ta-board", asOf: "2027-01-19" });
+    // The draw's first board came with a match already over: dated, and marked as read after the start.
+    expect(snap.tournament.eloMeta).toEqual({ source: "ta-board", asOf: "2027-01-19", afterStart: true });
     // Countries: from the match detail for the four who played, else looked up off the team.
     expect(snap.players["500"].country).toBe("USA");
     expect(snap.players["505"].country).toBe("GER");
@@ -138,7 +139,7 @@ describe("pnpm ingest", () => {
     await ingest({}, new Date("2027-01-26T12:00:00.000Z"));
     let next = await snapshot(file);
     expect([next.players["500"].elo?.overall, next.players["501"].elo?.overall, next.players["627"].elo?.overall]).toEqual([2100, 2299, 1973]);
-    expect(next.tournament.eloMeta).toEqual({ source: "ta-board", asOf: "2027-01-19" });
+    expect(next.tournament.eloMeta).toEqual({ source: "ta-board", asOf: "2027-01-19", afterStart: true });
     expect(next.generatedAt).toBe("2027-01-26T12:00:00.000Z");
     expect(log).toContain("australian-open ATP: ELO filled 1/1 from the board (0 unmatched) — 127 rating(s) kept from the last snapshot");
     // With every entrant rated the board isn't read again; and had it been, a dead page would cost nothing.
@@ -159,7 +160,7 @@ describe("pnpm ingest", () => {
     expect(exitCode).toBe(0);
     expect(next.generatedAt).toBe("2027-01-20T12:00:00.000Z");
     expect(Object.values(next.players).filter((p) => p.elo).length).toBe(127);
-    expect(next.tournament.eloMeta).toEqual({ source: "ta-board", asOf: "2027-01-19" });
+    expect(next.tournament.eloMeta).toEqual({ source: "ta-board", asOf: "2027-01-19", afterStart: true });
     expect(log).toContain("australian-open ATP: ELO board not used (the board could not be read: elo HTTP 503 for ATP) — 127 rating(s) kept from the last snapshot");
   });
 
@@ -210,7 +211,7 @@ describe("pnpm ingest", () => {
     const next = await snapshot(files[0]);
     expect(next.generatedAt).toBe("2027-09-01T12:00:00.000Z");
     expect([next.players["500"].elo?.overall, next.players["501"].elo]).toEqual([2100, null]);
-    expect(next.tournament.eloMeta).toEqual({ source: "ta-board", asOf: "2027-01-19" });
+    expect(next.tournament.eloMeta).toEqual({ source: "ta-board", asOf: "2027-01-19", afterStart: true });
     expect(ta.fetchElo).not.toHaveBeenCalled();
   });
 

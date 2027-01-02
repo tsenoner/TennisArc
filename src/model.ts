@@ -80,8 +80,10 @@ export interface PlayerElo {
 
 /** Where a snapshot's ratings come from and the day they are from. `ta-board` is Tennis Abstract's weekly
  *  board, frozen once the first match began; `replay` is our own replay of the match history, stopped
- *  before the tournament. `asOf` is an ISO date ("YYYY-MM-DD"), null when it isn't known. */
-export interface EloMeta { source: "ta-board" | "replay"; asOf: string | null }
+ *  before the tournament. `asOf` is an ISO date ("YYYY-MM-DD"), null when it isn't known. `afterStart`
+ *  marks a board that was read with the tournament already under way — as every refresh read it before
+ *  the freeze existed — so its ratings are not from before the tournament and can hold its own results. */
+export interface EloMeta { source: "ta-board" | "replay"; asOf: string | null; afterStart?: true }
 
 export interface Player {
   id: string;
