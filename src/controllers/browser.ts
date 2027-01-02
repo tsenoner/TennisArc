@@ -8,10 +8,8 @@ import { renderBrowser, type BrowserView, type TierFilter } from "../render/brow
 import type { AppState, DrawRef } from "./state";
 
 export interface TournamentBrowser {
-  /** Open it on the season of the draw on screen, or close it if it is open. */
+  /** Open it on the season of the draw on screen, or close it (and hand focus back to the title) if it is open. */
   toggle(): void;
-  /** Close it, if it is open, and hand focus back to the title that opened it. */
-  dismiss(): void;
 }
 
 const FOCUSABLE = 'a[href], button:not([disabled]):not([tabindex="-1"])';
@@ -93,7 +91,7 @@ export function createBrowser(
       case "year":
         if (!Number(d.year)) break;
         year = Number(d.year);
-        render(el.matches(".tb-year") ? "year" : d.fk);
+        render(d.fk ?? "year"); // a step names itself; a year of the rail is the chosen one once it is pressed
         break;
       case "draw": {
         // a plain press opens the draw here; anything else (a new tab, a copy) is the link's own business
@@ -151,5 +149,5 @@ export function createBrowser(
   // Back or Forward brings another page: the browser belongs to the one that was left.
   window.addEventListener("popstate", () => close(false), { signal });
 
-  return { toggle: () => (state.browserOpen ? close() : open()), dismiss: () => close() };
+  return { toggle: () => (state.browserOpen ? close() : open()) };
 }

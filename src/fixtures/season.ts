@@ -125,15 +125,15 @@ const SLAMS_2026: Record<Tour, Array<[start: string, end: string, champion: stri
 };
 
 const GENERATED = "2026-12-31T00:00:00.000Z";
-const entry = (tour: Tour, year: number, slam: string, name: string, surface: string, drawSize: number, status: SlamStatus = "complete"): AvailableSlam =>
-  ({ tour, year, slam, name, surface, status, generatedAt: GENERATED, drawSize });
+const entry = (tour: Tour, year: number, slam: string, name: string, surface: string, drawSize: number): AvailableSlam =>
+  ({ tour, year, slam, name, surface, status: "complete", generatedAt: GENERATED, drawSize });
 
-/** The manifest. `from` is the first year of Grand Slams without the new fields (2020 has no Wimbledon, as
- *  it had none); `status` overrides the status of the draws it names ("ATP:2026:paris"). */
-export function seasonIndex(opts: { from?: number; status?: Record<string, SlamStatus> } = {}): SlamIndex {
+/** The manifest. The Grand Slams from 2009 are without the new fields (2020 has no Wimbledon, as it had
+ *  none); `status` overrides the status of the draws it names ("ATP:2026:paris"). */
+export function seasonIndex(opts: { status?: Record<string, SlamStatus> } = {}): SlamIndex {
   const slams: AvailableSlam[] = [];
   for (const tour of ["ATP", "WTA"] as const) {
-    for (let year = opts.from ?? 2009; year <= 2025; year++) {
+    for (let year = 2009; year <= 2025; year++) {
       for (const [slam, name, surface] of SLAMS) {
         if (year === 2020 && slam === "wimbledon") continue;
         slams.push(entry(tour, year, slam, name, surface, 128));
@@ -145,7 +145,7 @@ export function seasonIndex(opts: { from?: number; status?: Record<string, SlamS
     });
   }
   for (const [tour, slam, name, tier, start, end, surface, drawSize, champion] of TOUR_EVENTS) {
-    slams.push({ ...entry(tour, 2026, slam, name, surface, drawSize), tier, start, end, ...(champion ? { champion } : {}) });
+    slams.push({ ...entry(tour, 2026, slam, name, surface, drawSize), tier, start, end, champion });
   }
   for (const s of slams) {
     const status = opts.status?.[`${s.tour}:${s.year}:${s.slam}`];

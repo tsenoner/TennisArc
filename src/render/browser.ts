@@ -1,9 +1,10 @@
 // The tournament browser: every draw the app holds, as a season's calendar and as the Grand Slams' roll of
 // champions. Pure: a model in, the dialog's HTML out (controllers/browser.ts owns what is open and chosen).
 import { shortSurname, nameCode, surname } from "../derive/player";
+import { lazyFormat } from "../derive/schedule";
 import { tierOf, type AvailableSlam, type SlamIndex, type Tier, type Tour } from "../model";
 import { availableYears, missingSlam, slamsForYear, startDay, tourEventsForYear, type SlamSlot } from "../slams";
-import { escapeHtml, fitName, icon } from "./html";
+import { escapeHtml, fitName, icon, mark } from "./html";
 
 export type BrowserView = "season" | "champions";
 /** Which tiers the season's list shows. */
@@ -23,12 +24,10 @@ export interface BrowserModel {
 
 // Days and months as the rest of the app writes them (en-GB: "12 Jan"). A manifest's days are calendar days
 // at the venue, so they are read in UTC and never move with the viewer's zone.
-let dayFmt: Intl.DateTimeFormat | undefined, monthFmt: Intl.DateTimeFormat | undefined;
+const DAY = lazyFormat({ day: "numeric", month: "short", timeZone: "UTC" }), MONTH = lazyFormat({ month: "long", timeZone: "UTC" });
 const utc = (iso: string): Date => new Date(`${iso}T00:00:00Z`);
-const day = (iso: string): string =>
-  (dayFmt ??= new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", timeZone: "UTC" })).format(utc(iso));
-const monthName = (iso: string): string =>
-  (monthFmt ??= new Intl.DateTimeFormat("en-GB", { month: "long", timeZone: "UTC" })).format(utc(iso));
+const day = (iso: string): string => DAY.format(utc(iso));
+const monthName = (iso: string): string => MONTH.format(utc(iso));
 
 /** "12–18 Jan", or "29 Jun – 12 Jul" across two months; the first day alone when the last isn't known. */
 export function dateRange(start: string, end?: string): string {
@@ -56,8 +55,9 @@ const linkAttrs = (m: BrowserModel, e: AvailableSlam, label: string): string =>
   `href="${escapeHtml(m.href(e))}" data-tb="draw" data-tour="${e.tour}" data-year="${e.year}" data-slam="${escapeHtml(e.slam)}"` +
   `${isHere(m, e) ? ' aria-current="page"' : ""} aria-label="${escapeHtml(label)}"`;
 
-const press = (what: string, key: string, value: string, label: string, on: boolean, cls = ""): string =>
-  `<button class="ctrl${on ? " active" : ""}${cls}" data-tb="${what}" data-${key}="${value}" data-fk="${what}-${value}" aria-pressed="${on}">${label}</button>`;
+/** One choice of a `.seg` in the dialog: `what` names the choice and its data attribute, `value` what it picks. */
+const press = (what: string, value: string, label: string, on: boolean): string =>
+  `<button class="ctrl${on ? " active" : ""}" data-tb="${what}" data-${what}="${value}" data-fk="${what}-${value}" aria-pressed="${on}">${label}</button>`;
 
 // ---- the season ----
 
@@ -104,7 +104,7 @@ function season(m: BrowserModel, years: number[]): string {
   }
   const chips = all.length
     ? `<div class="seg tb-tiers" role="group" aria-label="Tournaments shown">` +
-      TIER_FILTERS.map((t) => press("tier", "tier", t, t === "all" ? "All" : t, m.tier === t)).join("") + `</div>` : "";
+      TIER_FILTERS.map((t) => press("tier", t, t === "all" ? "All" : t, m.tier === t)).join("") + `</div>` : "";
   const list = !all.length ? `<p class="tb-none">No other tournaments for ${m.year} yet.</p>`
     : !shown.length ? `<p class="tb-none">No ${m.tier} tournaments in ${m.year}.</p>`
       : [...months].map(([name, events]) =>
@@ -117,7 +117,7 @@ function season(m: BrowserModel, years: number[]): string {
 // ---- the Grand Slam champions ----
 
 function boardCell(m: BrowserModel, year: number, s: SlamSlot): string {
-  if (!s.entry) return `<td><span class="tb-gap" role="img" aria-label="${missingSlam(m.index, m.tour, year, s.slam)}">–</span></td>`;
+  if (!s.entry) return `<td>${mark("tb-gap", missingSlam(m.index, m.tour, year, s.slam), "–")}</td>`;
   const st = standing(s.entry);
   return `<td><a class="tb-cell" ${linkAttrs(m, s.entry, `${s.name} ${year}, ${st.words}`)}>${st.html}</a></td>`;
 }
@@ -135,12 +135,12 @@ function champions(m: BrowserModel, years: number[]): string {
 export function renderBrowser(m: BrowserModel): string {
   const years = availableYears(m.index, m.tour).reverse(); // oldest first
   return `<div class="tb-scrim" data-tb="close"></div>` +
-    `<div class="tb tb-${m.view}" role="dialog" aria-modal="true" aria-label="Tournaments">` +
+    `<div class="tb" role="dialog" aria-modal="true" aria-label="Tournaments">` +
     `<div class="tb-head">` +
     `<div class="seg tb-views" role="group" aria-label="Show">` +
-    press("view", "view", "season", "Season", m.view === "season") +
-    press("view", "view", "champions", "Grand Slam champions", m.view === "champions") + `</div>` +
-    `<div class="seg tb-tour" role="group" aria-label="Tour">${press("tour", "tour", "ATP", "ATP", m.tour === "ATP")}${press("tour", "tour", "WTA", "WTA", m.tour === "WTA")}</div>` +
+    press("view", "season", "Season", m.view === "season") +
+    press("view", "champions", "Grand Slam champions", m.view === "champions") + `</div>` +
+    `<div class="seg tb-tour" role="group" aria-label="Tour">${press("tour", "ATP", "ATP", m.tour === "ATP")}${press("tour", "WTA", "WTA", m.tour === "WTA")}</div>` +
     `<button class="icon-btn tb-close" data-tb="close" data-fk="close" aria-label="Close">${icon("close")}</button></div>` +
     (years.length ? (m.view === "season" ? season(m, years) : champions(m, years))
       : `<div class="tb-body"><p class="tb-none">No ${m.tour === "WTA" ? "women’s" : "men’s"} draws yet.</p></div>`) +

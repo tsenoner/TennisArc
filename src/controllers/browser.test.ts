@@ -120,14 +120,10 @@ describe("closing", () => {
       expect(active()).toBe(trigger());
     }
   });
-  it("toggle() closes an open one; dismiss() closes and is harmless when closed", () => {
+  it("toggle() closes an open one and gives focus back", () => {
     browser.toggle(); browser.toggle();
     closed();
     expect(active()).toBe(trigger());
-    browser.dismiss();
-    closed();
-    browser.toggle(); browser.dismiss();
-    closed();
   });
   it("Back or Forward closes it without moving focus", () => {
     browser.toggle();

@@ -4,7 +4,7 @@
 import type { Page } from "@playwright/test";
 import { seasonIndex } from "../src/fixtures/season";
 import { tierOf } from "../src/model";
-import { expect, open, painted, press, settled, test } from "./support/app";
+import { boxOf, expect, open, painted, press, settled, test } from "./support/app";
 import { ALL_SCREENS, SCREENS, onScreen } from "./support/viewports";
 
 /** The draw the suite opens, and what the season manifest holds round it for the men. */
@@ -228,12 +228,11 @@ for (const screen of ALL_SCREENS) {
       // something scrolled behind it to begin with, where the page scrolls at all
       await page.evaluate(() => { for (const el of [document.querySelector(".stage")!, document.querySelector(".side")!]) el.scrollTop = 60; });
       await painted(page);
-      const wheelBox = await page.locator(".chart").evaluate((c) => { const r = c.getBoundingClientRect(); return [r.x, r.y, r.width, r.height].map(Math.round).join(" "); });
+      const wheelBox = await boxOf(page, ".chart");
       await press(page, page.locator(TITLE));
       await expect(browser(page), "tournament browsers (.tb) after a press on the draw's title").toHaveCount(1);
       const rest = await behind(page);
-      expect(await page.locator(".chart").evaluate((c) => { const r = c.getBoundingClientRect(); return [r.x, r.y, r.width, r.height].map(Math.round).join(" "); }),
-        "the wheel's box behind the open browser: where it was, the size it was").toBe(wheelBox);
+      expect(await boxOf(page, ".chart"), "the wheel's box behind the open browser: where it was, the size it was").toBe(wheelBox);
 
       /** One view of the browser, swept: text, names, widths, and the size of everything that is pressed. */
       const sweep = async (state: string): Promise<void> => {

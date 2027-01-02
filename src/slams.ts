@@ -36,7 +36,7 @@ export function slamsForYear(index: SlamIndex, year: number, tour: Tour): SlamSl
   return SLAM_ORDER.map((slam) => ({
     slam,
     name: SLAM_FACTS[slam].name, abbr: SLAM_FACTS[slam].abbr,
-    entry: index.slams.find((s) => s.tour === tour && s.year === year && s.slam === slam) ?? null,
+    entry: entryFor(index, { tour, year, slam }) ?? null,
   }));
 }
 
@@ -76,13 +76,13 @@ export function eventNames(index: SlamIndex | undefined, draw: { tour: Tour; yea
  *  the front page from a big one: the most recent LIVE draw of the highest tier in play, else the most
  *  recent complete Grand Slam, else the most recent of anything. */
 export function pickDefaultSlam(index: SlamIndex, tour: Tour): { year: number; slam: string } | null {
-  const mine = index.slams.filter((s) => s.tour === tour);
+  const mine = index.slams.filter((s) => s.tour === tour).sort(byRecency); // (filter copies: the manifest keeps its order)
   const live = mine.filter((s) => s.status === "live");
   const top = Math.min(...live.map(tierRank));
   const pick =
-    live.filter((s) => tierRank(s) === top).sort(byRecency)[0] ??
-    mine.filter((s) => s.status === "complete" && tierOf(s) === "slam").sort(byRecency)[0] ??
-    [...mine].sort(byRecency)[0];
+    live.find((s) => tierRank(s) === top) ??
+    mine.find((s) => s.status === "complete" && tierOf(s) === "slam") ??
+    mine[0];
   return pick ? { year: pick.year, slam: pick.slam } : null;
 }
 

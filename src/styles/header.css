@@ -10,7 +10,7 @@
 
 /* Which draw: its title, which opens the tournament browser (browser.css). It alone gives way when the bar is
    short of room, showing its short form (.dd-now and its two forms are in base.css, beside .fit). */
-.dd { position: relative; min-width: 0; }
+.dd { min-width: 0; }
 .dd-trig { display: inline-flex; align-items: center; max-width: 100%; padding: 0 8px; color: var(--text); font-size: var(--fs-m); font-weight: 700; }
 
 /* the mark alone is still a full touch target */
