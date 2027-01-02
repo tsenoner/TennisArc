@@ -2,7 +2,7 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from
 import { resolve } from "node:path";
 import type { Tour } from "../src/model";
 import { fullKey } from "../src/names";
-import { eloCacheDir, joinCsv, seasonFileName, seasonUrls, topUpFileName, type SeasonFeed } from "./elo-rows";
+import { dayNumber, eloCacheDir, joinCsv, seasonFileName, seasonUrls, topUpFileName, type SeasonFeed } from "./elo-rows";
 import { fetchText, TML_BASE, TML_INDEX_URL } from "./sources";
 
 // Keeping the two newest seasons of the Elo corpus current.
@@ -61,9 +61,6 @@ export interface TopUpResult {
 
 interface Line { line: string; key: string; day: number; date: number; played: boolean }
 
-const dayOf = (yyyymmdd: number): number =>
-  Math.round(Date.UTC(Math.floor(yyyymmdd / 10000), (Math.floor(yyyymmdd / 100) % 100) - 1, yyyymmdd % 100) / 86_400_000);
-
 /** A season file's rows with what identifies a match across upstreams: who beat whom in which round.
  *  Ids are left out on purpose (Sackmann's and the ATP's differ), and so is the date (see SAME_MATCH_DAYS). */
 function seasonLines(csv: string): { header: string; lines: Line[] } {
@@ -81,7 +78,7 @@ function seasonLines(csv: string): { header: string; lines: Line[] } {
       line,
       key: `${fullKey(cells[iWin] ?? "")}|${fullKey(cells[iLose] ?? "")}|${cells[iRound] ?? ""}`,
       date,
-      day: dayOf(date),
+      day: dayNumber(date),
       played: iScore === -1 || /\d/.test(cells[iScore] ?? ""),
     });
   }

@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { player } from "../src/fixtures/entities";
 import type { PlayerElo, Snapshot, Tour } from "../src/model";
-import { applyRatings, backfillElo, corpusHoles, slamCutoff, type Backfill } from "./backfill-elo";
+import { applyRatings, backfillElo, slamCutoff, type Backfill } from "./backfill-elo";
 import { ELO_CONFIG } from "./elo-config";
-import { RET_ELO_ERA_START, sortEloRows, type EloCorpus, type EloMatchRow } from "./elo-rows";
+import { corpusHoles, RET_ELO_ERA_START, sortEloRows, type EloCorpus, type EloMatchRow } from "./elo-rows";
+import { snap } from "./fixtures/snapshot";
 import { applyHistoricalElo, computeRatingsAsOfSorted, replayMeta, type ComputedElo } from "./historical-elo";
 
 const row = (over: Partial<EloMatchRow>): EloMatchRow => ({
@@ -12,10 +13,8 @@ const row = (over: Partial<EloMatchRow>): EloMatchRow => ({
 });
 
 const snapshot = (tour: Tour, slam: string, year: number, names = ["Alpha One", "Beta Two"]): Snapshot => ({
-  schemaVersion: 1, generatedAt: "", tour,
-  tournament: { slam, name: slam, year, surface: "Grass", sofaUniqueTournamentId: 0, sofaSeasonId: 0, drawSize: 128 },
+  ...snap(tour, year, slam, slam, "Grass", ""),
   players: Object.fromEntries(names.map((name, i) => [`p${i}`, player(`p${i}`, { name })])),
-  matches: {}, rounds: [],
 });
 
 /** Two players who meet four times a month from 2023 to 2025, one match in five a retirement, with a slam
@@ -32,7 +31,9 @@ const history = sortEloRows([
   row({ tourneyName: "Wimbledon", tourneyDate: 20250630, round: "F", level: "G", surface: "Grass" }),
 ]);
 
-const corpusOf = (rows: EloMatchRow[]): EloCorpus => ({ rows, files: 2, parsed: rows.length, gaps: [], fingerprint: "0123456789ab" });
+const corpusOf = (rows: EloMatchRow[]): EloCorpus => ({
+  rows, files: 2, parsed: rows.length, gaps: [], holes: corpusHoles(rows), fetched: [], fingerprint: "0123456789ab",
+});
 
 describe("slamCutoff", () => {
   const rows = [
@@ -65,21 +66,6 @@ describe("slamCutoff", () => {
     expect(slamCutoff(rows, "us-open", 2025)).toBeNull();
     expect(slamCutoff(rows, "wimbledon", 2024)).toBeNull();
     expect(slamCutoff(rows, "no-such-slam", 2024)).toBeNull();
-  });
-});
-
-describe("corpusHoles", () => {
-  const played = (...dates: number[]) => dates.map((tourneyDate) => row({ tourneyDate }));
-
-  it("finds a stretch of more than two months with no match, and nothing in a full history", () => {
-    expect(corpusHoles(history)).toEqual([]);
-    expect(corpusHoles(played(20260518, 20260601, 20260601, 20270104, 20270111))).toEqual([{ from: 20260601, to: 20270104 }]);
-  });
-
-  it("lets an off-season pass, and the 2020 shutdown", () => {
-    expect(corpusHoles(played(20141121, 20150104))).toEqual([]); // 44 days: the longest off-season on record
-    expect(corpusHoles(played(20200309, 20200817))).toEqual([]); // 161 days, but nobody played
-    expect(corpusHoles(played(20190309, 20190817))).toEqual([{ from: 20190309, to: 20190817 }]); // the same silence a year earlier
   });
 });
 
@@ -135,11 +121,12 @@ describe("backfillElo", () => {
     return done.then((result) => ({ result, asked }));
   };
 
-  /** What one replay of its own gives this snapshot: the reference the run has to agree with. */
+  /** What one replay of its own gives this snapshot, stamped as the replay it is: the reference the run
+   *  has to agree with. */
   const replayedAlone = (snap: Snapshot, cutoff: number): Snapshot => {
     const copy = structuredClone(snap);
     applyHistoricalElo(copy.players, computeRatingsAsOfSorted(history, cutoff, ELO_CONFIG[snap.tour]).byName);
-    copy.tournament.eloMeta = replayMeta(cutoff); // what a written snapshot says of its ratings
+    copy.tournament.eloMeta = replayMeta(cutoff);
     return copy;
   };
 
@@ -152,10 +139,12 @@ describe("backfillElo", () => {
     const { result, asked } = await run({ ATP: history });
 
     expect(result).toEqual({
-      changed: ["slams/2024/atp-wimbledon.json", "slams/2025/atp-wimbledon.json"], unchanged: [], kept: [], refused: [],
+      changed: ["slams/2024/atp-wimbledon.json", "slams/2025/atp-wimbledon.json"], stamped: [], unchanged: [], kept: [], refused: [],
     });
     expect(disk.get("slams/2024/atp-wimbledon.json")).toEqual(replayedAlone(w24, 20240701));
     expect(disk.get("slams/2025/atp-wimbledon.json")).toEqual(replayedAlone(w25, 20250630));
+    expect(disk.get("slams/2024/atp-wimbledon.json")!.tournament.eloMeta).toEqual({ source: "replay", asOf: "2024-07-01" });
+    expect(disk.get("slams/2025/atp-wimbledon.json")!.tournament.eloMeta).toEqual({ source: "replay", asOf: "2025-06-30" });
     expect(disk.get("slams/2024/atp-wimbledon.json")!.players.p0.elo!.overall).not.toBe(
       disk.get("slams/2025/atp-wimbledon.json")!.players.p0.elo!.overall,
     );
@@ -172,8 +161,48 @@ describe("backfillElo", () => {
 
     expect(result.unchanged).toEqual(["slams/2024/atp-wimbledon.json"]);
     expect(result.changed).toEqual([]);
+    expect(result.stamped).toEqual([]);
     expect(write).not.toHaveBeenCalled();
     expect(lines.log).toContain("slams/2024/atp-wimbledon.json: matched=2/2 (no change — skipped)");
+  });
+
+  it("stamps a snapshot that has the replay's ratings but doesn't say so, or says another day, and counts it apart", async () => {
+    const unstamped = replayedAlone(snapshot("ATP", "wimbledon", 2024), 20240701);
+    delete unstamped.tournament.eloMeta; // as the backfill wrote it before the stamp existed
+    const misdated = replayedAlone(snapshot("ATP", "wimbledon", 2025), 20250630);
+    misdated.tournament.eloMeta = { source: "ta-board", asOf: "2025-07-13" };
+    disk.set("slams/2024/atp-wimbledon.json", unstamped).set("slams/2025/atp-wimbledon.json", misdated);
+
+    const { result } = await run({ ATP: history });
+
+    expect(result).toEqual({
+      changed: [], stamped: ["slams/2024/atp-wimbledon.json", "slams/2025/atp-wimbledon.json"], unchanged: [], kept: [], refused: [],
+    });
+    expect(disk.get("slams/2024/atp-wimbledon.json")).toEqual(replayedAlone(unstamped, 20240701));
+    expect(disk.get("slams/2025/atp-wimbledon.json")).toEqual(replayedAlone(misdated, 20250630));
+    expect(lines.log).toContain("slams/2024/atp-wimbledon.json: cutoff=20240701 matched=2/2 ratings unchanged, stamped replay as of 2024-07-01");
+    expect(lines.log.at(-1)).toBe(
+      "backfill-elo: 0 rewritten, 2 only stamped (ratings unchanged), 0 unchanged, 0 kept (no rows, a hole, or a missing season), 0 refused (empty corpus)",
+    );
+  });
+
+  it("says in a dry run that only the stamp is missing, apart from the ratings that would change, and writes nothing", async () => {
+    const unstamped = replayedAlone(snapshot("ATP", "wimbledon", 2024), 20240701);
+    delete unstamped.tournament.eloMeta;
+    disk.set("slams/2024/atp-wimbledon.json", unstamped);
+
+    const { result } = await run({ ATP: history }, true);
+
+    expect(write).not.toHaveBeenCalled();
+    expect(disk.get("slams/2024/atp-wimbledon.json")).toEqual(unstamped);
+    expect(result.changed).toEqual([]);
+    expect(result.stamped).toEqual(["slams/2024/atp-wimbledon.json"]);
+    expect(lines.log).toContain(
+      "slams/2024/atp-wimbledon.json: cutoff=20240701 matched=2/2 ratings unchanged, would be stamped replay as of 2024-07-01 (dry run — not written)",
+    );
+    expect(lines.log.at(-1)).toBe(
+      "backfill-elo (dry run): 0 would change, 1 would only be stamped (ratings unchanged), 0 unchanged, 0 kept (no rows, a hole, or a missing season), 0 refused (empty corpus)",
+    );
   });
 
   it("writes nothing in a dry run, and says how many players would change and by how much", async () => {
@@ -190,18 +219,21 @@ describe("backfillElo", () => {
     expect(lines.log).toContain(
       `slams/2024/atp-wimbledon.json: cutoff=20240701 matched=2/2 would change 2 players, max |Δ| ${(frozen - 1000).toFixed(1)} (dry run — not written)`,
     );
-    expect(lines.log.at(-1)).toBe("backfill-elo (dry run): 1 would change, 0 unchanged, 0 kept (no rows, or a hole), 0 refused (empty corpus)");
+    expect(lines.log.at(-1)).toBe(
+      "backfill-elo (dry run): 1 would change, 0 would only be stamped (ratings unchanged), 0 unchanged, 0 kept (no rows, a hole, or a missing season), 0 refused (empty corpus)",
+    );
   });
 
   it("keeps a snapshot's ratings when the corpus has no rows for its slam, and says why", async () => {
     const live = snapshot("ATP", "wimbledon", 2026);
     live.players.p0.elo = { overall: 2100, hard: 2050, clay: 2000, grass: 2080 };
+    live.tournament.eloMeta = { source: "ta-board", asOf: "2026-06-29" };
     disk.set("slams/2026/atp-wimbledon.json", live);
 
     const { result } = await run({ ATP: history });
 
     expect(result.kept).toEqual(["slams/2026/atp-wimbledon.json"]);
-    expect(write).not.toHaveBeenCalled();
+    expect(write).not.toHaveBeenCalled(); // and with it the board's stamp stays: nothing was replayed for it
     expect(lines.warn).toEqual([
       "slams/2026/atp-wimbledon.json: kept existing elo — no wimbledon 2026 rows in the ATP corpus, which ends 20251223",
     ]);
@@ -243,18 +275,31 @@ describe("backfillElo", () => {
     expect(lines.error).toEqual(["WTA corpus is empty: 1 snapshots NOT recomputed, nothing written for them"]);
   });
 
-  it("passes on the corpus's warnings about missing seasons", async () => {
-    disk.set("slams/2024/atp-wimbledon.json", snapshot("ATP", "wimbledon", 2024));
-    await backfillElo({
+  it("keeps the ratings of a slam from the season a file is missing of, or a later one, and still does the slams before it", async () => {
+    // No silence gives this away: the season's other file fills the calendar.
+    const w25 = snapshot("ATP", "wimbledon", 2025);
+    w25.players.p0.elo = { overall: 2100, hard: 2050, clay: 2000, grass: 2080 };
+    const ao26 = snapshot("ATP", "australian-open", 2026);
+    disk.set("slams/2024/atp-wimbledon.json", snapshot("ATP", "wimbledon", 2024))
+      .set("slams/2025/atp-wimbledon.json", w25).set("slams/2026/atp-australian-open.json", ao26);
+    const rows = sortEloRows([...history, row({ tourneyName: "Australian Open", tourneyDate: 20260119, round: "F", level: "G" })]);
+
+    const result = await backfillElo({
       files: [...disk.keys()], read: async (file) => structuredClone(disk.get(file)!), write,
       corpus: async () => ({
-        ...corpusOf(history),
-        gaps: [
-          { file: "ATP_qc_1968.csv", reason: "not published upstream (404)", preCoverage: true },
-          { file: "ATP_2019.csv", reason: "not published upstream (404)", preCoverage: false },
-        ],
+        ...corpusOf(rows),
+        gaps: [{ file: "ATP_qc_2025.csv", year: 2025, reason: "not in the cache, and the run is offline" }],
       }),
     });
-    expect(lines.warn).toEqual(["ATP corpus: 1 season file not published upstream (404): ATP_2019.csv"]);
+
+    expect(result.changed).toEqual(["slams/2024/atp-wimbledon.json"]);
+    expect(result.kept).toEqual(["slams/2025/atp-wimbledon.json", "slams/2026/atp-australian-open.json"]);
+    expect(write.mock.calls.map(([file]) => file)).toEqual(["slams/2024/atp-wimbledon.json"]);
+    expect(disk.get("slams/2025/atp-wimbledon.json")).toEqual(w25);
+    expect(lines.warn).toEqual([
+      "ATP corpus: 1 season file not in the cache, and the run is offline: ATP_qc_2025.csv",
+      "slams/2025/atp-wimbledon.json: kept existing elo — the ATP corpus is without ATP_qc_2025.csv: not in the cache, and the run is offline",
+      "slams/2026/atp-australian-open.json: kept existing elo — the ATP corpus is without ATP_qc_2025.csv: not in the cache, and the run is offline",
+    ]);
   });
 });

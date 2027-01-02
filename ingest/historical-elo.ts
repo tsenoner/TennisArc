@@ -1,7 +1,7 @@
 import type { EloMeta, Player, PlayerElo } from "../src/model";
 import { winProbability } from "../src/derive/player";
 import { fullKey, sigKey } from "../src/names";
-import { isRetirement, type EloMatchRow } from "./elo-rows";
+import { dayNumber, isRetirement, type EloMatchRow } from "./elo-rows";
 
 // Surface-aware Elo computed from Jeff Sackmann's FULL match history (every event per tour, not just
 // slams). Ratings are frozen at each slam's start date, then joined into the snapshot players' `elo`
@@ -92,9 +92,6 @@ export const replayMeta = (cutoff: number): EloMeta => {
   return { source: "replay", asOf: `${d.slice(0, 4)}-${d.slice(4, 6)}-${d.slice(6)}` };
 };
 
-/** YYYYMMDD -> integer UTC day number, for layoff gap arithmetic. */
-export const dayNumber = (yyyymmdd: number): number =>
-  Math.round(Date.UTC(Math.floor(yyyymmdd / 10000), (Math.floor(yyyymmdd / 100) % 100) - 1, yyyymmdd % 100) / 86_400_000);
 
 /**
  * Competitive-season days a player has been inactive between `lastDate` and `asOf`, counting only the part
@@ -355,10 +352,10 @@ export function* computeRatingsAtCutoffs(
   config: EloConfig = DEFAULT_ELO_CONFIG,
 ): Generator<[cutoffDate: number, ratings: ComputedRatings]> {
   const ascending = [...new Set(cutoffs)].sort((a, b) => a - b);
-  const firstWithRet = ascending.findIndex((cutoff) => countsRetirements(config, cutoff));
-  const split = firstWithRet === -1 ? ascending.length : firstWithRet;
-  yield* sweep(sortedRows, ascending.slice(0, split), config, false);
-  yield* sweep(sortedRows, ascending.slice(split), config, true);
+  // Every cutoff before the era comes before every one in it, so the two sweeps together stay ascending.
+  for (const countRet of [false, true]) {
+    yield* sweep(sortedRows, ascending.filter((cutoff) => countsRetirements(config, cutoff) === countRet), config, countRet);
+  }
 }
 
 /** One forward replay, stopping at each of the ascending `cutoffs` to read the ratings out. */
@@ -368,22 +365,17 @@ function* sweep(
   config: EloConfig,
   countRet: boolean,
 ): Generator<[number, ComputedRatings]> {
-  if (!cutoffs.length) return;
   const engine = new EloEngine(config);
-  let next = 0;
-  let lastDate = 0;
-  for (const row of sortedRows) {
-    // A row out of date order would be played into tables it has no part in, and nothing would show it.
-    if (row.tourneyDate < lastDate) throw new Error("computeRatingsAtCutoffs needs rows in sortEloRows order");
-    lastDate = row.tourneyDate;
-    while (row.tourneyDate >= cutoffs[next]) {
-      yield [cutoffs[next], extractRatings(engine, cutoffs[next], config)];
-      if (++next === cutoffs.length) return;
+  let i = 0;
+  for (const cutoff of cutoffs) {
+    for (; i < sortedRows.length && sortedRows[i].tourneyDate < cutoff; i++) {
+      const row = sortedRows[i];
+      // A row out of date order would be played into tables it has no part in, and nothing would show it.
+      if (i > 0 && row.tourneyDate < sortedRows[i - 1].tourneyDate) throw new Error("computeRatingsAtCutoffs needs rows in sortEloRows order");
+      if (countRet || !isRetirement(row)) engine.update(row);
     }
-    if (!countRet && isRetirement(row)) continue;
-    engine.update(row);
+    yield [cutoff, extractRatings(engine, cutoff, config)];
   }
-  for (; next < cutoffs.length; next++) yield [cutoffs[next], extractRatings(engine, cutoffs[next], config)];
 }
 
 /** Read the ratings as of `cutoffDate` out of an engine that has replayed every row before it. Changes

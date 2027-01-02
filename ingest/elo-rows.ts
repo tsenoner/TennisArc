@@ -15,11 +15,10 @@ const START_YEAR = Number(process.env.ELO_START_YEAR) || 1968;
 
 /** A tour-season is two files: "main" (tour level) and "qual" (qualifying, Challengers, WTA ITF). */
 export type SeasonFeed = "main" | "qual";
-/** One season file as a reader found it: its text, or the reason there is none. */
-export type SeasonRead =
-  /** `more`: rows added beside the file, in files of their own (a top-up: see elo-topup.ts). */
-  | { csv: string; more?: string[] }
-  | { csv: null; missing: string };
+/** One season file as a reader found it: its text (`fetched` when it came from upstream and not from the
+ *  cache; `more`: rows added beside the file, in files of their own, a top-up: see elo-topup.ts), or the
+ *  reason there is none. */
+export type SeasonRead = { csv: string; fetched?: boolean; more?: string[] } | { csv: null; missing: string };
 export type SeasonReader = (tour: Tour, year: number, feed: SeasonFeed) => Promise<SeasonRead>;
 
 /** The upstream files that make one season file: one for a main draw; none, one or two for the lower level. */
@@ -102,10 +101,14 @@ export const LEFT_TO_TOP_UP = "not in the cache, and the recent seasons are left
  * makes a replay repeatable: upstream is a moving mirror (today's ATP files lack the qualifying rows the
  * published ratings were built from, and the WTA ones are gone), a file on disk is the same on every run.
  *
- * A fetched season is written to the cache once it is over. The one still being played is not, because a
- * file frozen mid-season would hide every later match from all runs to come; it is fetched again each time.
- * Nor is a 404 recorded, since that season may be published tomorrow. An empty file an earlier version of
- * this reader left behind is still read as it was meant: that season was unpublished.
+ * A file in the cache is always the one read, and is never written over: that is the repeatability, and
+ * the cached files can't be had again. A season the cache lacks is fetched, and written to the cache once
+ * it is over and only if it reads as a season file (an error page answered with a 200 would otherwise be
+ * that season for good). The season still being played is not kept, because a file frozen mid-season
+ * would hide every later match from all runs to come; it is fetched again each time. Nor is a 404
+ * recorded, since that season may be published tomorrow. An empty file an earlier version of this reader
+ * left behind is read as it was meant, that season was unpublished, except for the season still being
+ * played, where it is asked for again.
  */
 export function cachedSeasons({
   dir = eloCacheDir(),
@@ -121,11 +124,14 @@ export function cachedSeasons({
     const path = resolve(dir, file);
     if (existsSync(path)) {
       const csv = readFileSync(path, "utf8");
-      if (!csv) return { csv: null, missing: "recorded in the cache as unpublished" };
-      const topUp = resolve(dir, topUpFileName(file));
-      return existsSync(topUp) ? { csv, more: [readFileSync(topUp, "utf8")] } : { csv };
+      if (csv) {
+        const topUp = resolve(dir, topUpFileName(file));
+        return existsSync(topUp) ? { csv, more: [readFileSync(topUp, "utf8")] } : { csv };
+      }
+      if (offline || year < openYear) return { csv: null, missing: "recorded in the cache as unpublished" };
+    } else if (offline) {
+      return { csv: null, missing: "not in the cache, and the run is offline" };
     }
-    if (offline) return { csv: null, missing: "not in the cache, and the run is offline" };
     if (leftToTopUp(tour, year, feed)) return { csv: null, missing: LEFT_TO_TOP_UP };
     // Nothing to ask for costs nothing: it must not use up the budget of a run, every run.
     if (budget && !seasonUrls(tour, year, feed).length) return { csv: null, missing: NO_UPSTREAM };
@@ -133,20 +139,39 @@ export function cachedSeasons({
     if (budget) budget.left--;
     if (pauseMs) await new Promise((done) => setTimeout(done, pauseMs));
     const read = await fetch(tour, year, feed);
-    if (read.csv !== null && year < openYear) {
+    if (read.csv === null) return read;
+    if (year < openYear && isSeasonFile(read.csv)) {
       mkdirSync(dir, { recursive: true });
       writeFileSync(path, read.csv);
     }
-    return read;
+    return { csv: read.csv, fetched: true };
   };
 }
 
-/** A season file the corpus went without. */
+/** A header with every column the parser needs, and at least one row under it. */
+const isSeasonFile = (csv: string): boolean => !missingEloColumns(csv).length && /\n./.test(csv);
+
+const isSackmannId = (id: string): boolean => /^\d+$/.test(id);
+/** Why a file is left out when its player ids are of another kind than those of the seasons before it. */
+export const OTHER_EDITION = "of another edition than the seasons before it (its player ids are of another kind)";
+/** The share of a file's players, in ATP codes, that `bridgeIds` must find among the numbered ones for the
+ *  file to be replayed on top of them: half, the share of a field `freezeElo` asks a table to know. The real
+ *  top-ups join far above it (a few lower-level newcomers stay unjoined); a file that can't be joined is
+ *  far below, its players being nobody the seasons before it have met. */
+const BRIDGED_SHARE = 0.5;
+
+/** A season file the corpus went without, though it should be there. */
 export interface SeasonGap {
   file: string;
+  /** The season it is the file of: every rating from that season on is computed without it. */
+  year: number;
   reason: string;
-  /** A qualifying file from before the tour's first one: the feed didn't exist yet, nothing is lost. */
-  preCoverage: boolean;
+}
+
+/** A stretch of the corpus in which nothing was played, both ends a `tourneyDate`. */
+export interface CorpusHole {
+  from: number;
+  to: number;
 }
 
 export interface EloCorpus {
@@ -155,7 +180,13 @@ export interface EloCorpus {
   /** Season files read, and the rows in them before scope and de-duplication. */
   files: number;
   parsed: number;
+  /** The season files that are missing. A qualifying file from before the tour's first one is not among
+   *  them: the feed didn't exist yet, nothing is lost. (Unless no qualifying file was read at all.) */
   gaps: SeasonGap[];
+  /** Where whole seasons are missing from `rows`: see `corpusHoles`. */
+  holes: CorpusHole[];
+  /** The season files that came from upstream and not from the cache. */
+  fetched: string[];
   /** Names the exact files replayed: two runs with the same fingerprint read the same bytes. */
   fingerprint: string;
   /** A second spelling of a player's name (as `fullKey`) to the one the ratings are listed under: see
@@ -168,44 +199,96 @@ export interface EloCorpus {
  * recompute can go through `computeRatingsAsOfSorted` or the sweep.
  *
  * Nothing degrades in silence: a season that is missing, or whose header lacks a column the parser needs
- * (it would parse to no rows at all), is returned as a gap with its reason.
+ * (it would parse to no rows at all), or that is of another edition than the seasons before it, is
+ * returned as a gap with its reason, and a silence too long to be tennis resting as a hole.
+ *
+ * Editions: Sackmann's files name a player by a number, the ATP mirror by the ATP's own code ("CD85").
+ * Replayed one after the other, every player of the later file is somebody new at the entrant seed, and
+ * the ratings after it are those of the day the editions changed. So such a file is left out.
  */
 export async function loadEloCorpus(tour: Tour, maxYear: number, read: SeasonReader = cachedSeasons()): Promise<EloCorpus> {
-  const rows: EloMatchRow[] = [];
+  /** What was read, in replay order: a season file, or the top-up beside one. `coded`: in ATP codes, on top
+   *  of seasons in Sackmann's numbers. */
+  let read_: { file: string; year: number; csv: string; parsed: EloMatchRow[]; coded: boolean }[] = [];
   const gaps: SeasonGap[] = [];
+  /** Qualifying files missing before the first one read: from before the feed began, if it ever does. */
+  const beforeQual: SeasonGap[] = [];
+  const fetched: string[] = [];
   const hash = createHash("sha256");
-  let files = 0;
   let qualSeen = false;
+  let numericIds: boolean | undefined;
   for (let year = START_YEAR; year <= maxYear; year++) {
     for (const feed of ["main", "qual"] as const) {
       const file = seasonFileName(tour, year, feed);
       const season = await read(tour, year, feed);
-      const lacking = season.csv === null ? [] : missingEloColumns(season.csv);
-      if (season.csv === null || lacking.length) {
-        const reason = season.csv === null ? season.missing : `unreadable, no ${lacking.join(", ")} column`;
-        gaps.push({ file, reason, preCoverage: season.csv === null && feed === "qual" && !qualSeen });
+      if (season.csv === null) {
+        (feed === "main" || qualSeen ? gaps : beforeQual).push({ file, year, reason: season.missing });
         continue;
       }
-      if (feed === "qual") qualSeen = true;
-      files++;
-      for (const csv of [season.csv, ...(season.more ?? [])]) {
-        hash.update(`${file}\n`).update(createHash("sha256").update(csv).digest());
-        rows.push(...parseEloMatchesCsv(csv));
+      if (season.fetched) fetched.push(file);
+      const lacking = missingEloColumns(season.csv);
+      if (lacking.length) {
+        gaps.push({ file, year, reason: `unreadable, no ${lacking.join(", ")} column` });
+        continue;
+      }
+      // The season file, then the rows a top-up put beside it. Each is of one edition: numbers, or ATP codes.
+      const parts = [season.csv, ...(season.more ?? [])].map((csv, i) => ({
+        file: i === 0 ? file : topUpFileName(file), year, csv, parsed: parseEloMatchesCsv(csv), coded: false,
+      }));
+      for (const part of parts) {
+        if (part.parsed.length) {
+          const numeric = part.parsed.every((r) => isSackmannId(r.winnerId));
+          numericIds ??= numeric;
+          if (numeric !== numericIds) {
+            // Numbers on top of codes can't be joined: out at once. Codes on top of numbers are judged
+            // below, once `bridgeIds` has had the whole corpus to find their players in.
+            if (numeric) { gaps.push({ file: part.file, year, reason: OTHER_EDITION }); continue; }
+            part.coded = true;
+          }
+        }
+        if (part.file === file && feed === "qual") qualSeen = true;
+        read_.push(part);
       }
     }
   }
-  const bridged = bridgeIds(rows.filter(keepForEloRow));
+  // With not one qualifying file, none of them is "from before the feed began": the feed is what is missing.
+  if (!qualSeen) gaps.push(...beforeQual);
+
+  let inScope = read_.map((part) => part.parsed.filter(keepForEloRow));
+  let bridged = bridgeIds(inScope.flat());
+  if (read_.some((part) => part.coded)) {
+    // A file in ATP codes stays only if its players were found among the numbered ones: bridged rows are in
+    // the order they went in, so each file's are a stretch of them. One that mostly didn't join would be a
+    // field of newcomers (see above), and is left out as the file of another edition it is.
+    const refused = new Set<number>();
+    let at = 0;
+    read_.forEach((part, i) => {
+      const own = bridged.rows.slice(at, (at += inScope[i].length));
+      if (!part.coded || !own.length) return;
+      const joined = own.reduce((n, r) => n + Number(isSackmannId(r.winnerId)) + Number(isSackmannId(r.loserId)), 0);
+      if (joined >= BRIDGED_SHARE * own.length * 2) return;
+      refused.add(i);
+      gaps.push({ file: part.file, year: part.year, reason: OTHER_EDITION });
+    });
+    if (refused.size) {
+      read_ = read_.filter((_, i) => !refused.has(i));
+      inScope = inScope.filter((_, i) => !refused.has(i));
+      bridged = bridgeIds(inScope.flat());
+    }
+  }
+  for (const part of read_) hash.update(`${part.file}\n`).update(createHash("sha256").update(part.csv).digest());
+  const replayed = sortEloRows(dedupeEloRows(bridged.rows));
   return {
     aliases: bridged.aliases,
-    rows: sortEloRows(dedupeEloRows(bridged.rows)),
-    files,
-    parsed: rows.length,
+    rows: replayed,
+    files: read_.filter((part) => !part.file.endsWith(".topup.csv")).length,
+    parsed: read_.reduce((n, part) => n + part.parsed.length, 0),
     gaps,
+    holes: corpusHoles(replayed),
+    fetched,
     fingerprint: hash.digest("hex").slice(0, 12),
   };
 }
-
-const isSackmannId = (id: string): boolean => /^\d+$/.test(id);
 
 /**
  * One player, one id, across the two id spaces a men's corpus can hold. Sackmann's files name players by
@@ -295,16 +378,47 @@ export function withAliases<T>(byName: Map<string, T>, aliases: Map<string, stri
   return out;
 }
 
-/** One warning per reason a season file is missing that should be there. */
-export function corpusWarnings(tour: Tour, { gaps }: Pick<EloCorpus, "gaps">): string[] {
-  const byReason = new Map<string, string[]>();
-  for (const gap of gaps) {
-    if (!gap.preCoverage) byReason.set(gap.reason, [...(byReason.get(gap.reason) ?? []), gap.file]);
+/** YYYYMMDD -> integer UTC day number, for gap arithmetic. */
+export const dayNumber = (yyyymmdd: number): number =>
+  Math.round(Date.UTC(Math.floor(yyyymmdd / 10000), (Math.floor(yyyymmdd / 100) % 100) - 1, yyyymmdd % 100) / 86_400_000);
+
+/** The longest either tour has gone between two matches is an off-season of 44 days, but for the 2020
+ *  shutdown. A longer silence is not tennis resting: it is seasons missing from the corpus. */
+export const MAX_QUIET_DAYS = 60;
+/** March to August 2020, when COVID stopped both tours: the one real silence in the history. */
+const SHUTDOWN_2020 = { from: 20200301, to: 20200831 };
+
+/**
+ * The stretches of a sorted corpus in which nothing was played, because the seasons in between are
+ * missing: a cache that stops mid-year with a later season fetched on top of it, or a lost season file.
+ * Every rating after a hole is wrong, and not by a little: the whole field seems to come back from a long
+ * layoff and the best players are docked for it.
+ */
+export function corpusHoles(sortedRows: EloMatchRow[]): CorpusHole[] {
+  const holes: CorpusHole[] = [];
+  for (let i = 1; i < sortedRows.length; i++) {
+    const from = sortedRows[i - 1].tourneyDate;
+    const to = sortedRows[i].tourneyDate;
+    if (to === from || dayNumber(to) - dayNumber(from) <= MAX_QUIET_DAYS) continue;
+    if (from >= SHUTDOWN_2020.from && to <= SHUTDOWN_2020.to) continue;
+    holes.push({ from, to });
   }
-  return [...byReason].map(([reason, files]) => {
-    const named = files.length > 4 ? `${files.slice(0, 3).join(", ")} … ${files.at(-1)}` : files.join(", ");
-    return `${tour} corpus: ${files.length} season file${files.length === 1 ? "" : "s"} ${reason}: ${named}`;
-  });
+  return holes;
+}
+
+/** What a reader of the ratings has to know about a corpus, one line each: the season files that did not
+ *  come from the cache, those that are missing, by reason, and the holes. */
+export function corpusWarnings(tour: Tour, { gaps, holes, fetched }: Pick<EloCorpus, "gaps" | "holes" | "fetched">): string[] {
+  const byReason = new Map<string, string[]>();
+  if (fetched.length) byReason.set("came from upstream, not from the cache", fetched);
+  for (const gap of gaps) byReason.set(gap.reason, [...(byReason.get(gap.reason) ?? []), gap.file]);
+  return [
+    ...[...byReason].map(([reason, files]) => {
+      const named = files.length > 4 ? `${files.slice(0, 3).join(", ")} … ${files.at(-1)}` : files.join(", ");
+      return `${tour} corpus: ${files.length} season file${files.length === 1 ? "" : "s"} ${reason}: ${named}`;
+    }),
+    ...holes.map(({ from, to }) => `${tour} corpus: nothing between ${from} and ${to}, the seasons in between are missing`),
+  ];
 }
 
 /** Every countable match of a tour up to `maxYear`, in replay order; what is missing goes to the console. */

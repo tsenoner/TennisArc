@@ -1,6 +1,5 @@
 // The first step of `pnpm elo:scatter`. The chain reads two git-ignored data sets that none of its steps
-// creates, so on a fresh checkout it used to abort half-way, at whichever step missed its input first.
-// This looks for both up front and names everything that is missing in one message.
+// creates: this looks for both up front and names everything that is missing in one message.
 import { existsSync, readdirSync } from "node:fs";
 import { CSV_CACHE, WAYBACK_DENSE } from "../paths";
 

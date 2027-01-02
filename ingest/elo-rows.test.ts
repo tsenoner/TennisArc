@@ -3,8 +3,8 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import {
-  BUDGET_SPENT, LEFT_TO_TOP_UP, cachedSeasons, corpusWarnings, dedupeEloRows, eloCacheDir, fetchSeason, joinCsv, keepForEloRow,
-  loadEloCorpus, loadEloRows, missingEloColumns, parseEloMatchesCsv, seasonFileName, sortEloRows,
+  BUDGET_SPENT, LEFT_TO_TOP_UP, OTHER_EDITION, cachedSeasons, corpusHoles, corpusWarnings, dedupeEloRows, eloCacheDir, fetchSeason, joinCsv,
+  keepForEloRow, loadEloCorpus, loadEloRows, missingEloColumns, parseEloMatchesCsv, seasonFileName, sortEloRows,
   type EloMatchRow, type SeasonReader,
 } from "./elo-rows";
 
@@ -119,22 +119,33 @@ describe("loadEloRows", () => {
     ]);
     expect(read).toHaveBeenCalledWith("WTA", 1968, "main");
     expect(read).toHaveBeenLastCalledWith("WTA", 2024, "qual");
-    // The tour-level seasons before 2023 are a hole in the history, and the run says so, once.
+    // The tour-level seasons before 2023 are missing, and the run says so, once; and these two seasons
+    // are a single week each, with a year of nothing between them.
     expect(warn.mock.calls).toEqual([
       ["WTA corpus: 55 season files not published upstream (404): WTA_1968.csv, WTA_1969.csv, WTA_1970.csv … WTA_2022.csv"],
+      ["WTA corpus: nothing between 20230101 and 20240101, the seasons in between are missing"],
     ]);
   });
 });
 
 describe("loadEloCorpus", () => {
-  it("counts what it read and sets the qualifying files from before coverage apart from real gaps", async () => {
+  it("counts what it read, and does not take the qualifying files from before coverage for gaps", async () => {
     const corpus = await loadEloCorpus("WTA", 2024, twoSeasons);
     expect(corpus.files).toBe(4);
     expect(corpus.parsed).toBe(10); // before scope: the walkover and the $25K ITF row are still in
     expect(corpus.rows).toHaveLength(6);
-    expect(corpus.gaps).toHaveLength(110);
-    expect(corpus.gaps.filter((g) => g.preCoverage).map((g) => g.file)).toEqual(
-      Array.from({ length: 55 }, (_, i) => `WTA_qc_${1968 + i}.csv`),
+    expect(corpus.gaps.map((g) => g.file)).toEqual(Array.from({ length: 55 }, (_, i) => `WTA_${1968 + i}.csv`));
+  });
+
+  it("takes every qualifying file for missing when it has read none at all", async () => {
+    // A cache with the tour-level files only: nothing in it says where the qualifying feed would begin.
+    const read: SeasonReader = async (tour, year, feed) =>
+      feed === "qual" ? none("not in the cache, and the run is offline") : twoSeasons(tour, year, feed);
+    const corpus = await loadEloCorpus("ATP", 2024, read);
+    expect(corpus.files).toBe(2);
+    expect(corpus.gaps.filter((g) => g.file.includes("_qc_"))).toHaveLength(57);
+    expect(corpusWarnings("ATP", corpus)).toContain(
+      "ATP corpus: 57 season files not in the cache, and the run is offline: ATP_qc_1968.csv, ATP_qc_1969.csv, ATP_qc_1970.csv … ATP_qc_2024.csv",
     );
   });
 
@@ -142,7 +153,7 @@ describe("loadEloCorpus", () => {
     const read: SeasonReader = async (tour, year, feed) =>
       year === 2024 && feed === "qual" ? none("not in the cache, and the run is offline") : twoSeasons(tour, year, feed);
     const corpus = await loadEloCorpus("ATP", 2024, read);
-    expect(corpus.gaps.at(-1)).toEqual({ file: "ATP_qc_2024.csv", reason: "not in the cache, and the run is offline", preCoverage: false });
+    expect(corpus.gaps.at(-1)).toEqual({ file: "ATP_qc_2024.csv", year: 2024, reason: "not in the cache, and the run is offline" });
     expect(corpusWarnings("ATP", corpus)).toContain(
       "ATP corpus: 1 season file not in the cache, and the run is offline: ATP_qc_2024.csv",
     );
@@ -160,6 +171,66 @@ describe("loadEloCorpus", () => {
     );
   });
 
+  it("leaves out a season of another edition, whose players would all be somebody new", async () => {
+    // The cache holds Sackmann's files, where a player is a number; the mirror names him by the ATP's code.
+    // Nobody in this season is known to the seasons before it by name either, so nothing joins the two.
+    const read: SeasonReader = async (tour, year, feed) => {
+      const season = await twoSeasons(tour, year, feed);
+      if (season.csv === null || year !== 2024) return season;
+      return { csv: season.csv.replace(/,(\d),(\d),/g, ",CD8$1,S0H$2,").replace(/([A-Z]) ([A-Z])(?=,)/g, "$1q $2q"), fetched: true };
+    };
+    const corpus = await loadEloCorpus("ATP", 2024, read);
+    expect(corpus.files).toBe(2);
+    expect(corpus.rows.map((r) => r.tourneyDate)).toEqual([20230101, 20230101, 20230101]);
+    expect(corpus.gaps.slice(-2)).toEqual(["ATP_2024.csv", "ATP_qc_2024.csv"].map((file) => (
+      { file, year: 2024, reason: "of another edition than the seasons before it (its player ids are of another kind)" }
+    )));
+    expect(corpus.fetched).toEqual(["ATP_2024.csv", "ATP_qc_2024.csv"]);
+    expect(corpusWarnings("ATP", corpus)).toEqual(expect.arrayContaining([
+      "ATP corpus: 2 season files came from upstream, not from the cache: ATP_2024.csv, ATP_qc_2024.csv",
+      "ATP corpus: 2 season files of another edition than the seasons before it (its player ids are of another kind): ATP_2024.csv, ATP_qc_2024.csv",
+    ]));
+    // A corpus that is the mirror's from its first season on is one edition, and whole.
+    const mirror: SeasonReader = async (tour, year, feed) => {
+      const season = await twoSeasons(tour, year, feed);
+      return season.csv === null ? season : { csv: season.csv.replace(/,(\d),(\d),/g, ",CD8$1,S0H$2,") };
+    };
+    expect((await loadEloCorpus("ATP", 2024, mirror)).files).toBe(4);
+  });
+
+  it("takes a season in ATP codes on top of numbered ones when its players are known by name, under their numbers", async () => {
+    // What the top-up hands the loader: TML's rows, whose players the cached seasons already know.
+    const coded = (csv: string): string => csv.replace(/,(\d),(\d),/g, ",CD8$1,S0H$2,");
+    const read: SeasonReader = async (tour, year, feed) => {
+      const season = await twoSeasons(tour, year, feed);
+      return season.csv === null || year !== 2024 ? season : { csv: coded(season.csv) };
+    };
+    const corpus = await loadEloCorpus("ATP", 2024, read);
+    expect(corpus.files).toBe(4);
+    expect(corpus.gaps.filter((g) => g.year >= 2023)).toEqual([]);
+    expect(corpus.rows.map((r) => `${r.tourneyDate} ${r.winnerId}-${r.loserId}`)).toEqual([
+      "20230101 3-4", "20230101 1-3", "20230101 1-2", "20240101 3-4", "20240101 1-3", "20240101 1-2",
+    ]);
+    // The same rows beside a numbered season file, as a top-up's sidecar: joined the same way.
+    const beside: SeasonReader = async (tour, year, feed) => {
+      const season = await twoSeasons(tour, year, feed);
+      if (season.csv === null || year !== 2023 || feed !== "main") return year === 2024 ? none() : season;
+      return { csv: season.csv, more: [coded(`${header}\nOpen,Hard,20230301,2,1,L B,W A,F,A,6-4 6-4`)] };
+    };
+    const topped = await loadEloCorpus("ATP", 2023, beside);
+    expect(topped.rows.at(-1)).toMatchObject({ tourneyDate: 20230301, winnerId: "2", loserId: "1" });
+    expect(topped.gaps.filter((g) => g.year >= 2023)).toEqual([]);
+    // And a sidecar nobody of which is known is left out, and named, while its season file stays.
+    const strangers: SeasonReader = async (tour, year, feed) => {
+      const season = await beside(tour, year, feed);
+      return "more" in season && season.more ? { ...season, more: [coded(`${header}\nOpen,Hard,20230301,2,1,X Y,Z Q,F,A,6-4 6-4`)] } : season;
+    };
+    const refused = await loadEloCorpus("ATP", 2023, strangers);
+    expect(refused.rows.map((r) => r.tourneyDate)).toEqual([20230101, 20230101, 20230101]);
+    expect(refused.gaps.at(-1)).toEqual({ file: "ATP_2023.topup.csv", year: 2023, reason: OTHER_EDITION });
+    expect(refused.fingerprint).toBe((await loadEloCorpus("ATP", 2023, async (t, y, f) => (y === 2024 ? none() : twoSeasons(t, y, f)))).fingerprint);
+  });
+
   it("fingerprints the files it read: the same bytes give the same one, a changed byte another", async () => {
     const same = await loadEloCorpus("WTA", 2024, twoSeasons);
     const again = await loadEloCorpus("WTA", 2024, twoSeasons);
@@ -172,6 +243,35 @@ describe("loadEloCorpus", () => {
     expect(again.fingerprint).toBe(same.fingerprint);
     expect(edited.fingerprint).not.toBe(same.fingerprint);
     expect(shorter.fingerprint).not.toBe(same.fingerprint);
+  });
+});
+
+describe("corpusHoles", () => {
+  const played = (...dates: number[]) => dates.map((tourneyDate) => row({ tourneyDate }));
+
+  it("finds a stretch of more than two months with no match", () => {
+    expect(corpusHoles(played(20260518, 20260601, 20260601, 20270104, 20270111))).toEqual([{ from: 20260601, to: 20270104 }]);
+    expect(corpusHoles(played(20260518, 20260601, 20260608))).toEqual([]);
+    expect(corpusHoles([])).toEqual([]);
+  });
+
+  it("lets an off-season pass, and the 2020 shutdown", () => {
+    expect(corpusHoles(played(20141121, 20150104))).toEqual([]); // 44 days: the longest off-season on record
+    expect(corpusHoles(played(20200309, 20200817))).toEqual([]); // 161 days, but nobody played
+    expect(corpusHoles(played(20190309, 20190817))).toEqual([{ from: 20190309, to: 20190817 }]); // the same silence a year earlier
+  });
+
+  it("is reported by the corpus that has one, and warned about", async () => {
+    // A cache that stops in June 2026 with the 2027 season fetched on top of it.
+    const read: SeasonReader = async (_tour, year, feed) => {
+      if (feed === "qual" || (year !== 2026 && year !== 2027)) return none();
+      return { csv: [header, `Open,Hard,${year === 2026 ? 20260601 : 20270104},1,2,W A,L B,F,A,6-4 6-4`].join("\n") };
+    };
+    const corpus = await loadEloCorpus("ATP", 2027, read);
+    expect(corpus.holes).toEqual([{ from: 20260601, to: 20270104 }]);
+    expect(corpusWarnings("ATP", corpus).at(-1)).toBe(
+      "ATP corpus: nothing between 20260601 and 20270104, the seasons in between are missing",
+    );
   });
 });
 
@@ -221,7 +321,8 @@ describe("cachedSeasons", () => {
   let dir: string;
   beforeEach(() => { dir = mkdtempSync(join(tmpdir(), "elo-cache-")); });
   afterEach(() => { rmSync(dir, { recursive: true, force: true }); vi.unstubAllEnvs(); });
-  const upstream = () => vi.fn<SeasonReader>(async (tour, year) => ({ csv: `${tour} ${year} from upstream` }));
+  const season = (tour: string, year: number) => `${header}\n${tour} Open,Hard,${year}0101,1,2,W A,L B,F,A,6-4 6-4`;
+  const upstream = () => vi.fn<SeasonReader>(async (tour, year) => ({ csv: season(tour, year) }));
   // Spelled out, so that a shell with ELO_OFFLINE set, or a new year, can't change what these tests see.
   const online = { offline: false, openYear: 2027 };
 
@@ -235,21 +336,21 @@ describe("cachedSeasons", () => {
   it("fetches a season the cache lacks and keeps it, so the next run reads the same bytes", async () => {
     const fetch = upstream();
     const read = cachedSeasons({ dir, fetch, ...online });
-    expect(await read("ATP", 2019, "main")).toEqual({ csv: "ATP 2019 from upstream" });
-    expect(readFileSync(join(dir, "ATP_2019.csv"), "utf8")).toBe("ATP 2019 from upstream");
-    expect(await read("ATP", 2019, "main")).toEqual({ csv: "ATP 2019 from upstream" });
+    expect(await read("ATP", 2019, "main")).toEqual({ csv: season("ATP", 2019), fetched: true });
+    expect(readFileSync(join(dir, "ATP_2019.csv"), "utf8")).toBe(season("ATP", 2019));
+    expect(await read("ATP", 2019, "main")).toEqual({ csv: season("ATP", 2019) });
     expect(fetch).toHaveBeenCalledTimes(1);
   });
 
   it("fills an empty cache a few files a run, and goes on where the last run stopped", async () => {
     const fetch = upstream();
     const firstRun = cachedSeasons({ dir, fetch, ...online, budget: { left: 2 } });
-    expect(await firstRun("ATP", 2001, "main")).toEqual({ csv: "ATP 2001 from upstream" });
-    expect(await firstRun("ATP", 2002, "main")).toEqual({ csv: "ATP 2002 from upstream" });
+    expect(await firstRun("ATP", 2001, "main")).toEqual({ csv: season("ATP", 2001), fetched: true });
+    expect(await firstRun("ATP", 2002, "main")).toEqual({ csv: season("ATP", 2002), fetched: true });
     expect(await firstRun("ATP", 2003, "main")).toEqual({ csv: null, missing: BUDGET_SPENT });
-    expect(await firstRun("ATP", 2001, "main")).toEqual({ csv: "ATP 2001 from upstream" }); // from the cache: costs nothing
+    expect(await firstRun("ATP", 2001, "main")).toEqual({ csv: season("ATP", 2001) }); // from the cache: costs nothing
     const nextRun = cachedSeasons({ dir, fetch, ...online, budget: { left: 2 } });
-    expect(await nextRun("ATP", 2003, "main")).toEqual({ csv: "ATP 2003 from upstream" });
+    expect(await nextRun("ATP", 2003, "main")).toEqual({ csv: season("ATP", 2003), fetched: true });
     expect(fetch).toHaveBeenCalledTimes(3);
   });
 
@@ -258,7 +359,7 @@ describe("cachedSeasons", () => {
     const read = cachedSeasons({ dir, fetch, ...online, budget: { left: 1 } });
     expect(await read("ATP", 1970, "qual")).toEqual({ csv: null, missing: "no upstream publishes it" }); // before Challengers
     expect(await read("WTA", 2027, "qual")).toEqual({ csv: null, missing: "no upstream publishes it" }); // after the archive
-    expect(await read("ATP", 2001, "main")).toEqual({ csv: "ATP 2001 from upstream" });
+    expect(await read("ATP", 2001, "main")).toEqual({ csv: season("ATP", 2001), fetched: true });
     const late = cachedSeasons({ dir, fetch, ...online, budget: { left: 5, until: Date.now() - 1 } });
     expect(await late("ATP", 2002, "main")).toEqual({ csv: null, missing: BUDGET_SPENT });
     expect(fetch).toHaveBeenCalledTimes(1);
@@ -274,10 +375,25 @@ describe("cachedSeasons", () => {
     expect(await read("ATP", 2026, "main")).toEqual({ csv: "cached", more: ["later rows"] });
   });
 
+  it("does not keep an answer that is not a season file, which would be that season for good", async () => {
+    for (const body of ["<html><body>Too many requests</body></html>", "", header, `${header}\n`]) {
+      const read = cachedSeasons({ dir, fetch: async () => ({ csv: body }), ...online });
+      expect(await read("ATP", 2019, "main")).toEqual({ csv: body, fetched: true });
+      expect(existsSync(join(dir, "ATP_2019.csv"))).toBe(false);
+    }
+  });
+
+  it("never writes over a file in the cache, not even the one of the season still being played", async () => {
+    writeFileSync(join(dir, "ATP_2027.csv"), "cached in January");
+    const fetch = upstream();
+    expect(await cachedSeasons({ dir, fetch, ...online })("ATP", 2027, "main")).toEqual({ csv: "cached in January" });
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
   it("does not keep the season still being played, which would freeze it half-way", async () => {
     const fetch = upstream();
     const read = cachedSeasons({ dir, fetch, ...online });
-    expect(await read("ATP", 2027, "main")).toEqual({ csv: "ATP 2027 from upstream" });
+    expect(await read("ATP", 2027, "main")).toEqual({ csv: season("ATP", 2027), fetched: true });
     await read("ATP", 2027, "main");
     expect(existsSync(join(dir, "ATP_2027.csv"))).toBe(false);
     expect(fetch).toHaveBeenCalledTimes(2);
@@ -290,6 +406,17 @@ describe("cachedSeasons", () => {
     expect(existsSync(join(dir, "WTA_2019.csv"))).toBe(false);
     writeFileSync(join(dir, "ATP_qc_1970.csv"), "");
     expect(await read("ATP", 1970, "qual")).toEqual(none("recorded in the cache as unpublished"));
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("asks again for the season still being played when all the cache has of it is an old 404", async () => {
+    writeFileSync(join(dir, "ATP_2027.csv"), "");
+    const fetch = upstream();
+    expect(await cachedSeasons({ dir, fetch, ...online })("ATP", 2027, "main")).toEqual({ csv: season("ATP", 2027), fetched: true });
+    expect(readFileSync(join(dir, "ATP_2027.csv"), "utf8")).toBe(""); // and still nothing of it is kept
+    expect(await cachedSeasons({ dir, fetch, offline: true, openYear: 2027 })("ATP", 2027, "main")).toEqual(
+      none("recorded in the cache as unpublished"),
+    );
     expect(fetch).toHaveBeenCalledTimes(1);
   });
 

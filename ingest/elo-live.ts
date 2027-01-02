@@ -1,9 +1,11 @@
 import type { Snapshot, Tour } from "../src/model";
-import { corpusHoles, slamCutoff } from "./backfill-elo";
+import { slamCutoff } from "./backfill-elo";
 import { ELO_CONFIG } from "./elo-config";
-import { BUDGET_SPENT, cachedSeasons, LEFT_TO_TOP_UP, loadEloCorpus, withAliases, type EloCorpus } from "./elo-rows";
+import {
+  BUDGET_SPENT, cachedSeasons, dayNumber, LEFT_TO_TOP_UP, loadEloCorpus, MAX_QUIET_DAYS, OTHER_EDITION, withAliases, type EloCorpus,
+} from "./elo-rows";
 import { topUpOwns, topUpSeasons } from "./elo-topup";
-import { computeRatingsAsOfSorted, dayNumber, type ComputedRatings } from "./historical-elo";
+import { computeRatingsAsOfSorted, type ComputedRatings } from "./historical-elo";
 
 // The ratings of the tournament in play, from our own engine: the same replay backfill-elo runs for past
 // editions, read out at the edition's first day. Nothing here may fail the ingest: whatever goes wrong
@@ -13,9 +15,6 @@ import { computeRatingsAsOfSorted, dayNumber, type ComputedRatings } from "./his
 export type LiveReplay =
   | { byName: ComputedRatings["byName"]; cutoff: number; fingerprint: string }
   | { unusable: string };
-
-/** The longest the corpus may end before the tournament: the same silence `corpusHoles` calls a hole. */
-const MAX_STALE_DAYS = 60;
 
 const yyyymmdd = (date: Date): number => Number(date.toISOString().slice(0, 10).replaceAll("-", ""));
 
@@ -36,18 +35,23 @@ export function firstDay(snap: Snapshot, now: Date): number {
  * before the cutoff, or a corpus that ends more than 60 days before it.
  */
 export function replayAt(corpus: EloCorpus, tour: Tour, slam: string, year: number, startDay: number): LiveReplay {
-  const { rows, gaps, fingerprint } = corpus;
+  const { rows, gaps, holes, fingerprint } = corpus;
   if (!rows.length) return { unusable: "the corpus is empty" };
-  const filling = gaps.filter((g) => !g.preCoverage && (g.reason === BUDGET_SPENT || (g.reason === LEFT_TO_TOP_UP && !g.file.includes(`_${year}.`))));
+  const filling = gaps.filter((g) => g.reason === BUDGET_SPENT || (g.reason === LEFT_TO_TOP_UP && g.year !== year));
   if (filling.length) return { unusable: `the corpus is still filling (${filling.length} season files to go, next ${filling[0].file})` };
   const cutoff = slamCutoff(rows, slam, year) ?? startDay;
-  const hole = corpusHoles(rows).find(({ from }) => from < cutoff);
+  // A file left out because its players could not be joined to the seasons before it takes its matches
+  // with it: the field would be rated as of the day that file begins.
+  const unjoined = gaps.find((g) => g.reason === OTHER_EDITION && g.year <= Math.floor(cutoff / 10000));
+  if (unjoined) return { unusable: `the corpus is without ${unjoined.file}: ${unjoined.reason}` };
+  const hole = holes.find(({ from }) => from < cutoff);
   if (hole) return { unusable: `the corpus has a hole before it, from ${hole.from} to ${hole.to}` };
   let last = 0;
   for (const r of rows) if (r.tourneyDate < cutoff) last = r.tourneyDate; else break;
   if (!last) return { unusable: `the corpus has no match before ${cutoff}` };
   const stale = dayNumber(cutoff) - dayNumber(last);
-  if (stale > MAX_STALE_DAYS) return { unusable: `the corpus ends ${last}, ${stale} days before ${cutoff}` };
+  // The same silence `corpusHoles` calls a hole.
+  if (stale > MAX_QUIET_DAYS) return { unusable: `the corpus ends ${last}, ${stale} days before ${cutoff}` };
   return { byName: withAliases(computeRatingsAsOfSorted(rows, cutoff, ELO_CONFIG[tour]).byName, corpus.aliases), cutoff, fingerprint };
 }
 

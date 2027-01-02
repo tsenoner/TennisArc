@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { freezeElo, type EloEntry, type ReplayOffer } from "./elo";
 import { firstDay, replayAt } from "./elo-live";
-import { BUDGET_SPENT, LEFT_TO_TOP_UP, sortEloRows, type EloCorpus, type EloMatchRow, type SeasonGap } from "./elo-rows";
+import { BUDGET_SPENT, corpusHoles, LEFT_TO_TOP_UP, OTHER_EDITION, sortEloRows, type EloCorpus, type EloMatchRow, type SeasonGap } from "./elo-rows";
 import { computeRatingsAsOfSorted, type ComputedElo } from "./historical-elo";
 import { ELO_CONFIG } from "./elo-config";
 import { snap } from "./fixtures/snapshot";
@@ -119,8 +119,10 @@ describe("replayAt", () => {
     tourneyName: event, tourneyDate: date, surface: "Hard", winnerId: winner, loserId: loser,
     winnerName: winner, loserName: loser, round: "F", level: "A", score: "6-4 6-4",
   });
-  const corpus = (rows: EloMatchRow[], gaps: SeasonGap[] = []): EloCorpus =>
-    ({ rows: sortEloRows(rows), files: 2, parsed: rows.length, gaps, fingerprint: "abc" });
+  const corpus = (rows: EloMatchRow[], gaps: SeasonGap[] = []): EloCorpus => {
+    const sorted = sortEloRows(rows);
+    return { rows: sorted, files: 2, parsed: rows.length, gaps, holes: corpusHoles(sorted), fetched: [], fingerprint: "abc" };
+  };
   // A match every 30 days from November, so nothing is a hole.
   const history = [row(20261101, "Ann Ace", "Bea Break"), row(20261201, "Bea Break", "Cy Chip"), row(20261230, "Ann Ace", "Cy Chip"), row(20270110, "Cy Chip", "Ann Ace")];
 
@@ -141,14 +143,16 @@ describe("replayAt", () => {
     ["an empty corpus", corpus([]), "the corpus is empty"],
     ["a corpus that ends long before the tournament", corpus(history.slice(0, 1)), "the corpus ends 20261101, 77 days before 20270117"],
     ["a hole before the tournament", corpus([row(20260601, "Ann Ace", "Bea Break"), ...history]), "the corpus has a hole before it, from 20260601 to 20261101"],
-    ["a cache still being filled", corpus(history, [{ file: "ATP_1999.csv", reason: BUDGET_SPENT, preCoverage: false }]), "the corpus is still filling (1 season files to go, next ATP_1999.csv)"],
-    ["last season not topped up yet", corpus(history, [{ file: "ATP_2026.csv", reason: LEFT_TO_TOP_UP, preCoverage: false }]), "the corpus is still filling (1 season files to go, next ATP_2026.csv)"],
+    ["a cache still being filled", corpus(history, [{ file: "ATP_1999.csv", year: 1999, reason: BUDGET_SPENT }]), "the corpus is still filling (1 season files to go, next ATP_1999.csv)"],
+    ["last season not topped up yet", corpus(history, [{ file: "ATP_2026.csv", year: 2026, reason: LEFT_TO_TOP_UP }]), "the corpus is still filling (1 season files to go, next ATP_2026.csv)"],
+    ["a season file left out for its unjoined player ids", corpus(history, [{ file: "ATP_2026.topup.csv", year: 2026, reason: OTHER_EDITION }]),
+      `the corpus is without ATP_2026.topup.csv: ${OTHER_EDITION}`],
   ])("is unusable with %s", (_, c, why) => {
     expect(replayAt(c, "ATP", "australian-open", 2027, 20270117)).toEqual({ unusable: why });
   });
 
   it("does not wait for this season's own file, which may not be published yet", () => {
-    const c = corpus(history, [{ file: "ATP_2027.csv", reason: LEFT_TO_TOP_UP, preCoverage: false }]);
+    const c = corpus(history, [{ file: "ATP_2027.csv", year: 2027, reason: LEFT_TO_TOP_UP }]);
     expect(replayAt(c, "ATP", "australian-open", 2027, 20270117)).toHaveProperty("cutoff", 20270117);
   });
 });
