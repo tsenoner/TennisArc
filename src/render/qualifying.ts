@@ -22,8 +22,8 @@ const qualifyingSeed = (side: QualifyingSide): string => seedTag({ seed: side.se
 
 /** One qualifying match as a road row: the round, who it was against, then the score from this player's
  *  side and the time it took. Each set is a piece of its own: a score too long for its line (five sets with
- *  their tiebreaks, on a small phone) goes on to a second line between two sets, never inside one. As on the main road, a win is said in words for a screen reader and
- *  shown by the weight of the score. */
+ *  their tiebreaks, on a small phone) goes on to a second line between two sets, never inside one. As on
+ *  the main road, a win is said in words for a screen reader and shown by the weight of the score. */
 function stepRow(s: Snapshot, { match: m, won, rival }: QualifyingStep): string {
   const round = qualifyingRoundName(m.round, m.rounds);
   const result = m.status === "walkover" ? "Walkover"

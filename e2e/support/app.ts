@@ -2,7 +2,7 @@
 // same moment, the in-page probes, and a failure for anything the page logs as an error.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { test as base, expect, type BrowserContext, type Locator, type Page, type TestInfo } from "@playwright/test";
+import { test as base, expect, type BrowserContext, type Locator, type Page, type Route, type TestInfo } from "@playwright/test";
 import { DRAW_PATH, NOW_MS, PLAYERS, SNAPSHOT, served, type Draw } from "./draws";
 import { installProbes } from "./probes";
 
@@ -25,6 +25,13 @@ const FONT_DIR = process.env.E2E_FONT_DIR;
 export type Font = "apple" | "liberation" | "dejavu";
 const asOnCI = process.platform === "linux" || !!FONT_DIR;
 export const fontOf = (browserName: string): Font => (!asOnCI ? "apple" : browserName === "webkit" ? "dejavu" : "liberation");
+
+/** Hold a request for the page's data back until a rehearsed font is in; a run without one has nothing to
+ *  wait for. For a stand-in that is registered after the fixture's own (in a test's `beforeEach`), which is
+ *  asked before `rehearseFont`'s hold and so has to keep it itself. */
+export const fontIn = async (route: Route): Promise<void> => {
+  if (FONT_DIR) await route.request().frame().waitForFunction(() => (window as unknown as { e2eFont?: boolean }).e2eFont === true);
+};
 
 /** Write the whole page in DejaVu Sans, the wheel's own text too, and hold the page's data back until the
  *  font is in: the app measures text when it draws, so nothing may be drawn in the machine's font first. */
@@ -49,7 +56,7 @@ async function rehearseFont(context: BrowserContext, dir: string): Promise<void>
   });
   // (registered after every stand-in, so asked first: they and the real files answer once the font is there)
   await context.route("**/data/**", async (route) => {
-    await route.request().frame().waitForFunction(() => (window as unknown as { e2eFont?: boolean }).e2eFont === true);
+    await fontIn(route);
     await route.fallback();
   });
 }

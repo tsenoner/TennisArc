@@ -22,7 +22,8 @@ const NOW = NOW_MS / 1000;
 const HOUR = 3600, DAY = 86400;
 
 const DATA = new URL("../../public/data/", import.meta.url);
-const read = <T>(file: string): T => JSON.parse(readFileSync(new URL(file, DATA), "utf8")) as T;
+/** A file of the seed in public/data, read fresh: the caller may change what it gets. */
+export const read = <T>(file: string): T => JSON.parse(readFileSync(new URL(file, DATA), "utf8")) as T;
 
 /** Take a match's result away and give it another state. */
 const undecide = (m: Match, status: MatchStatus, extra: Partial<Match> = {}): void => {

@@ -1,11 +1,12 @@
 import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import type { Tour } from "../src/model";
-import { fetchQualifyingCsv, parseQualifyingCsv, qualifyingFor, qualifyingSummary, type QualifyingRow } from "./qualifying";
+import { parseQualifyingCsv, qualifyingFor, qualifyingSummary, type QualifyingRow } from "./qualifying";
 import { DATA_DIR, listSnapshots, readSnapshot, writeSnapshot, yearArgs } from "./snapshots";
+import { fetchQualifyingCsv } from "./sources";
 
 // Write the qualifying competition (#1) into the snapshots on disk, from the season files named in
-// qualifying.ts. Offline w.r.t. SofaScore: the only network is one file per tour-year, fetched once and kept
+// sources.ts. Offline w.r.t. SofaScore: the only network is one file per tour-year, fetched once and kept
 // in ingest/.cache/qualifying (git-ignored; the sources forbid passing the raw files on). Safe to re-run:
 // a draw's list is rebuilt whole from the file. A draw the file has nothing for keeps what it had, so a
 // source that goes away or stops short (the women's ends in spring 2026) never takes data off a snapshot.

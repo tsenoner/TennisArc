@@ -1,13 +1,10 @@
 // A qualifying competition for the suite's draw. The seed in public/data has none (the backfill that writes
 // it is run on the published data, not on the seed), so one is made here for the players the draw itself
 // marks as qualifiers and lucky losers, and handed to the page with the draw, in place of the file.
-import { readFileSync } from "node:fs";
 import type { BrowserContext } from "@playwright/test";
 import type { QualifyingMatch, QualifyingSide, SetScore, Snapshot } from "../../src/model";
-import { SNAPSHOT } from "./draws";
-
-const seed = (): Snapshot =>
-  JSON.parse(readFileSync(new URL(`../../public/data/${SNAPSHOT}`, import.meta.url), "utf8")) as Snapshot;
+import { fontIn } from "./app";
+import { SNAPSHOT, read } from "./draws";
 
 /** Opponents the main draw does not hold: short names and the longest kind, some of them seeded. */
 const RIVALS = [
@@ -24,7 +21,7 @@ const SETS: SetScore[][] = [
 ];
 
 function build(): { snapshot: Snapshot; qualifiers: string[]; luckyLosers: string[] } {
-  const snapshot = seed();
+  const snapshot = read<Snapshot>(SNAPSHOT);
   const entered = (entry: string): string[] => Object.values(snapshot.players).filter((p) => p.entry === entry).map((p) => p.id).sort();
   const qualifiers = entered("Q"), luckyLosers = entered("LL");
   const inDraw = (id: string, seedNo: number | null = null): QualifyingSide =>
@@ -62,8 +59,7 @@ export const QUALIFYING = build();
  *  (support/app.ts), the draw is held back until the font is in, as every other file of the data is. */
 export async function serveQualifying(context: BrowserContext): Promise<void> {
   await context.route(`**/data/${SNAPSHOT}`, async (route) => {
-    if (process.env.E2E_FONT_DIR)
-      await route.request().frame().waitForFunction(() => (window as unknown as { e2eFont?: boolean }).e2eFont === true);
+    await fontIn(route);
     await route.fulfill({ json: QUALIFYING.snapshot });
   });
 }

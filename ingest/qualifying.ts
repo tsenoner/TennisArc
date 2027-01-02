@@ -1,37 +1,38 @@
-import type { QualifyingMatch, QualifyingSide, SetScore, Snapshot, Tour } from "../src/model";
+import type { Player, QualifyingMatch, QualifyingSide, SetScore, Snapshot } from "../src/model";
 import { TOURNEY, fullKey, nameTokens, sigKey } from "../src/names";
-import { fetchText } from "./sources";
+import { MAX_SANE_SEC } from "./durations";
 
-// The qualifying competition that fed a main draw (#1), from season files in Jeff Sackmann's column format.
-// Men: TennisMyLife's `atp_quali` files (2007 on). Women: the frozen mirror of Sackmann's archive, whose
-// `qual_itf` files hold tour-level qualifying beside the ITF circuit and end in spring 2026. Both files
-// key a Grand Slam's qualifying like its main draw (the same `tourney_id` and `tourney_name`) and tell it
-// apart by `round` alone: Q1, Q2, Q3. A tour event plays two rounds, Q1 and Q2.
+// The qualifying competition that fed a main draw (#1), from season files in Jeff Sackmann's column format
+// (which files, and where: `qualifyingUrl` in sources.ts). Both key a Grand Slam's qualifying like its main
+// draw (the same `tourney_id` and `tourney_name`) and tell it apart by `round` alone: Q1, Q2, Q3. A tour
+// event plays two rounds, Q1 and Q2.
 // Neither source may be redistributed raw, so the files are read and never stored in the repo or published;
 // what is written into a snapshot is the derived list of results.
 
-const TML_BASE = "https://stats.tennismylife.org/data";
-const ARCHIVE_BASE = "https://raw.githubusercontent.com/Aneeshers/tennis-sackmann-archive/main";
-
-/** One tour-year's file with qualifying rows in it. */
-export const qualifyingUrl = (tour: Tour, year: number): string => (tour === "ATP"
-  ? `${TML_BASE}/atp_quali/${year}_atp_quali.csv`
-  : `${ARCHIVE_BASE}/wta/wta_matches_qual_itf_${year}.csv`);
-
-export const fetchQualifyingCsv = (tour: Tour, year: number): Promise<string> =>
-  fetchText(qualifyingUrl(tour, year), "qualifying CSV", `${tour} ${year}`);
+/** The files write a country as the Olympic movement does, the draw as ISO 3166 does (SofaScore's alpha-3).
+ *  These are the codes that differ, among the nations that play tour-level qualifying. */
+const IOC_TO_ISO3: Record<string, string> = {
+  ALG: "DZA", BAH: "BHS", BAR: "BRB", BUL: "BGR", CHI: "CHL", CRC: "CRI", CRO: "HRV", DEN: "DNK", ESA: "SLV",
+  GER: "DEU", GRE: "GRC", GUA: "GTM", HAI: "HTI", INA: "IDN", IRI: "IRN", KSA: "SAU", LAT: "LVA", LIB: "LBN",
+  MAS: "MYS", MON: "MCO", NED: "NLD", NGR: "NGA", PAR: "PRY", PHI: "PHL", POR: "PRT", PUR: "PRI", RSA: "ZAF",
+  SLO: "SVN", SUI: "CHE", TPE: "TWN", URU: "URY", VIE: "VNM", ZIM: "ZWE",
+};
+/** An IOC country code as ISO alpha-3; a code that is the same in both, or unknown, comes back as written.
+ *  The tour-events ingest (#246) has this function, with a fuller table, as `iocToIso3` in ingest/ioc.ts:
+ *  once that is on main, this and the table above give way to `import { iocToIso3 } from "./ioc"`. */
+const iocToIso3 = (ioc: string): string => {
+  const code = ioc.trim().toUpperCase();
+  return IOC_TO_ISO3[code] ?? code;
+};
 
 /** A qualifying row of a season file, as the file has it. */
 export interface QualifyingRow {
   tourney: string;   // tourney_name, lowercased
   round: number;     // 1 for Q1 …
-  winner: QualifyingSide; loser: QualifyingSide; // `id` is null here: the file doesn't know the draw
+  winner: QualifyingSide; loser: QualifyingSide; // `id` is null here: the file doesn't know the draw; `country` is ISO
   score: string;     // "6-4 3-6 7-6(5)", "6-3 4-1 RET", "W/O"
   minutes: number | null;
 }
-
-/** The longest real match took 665 minutes: anything past twelve hours is a fault in the file. */
-const MAX_SANE_MIN = 720;
 
 /** Every qualifying row (round Q1, Q2 …) of a season file, whatever the event. Columns are found by the
  *  header, so the two sources' different column orders read alike; the bare `,` split is safe for this
@@ -46,22 +47,23 @@ export function parseQualifyingCsv(csv: string): QualifyingRow[] {
   const w = side("winner"), l = side("loser");
   if ([iName, iRound, iScore, w.name, l.name].includes(-1)) return [];
 
+  const read = (cols: string[], s: typeof w): QualifyingSide => {
+    const seed = cols[s.seed] ?? "";
+    return { id: null, name: (cols[s.name] ?? "").trim(), country: iocToIso3(cols[s.ioc] ?? ""), seed: /^\d+$/.test(seed) ? Number(seed) : null };
+  };
   const out: QualifyingRow[] = [];
   for (let i = 1; i < lines.length; i++) {
     const cols = lines[i].split(",");
     const round = /^Q(\d)$/.exec(cols[iRound] ?? "")?.[1];
     if (!round) continue;
-    const read = (s: typeof w): QualifyingSide => {
-      const seed = cols[s.seed] ?? "";
-      return { id: null, name: (cols[s.name] ?? "").trim(), country: cols[s.ioc] ?? "", seed: /^\d+$/.test(seed) ? Number(seed) : null };
-    };
     const min = Number(cols[iMin]);
-    const winner = read(w), loser = read(l);
+    const winner = read(cols, w), loser = read(cols, l);
     if (!winner.name || !loser.name) continue;
     out.push({
       tourney: (cols[iName] ?? "").toLowerCase(), round: Number(round), winner, loser,
       score: (cols[iScore] ?? "").trim(),
-      minutes: cols[iMin] && Number.isFinite(min) && min > 0 && min <= MAX_SANE_MIN ? min : null,
+      // the ceiling the main draw's minutes have (durations.ts): anything past twelve hours is a fault in the file
+      minutes: cols[iMin] && Number.isFinite(min) && min > 0 && min * 60 <= MAX_SANE_SEC ? min : null,
     });
   }
   return out;
@@ -84,26 +86,18 @@ export function parseScore(score: string): SetScore[] {
 const statusOf = (score: string): QualifyingMatch["status"] =>
   /\b(RET|DEF|ABD)\b/i.test(score) ? "retired" : /\d/.test(score) ? "finished" : "walkover";
 
-const SUFFIX = /^(jr|sr)$/;
-
-/** The files write a country as the Olympic movement does, the draw as ISO 3166 does (SofaScore's alpha-3).
- *  These are the codes that differ, among the nations that play tour-level qualifying. */
-const IOC_TO_ISO: Record<string, string> = {
-  ALG: "DZA", BAH: "BHS", BAR: "BRB", BUL: "BGR", CHI: "CHL", CRC: "CRI", CRO: "HRV", DEN: "DNK", ESA: "SLV",
-  GER: "DEU", GRE: "GRC", GUA: "GTM", HAI: "HTI", INA: "IDN", IRI: "IRN", KSA: "SAU", LAT: "LVA", LIB: "LBN",
-  MAS: "MYS", MON: "MCO", NED: "NLD", NGR: "NGA", PAR: "PRY", PHI: "PHL", POR: "PRT", PUR: "PRI", RSA: "ZAF",
-  SLO: "SVN", SUI: "CHE", TPE: "TWN", URU: "URY", VIE: "VNM", ZIM: "ZWE",
-};
-
 /** The name's words in any order: "Yunchaokete Bu" and "Bu Yunchaokete" are one player. */
 const wordsKey = (name: string): string => nameTokens(name).sort().join(" ");
 
-/** `key(name)` → the one player of the draw with that key; a key two players share finds nobody. */
-function uniqueBy(players: Snapshot["players"], key: (name: string) => string): Map<string, string | null> {
-  const out = new Map<string, string | null>();
-  for (const p of Object.values(players)) {
-    const k = key(p.name);
-    if (k) out.set(k, out.has(k) ? null : p.id);
+/** The name's words without what one source adds and another leaves off: "Martin Damm Jr" is "Martin Damm". */
+const coreWords = (name: string): string[] => nameTokens(name).filter((t) => !/^(jr|sr)$/.test(t));
+
+/** `key(item)` → the one item with that key; a key two of them share finds nobody. */
+function uniqueBy<T>(items: Iterable<T>, key: (item: T) => string): Map<string, T | null> {
+  const out = new Map<string, T | null>();
+  for (const item of items) {
+    const k = key(item);
+    if (k) out.set(k, out.has(k) ? null : item);
   }
   return out;
 }
@@ -134,28 +128,24 @@ export function qualifyingFor(rows: QualifyingRow[], snapshot: Snapshot): Qualif
     for (const side of [r.winner, r.loser]) if (!field.has(side.name)) field.set(side.name, { qualified: false, country: side.country });
     if (r.round === rounds) field.get(r.winner.name)!.qualified = true;
   }
-  const fieldCount = (key: (name: string) => string): Map<string, number> => {
-    const n = new Map<string, number>();
-    for (const name of field.keys()) n.set(key(name), (n.get(key(name)) ?? 0) + 1);
-    return n;
-  };
-  const exact = uniqueBy(players, fullKey);
-  const loose = [wordsKey, sigKey].map((key) => ({ key, draw: uniqueBy(players, key), field: fieldCount(key) }));
+  const ids = new Map<string, string>(); // a name of the field → that player's id in the draw
   const taken = new Set<string>();
-  const ids = new Map<string, string | null>();
+  const give = (name: string, id: string): void => { ids.set(name, id); taken.add(id); };
+
+  const exact = uniqueBy(Object.values(players), (p) => fullKey(p.name));
   for (const name of field.keys()) { // the whole name first, so a looser match can't take a player it names
-    const id = exact.get(fullKey(name)) ?? null;
-    ids.set(name, id);
-    if (id) taken.add(id);
+    const p = exact.get(fullKey(name));
+    if (p) give(name, p.id);
   }
+  const loose = [wordsKey, sigKey].map((key) =>
+    ({ key, draw: uniqueBy(Object.values(players), (p) => key(p.name)), field: uniqueBy(field.keys(), key) }));
   for (const [name, { qualified }] of field) {
-    if (ids.get(name)) continue;
-    for (const { key, draw, field: seen } of loose) {
-      const id = draw.get(key(name));
-      if (!id || taken.has(id) || seen.get(key(name)) !== 1) continue;
-      const entry = players[id].entry;
-      if (!qualified && entry !== "Q" && entry !== "LL") continue;
-      ids.set(name, id); taken.add(id);
+    if (ids.has(name)) continue;
+    for (const { key, draw, field: named } of loose) {
+      const p = draw.get(key(name));
+      if (!p || taken.has(p.id) || named.get(key(name)) !== name) continue;
+      if (!qualified && p.entry !== "Q" && p.entry !== "LL") continue;
+      give(name, p.id);
       break;
     }
   }
@@ -164,31 +154,29 @@ export function qualifyingFor(rows: QualifyingRow[], snapshot: Snapshot): Qualif
   // given to the one person left of the field who can be them: a qualifier for a qualifier, a loser for a
   // lucky loser, whose name is theirs with words added or dropped, or, for a qualifier, who has their
   // country and first initial. Two people who could be the same player find nobody.
-  const iso = (country: string): string => IOC_TO_ISO[country] ?? country;
-  const open = Object.values(players).filter((p) => !taken.has(p.id) && (p.entry === "Q" || p.entry === "LL"));
-  const could = new Map(open.map((p) => {
-    const mine = nameTokens(p.name).filter((t) => !SUFFIX.test(t));
-    return [p.id, [...field].filter(([name, f]) => {
-      if (ids.get(name) || f.qualified !== (p.entry === "Q")) return false;
-      const theirs = nameTokens(name).filter((t) => !SUFFIX.test(t));
-      const [short, long] = mine.length <= theirs.length ? [mine, theirs] : [theirs, mine];
-      const within = short.length >= 2 && short.every((t) => long.includes(t));
-      return within || (p.entry === "Q" && !!p.country && iso(f.country) === p.country && theirs[0]?.[0] === mine[0]?.[0]);
-    }).map(([name]) => name)] as const;
-  }));
-  const wanted = new Map<string, number>();
-  for (const found of could.values()) for (const name of found) wanted.set(name, (wanted.get(name) ?? 0) + 1);
-  for (const [id, found] of could) if (found.length === 1 && wanted.get(found[0]) === 1) ids.set(found[0], id);
+  const couldBe = (p: Player, name: string, f: { qualified: boolean; country: string }): boolean => {
+    if (f.qualified !== (p.entry === "Q")) return false;
+    const mine = coreWords(p.name), theirs = coreWords(name);
+    const [short, long] = mine.length <= theirs.length ? [mine, theirs] : [theirs, mine];
+    const within = short.length >= 2 && short.every((t) => long.includes(t));
+    return within || (p.entry === "Q" && !!p.country && f.country === p.country && theirs[0]?.[0] === mine[0]?.[0]);
+  };
+  const pairs: [id: string, name: string][] = [];
+  for (const p of Object.values(players)) {
+    if (taken.has(p.id) || (p.entry !== "Q" && p.entry !== "LL")) continue;
+    for (const [name, f] of field) if (!ids.has(name) && couldBe(p, name, f)) pairs.push([p.id, name]);
+  }
+  const once = (at: 0 | 1, value: string): boolean => pairs.filter((pair) => pair[at] === value).length === 1;
+  for (const [id, name] of pairs.filter(([id, name]) => once(0, id) && once(1, name))) ids.set(name, id);
 
   // A country is written the way the draw writes it, and for someone in the draw it is the draw's own: a
   // player who has changed nation is listed under the one they entered this event for.
   const side = (s: QualifyingSide): QualifyingSide => {
     const id = ids.get(s.name) ?? null;
-    return { ...s, id, country: (id && players[id].country) || iso(s.country) };
+    return { ...s, id, country: (id && players[id].country) || s.country };
   };
   return own.map((r) => {
-    const status = statusOf(r.score);
-    const sets = status === "walkover" ? [] : parseScore(r.score);
+    const status = statusOf(r.score), sets = parseScore(r.score); // a walkover's score has no set in it
     return {
       round: r.round, rounds, winner: side(r.winner), loser: side(r.loser), status,
       score: sets.length ? sets : null,

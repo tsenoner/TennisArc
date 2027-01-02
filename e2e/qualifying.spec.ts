@@ -1,12 +1,12 @@
 // Qualifying (#1): a qualifier's road through it on their card, and the list of who came through it beside
 // the wheel. On the smallest phone and on a desktop, where the list is a 440px column beside the wheel.
 import type { Page } from "@playwright/test";
-import { expect, open, press, test, DRAW_PATH } from "./support/app";
+import { expect, open, press, test, DRAW_PATH, PLAYERS } from "./support/app";
 import { QUALIFYING, serveQualifying } from "./support/qualifying";
 import { SCREENS, onScreen } from "./support/viewports";
 
 const { snapshot, qualifiers, luckyLosers } = QUALIFYING;
-const nameOf = (id: string): string => snapshot.players[id].name;
+const nameOf = (id: string): string => PLAYERS[id];
 /** The wheel's size, and where it is across the page. (How far down it is changes with the scroll: on a
  *  phone the list is under the wheel, and a press on a row of it brings that row into view.) */
 const wheelOf = (page: Page): Promise<string> =>

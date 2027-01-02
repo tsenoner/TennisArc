@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { player } from "../src/fixtures/entities";
 import type { Player, Snapshot } from "../src/model";
-import { parseQualifyingCsv, parseScore, qualifyingFor, qualifyingSummary, qualifyingUrl } from "./qualifying";
+import { parseQualifyingCsv, parseScore, qualifyingFor, qualifyingSummary } from "./qualifying";
 
 // The two sources order their columns differently (TML has `indoor`, and its rankings sit beside the
 // player); both are read by header.
@@ -177,12 +177,5 @@ describe("qualifyingFor", () => {
         draw([entrant("7", "Ann Archer", { entry: "Q" })]))!;
       expect(q[0]).toMatchObject({ winner: { id: "7" }, loser: { id: null } });
     });
-  });
-});
-
-describe("qualifyingUrl", () => {
-  it("is TennisMyLife's qualifying file for the men, the archive's qualifying-and-ITF file for the women", () => {
-    expect(qualifyingUrl("ATP", 2025)).toBe("https://stats.tennismylife.org/data/atp_quali/2025_atp_quali.csv");
-    expect(qualifyingUrl("WTA", 2025)).toBe("https://raw.githubusercontent.com/Aneeshers/tennis-sackmann-archive/main/wta/wta_matches_qual_itf_2025.csv");
   });
 });
