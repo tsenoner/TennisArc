@@ -32,7 +32,7 @@ const history = sortEloRows([
 ]);
 
 const corpusOf = (rows: EloMatchRow[]): EloCorpus => ({
-  rows, files: 2, parsed: rows.length, gaps: [], holes: corpusHoles(rows), fingerprint: "0123456789ab",
+  rows, files: 2, parsed: rows.length, gaps: [], holes: corpusHoles(rows), fetched: [], fingerprint: "0123456789ab",
 });
 
 describe("slamCutoff", () => {
@@ -176,7 +176,7 @@ describe("backfillElo", () => {
     expect(disk.get("slams/2025/atp-wimbledon.json")).toEqual(replayedAlone(misdated, 20250630));
     expect(lines.log).toContain("slams/2024/atp-wimbledon.json: cutoff=20240701 matched=2/2 ratings unchanged, stamped replay as of 2024-07-01");
     expect(lines.log.at(-1)).toBe(
-      "backfill-elo: 0 rewritten, 2 only stamped (ratings unchanged), 0 unchanged, 0 kept (no rows, or a hole), 0 refused (empty corpus)",
+      "backfill-elo: 0 rewritten, 2 only stamped (ratings unchanged), 0 unchanged, 0 kept (no rows, a hole, or a missing season), 0 refused (empty corpus)",
     );
   });
 
@@ -195,7 +195,7 @@ describe("backfillElo", () => {
       "slams/2024/atp-wimbledon.json: cutoff=20240701 matched=2/2 ratings unchanged, would be stamped replay as of 2024-07-01 (dry run — not written)",
     );
     expect(lines.log.at(-1)).toBe(
-      "backfill-elo (dry run): 0 would change, 1 would only be stamped (ratings unchanged), 0 unchanged, 0 kept (no rows, or a hole), 0 refused (empty corpus)",
+      "backfill-elo (dry run): 0 would change, 1 would only be stamped (ratings unchanged), 0 unchanged, 0 kept (no rows, a hole, or a missing season), 0 refused (empty corpus)",
     );
   });
 
@@ -214,7 +214,7 @@ describe("backfillElo", () => {
       `slams/2024/atp-wimbledon.json: cutoff=20240701 matched=2/2 would change 2 players, max |Δ| ${(frozen - 1000).toFixed(1)} (dry run — not written)`,
     );
     expect(lines.log.at(-1)).toBe(
-      "backfill-elo (dry run): 1 would change, 0 would only be stamped (ratings unchanged), 0 unchanged, 0 kept (no rows, or a hole), 0 refused (empty corpus)",
+      "backfill-elo (dry run): 1 would change, 0 would only be stamped (ratings unchanged), 0 unchanged, 0 kept (no rows, a hole, or a missing season), 0 refused (empty corpus)",
     );
   });
 
@@ -269,15 +269,31 @@ describe("backfillElo", () => {
     expect(lines.error).toEqual(["WTA corpus is empty: 1 snapshots NOT recomputed, nothing written for them"]);
   });
 
-  it("passes on the corpus's warnings about missing seasons", async () => {
-    disk.set("slams/2024/atp-wimbledon.json", snapshot("ATP", "wimbledon", 2024));
-    await backfillElo({
+  it("keeps the ratings of a slam from the season a file is missing of, or a later one, and still does the slams before it", async () => {
+    // No silence gives this away: the season's other file fills the calendar.
+    const w25 = snapshot("ATP", "wimbledon", 2025);
+    w25.players.p0.elo = { overall: 2100, hard: 2050, clay: 2000, grass: 2080 };
+    const ao26 = snapshot("ATP", "australian-open", 2026);
+    disk.set("slams/2024/atp-wimbledon.json", snapshot("ATP", "wimbledon", 2024))
+      .set("slams/2025/atp-wimbledon.json", w25).set("slams/2026/atp-australian-open.json", ao26);
+    const rows = sortEloRows([...history, row({ tourneyName: "Australian Open", tourneyDate: 20260119, round: "F", level: "G" })]);
+
+    const result = await backfillElo({
       files: [...disk.keys()], read: async (file) => structuredClone(disk.get(file)!), write,
       corpus: async () => ({
-        ...corpusOf(history),
-        gaps: [{ file: "ATP_2019.csv", reason: "not published upstream (404)" }],
+        ...corpusOf(rows),
+        gaps: [{ file: "ATP_qc_2025.csv", year: 2025, reason: "not in the cache, and the run is offline" }],
       }),
     });
-    expect(lines.warn).toEqual(["ATP corpus: 1 season file not published upstream (404): ATP_2019.csv"]);
+
+    expect(result.changed).toEqual(["slams/2024/atp-wimbledon.json"]);
+    expect(result.kept).toEqual(["slams/2025/atp-wimbledon.json", "slams/2026/atp-australian-open.json"]);
+    expect(write.mock.calls.map(([file]) => file)).toEqual(["slams/2024/atp-wimbledon.json"]);
+    expect(disk.get("slams/2025/atp-wimbledon.json")).toEqual(w25);
+    expect(lines.warn).toEqual([
+      "ATP corpus: 1 season file not in the cache, and the run is offline: ATP_qc_2025.csv",
+      "slams/2025/atp-wimbledon.json: kept existing elo — the ATP corpus is without ATP_qc_2025.csv: not in the cache, and the run is offline",
+      "slams/2026/atp-australian-open.json: kept existing elo — the ATP corpus is without ATP_qc_2025.csv: not in the cache, and the run is offline",
+    ]);
   });
 });

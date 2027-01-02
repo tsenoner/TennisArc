@@ -23,8 +23,8 @@ import { DATA_DIR, listSnapshots, readSnapshot, writeSnapshot, yearArgs } from "
 // runs with the same fingerprint and the same code give the same ratings.
 //
 // A slam the corpus can't vouch for keeps the ratings it has, with a warning that says why: the corpus
-// has no rows for it yet, or has a hole before it (`corpusHoles` in elo-rows.ts). A tour with no rows at all is
-// refused, and the run fails.
+// has no rows for it yet, has a hole before it (`corpusHoles` in elo-rows.ts), or lacks a season file
+// from its year or an earlier one. A tour with no rows at all is refused, and the run fails.
 //
 // Don't write past years without reading what would change: run with --dry-run first.
 //   pnpm backfill-elo                 # all years on disk
@@ -101,7 +101,8 @@ export interface BackfillResult {
    *  (in a dry run: would be) for the `eloMeta` stamp alone. */
   stamped: string[];
   unchanged: string[];
-  /** The corpus has no rows for this slam, or a hole before it, so the ratings it already had stay. */
+  /** The corpus has no rows for this slam, or a hole or a missing season file before it, so the ratings it
+   *  already had stay. */
   kept: string[];
   /** The tour's corpus is empty: nothing was computed for these, and nothing written. */
   refused: string[];
@@ -138,12 +139,15 @@ export async function backfillElo({ files, read, write, corpus, dryRun = false }
     for (const item of snapshots) {
       const { slam, year } = item.snap.tournament;
       const cutoff = slamCutoff(rows, slam, year);
-      // Every rating after a hole is wrong (`corpusHoles`), so a slam after one is not recomputed.
+      // Every rating after a hole is wrong (`corpusHoles`), and so is every one computed without a season
+      // that was played before it: a slam after either is not recomputed.
       const hole = cutoff === null ? undefined : loaded.holes.find(({ from }) => from < cutoff);
-      if (cutoff === null || hole) {
-        const why = hole
-          ? `the ${tour} corpus has a hole before it, from ${hole.from} to ${hole.to}`
-          : `no ${slam} ${year} rows in the ${tour} corpus, which ends ${rows.at(-1)!.tourneyDate}`;
+      const gap = cutoff === null ? undefined : loaded.gaps.find((g) => g.year <= Math.floor(cutoff / 10000));
+      if (cutoff === null || hole || gap) {
+        const why =
+          cutoff === null ? `no ${slam} ${year} rows in the ${tour} corpus, which ends ${rows.at(-1)!.tourneyDate}`
+          : hole ? `the ${tour} corpus has a hole before it, from ${hole.from} to ${hole.to}`
+          : `the ${tour} corpus is without ${gap!.file}: ${gap!.reason}`;
         console.warn(`${item.file}: kept existing elo — ${why}`);
         result.kept.push(item.file);
         continue;
@@ -176,7 +180,7 @@ export async function backfillElo({ files, read, write, corpus, dryRun = false }
   console.log(
     `backfill-elo${dryRun ? " (dry run)" : ""}: ${changed.length} ${dryRun ? "would change" : "rewritten"}, ` +
       `${stamped.length} ${dryRun ? "would only be stamped" : "only stamped"} (ratings unchanged), ` +
-      `${unchanged.length} unchanged, ${kept.length} kept (no rows, or a hole), ${refused.length} refused (empty corpus)`,
+      `${unchanged.length} unchanged, ${kept.length} kept (no rows, a hole, or a missing season), ${refused.length} refused (empty corpus)`,
   );
   return result;
 }

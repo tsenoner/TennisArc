@@ -14,8 +14,9 @@ const START_YEAR = Number(process.env.ELO_START_YEAR) || 1968;
 
 /** A tour-season is two files: "main" (tour level) and "qual" (qualifying, Challengers, WTA ITF). */
 export type SeasonFeed = "main" | "qual";
-/** One season file as a reader found it: its text, or the reason there is none. */
-export type SeasonRead = { csv: string } | { csv: null; missing: string };
+/** One season file as a reader found it: its text (`fetched` when it came from upstream and not from the
+ *  cache), or the reason there is none. */
+export type SeasonRead = { csv: string; fetched?: boolean } | { csv: null; missing: string };
 export type SeasonReader = (tour: Tour, year: number, feed: SeasonFeed) => Promise<SeasonRead>;
 
 /** Fetch one season file; it is missing when upstream hasn't published it: the current year before
@@ -54,10 +55,14 @@ export interface SeasonCache {
  * makes a replay repeatable: upstream is a moving mirror (today's ATP files lack the qualifying rows the
  * published ratings were built from, and the WTA ones are gone), a file on disk is the same on every run.
  *
- * A fetched season is written to the cache once it is over. The one still being played is not, because a
- * file frozen mid-season would hide every later match from all runs to come; it is fetched again each time.
- * Nor is a 404 recorded, since that season may be published tomorrow. An empty file an earlier version of
- * this reader left behind is still read as it was meant: that season was unpublished.
+ * A file in the cache is always the one read, and is never written over: that is the repeatability, and
+ * the cached files can't be had again. A season the cache lacks is fetched, and written to the cache once
+ * it is over and only if it reads as a season file (an error page answered with a 200 would otherwise be
+ * that season for good). The season still being played is not kept, because a file frozen mid-season
+ * would hide every later match from all runs to come; it is fetched again each time. Nor is a 404
+ * recorded, since that season may be published tomorrow. An empty file an earlier version of this reader
+ * left behind is read as it was meant, that season was unpublished, except for the season still being
+ * played, where it is asked for again.
  */
 export function cachedSeasons({
   dir = eloCacheDir(),
@@ -69,21 +74,29 @@ export function cachedSeasons({
     const path = resolve(dir, seasonFileName(tour, year, feed));
     if (existsSync(path)) {
       const csv = readFileSync(path, "utf8");
-      return csv ? { csv } : { csv: null, missing: "recorded in the cache as unpublished" };
+      if (csv) return { csv };
+      if (offline || year < openYear) return { csv: null, missing: "recorded in the cache as unpublished" };
+    } else if (offline) {
+      return { csv: null, missing: "not in the cache, and the run is offline" };
     }
-    if (offline) return { csv: null, missing: "not in the cache, and the run is offline" };
     const read = await fetch(tour, year, feed);
-    if (read.csv !== null && year < openYear) {
+    if (read.csv === null) return read;
+    if (year < openYear && isSeasonFile(read.csv)) {
       mkdirSync(dir, { recursive: true });
       writeFileSync(path, read.csv);
     }
-    return read;
+    return { csv: read.csv, fetched: true };
   };
 }
+
+/** A header with every column the parser needs, and at least one row under it. */
+const isSeasonFile = (csv: string): boolean => !missingEloColumns(csv).length && /\n./.test(csv);
 
 /** A season file the corpus went without, though it should be there. */
 export interface SeasonGap {
   file: string;
+  /** The season it is the file of: every rating from that season on is computed without it. */
+  year: number;
   reason: string;
 }
 
@@ -100,10 +113,12 @@ export interface EloCorpus {
   files: number;
   parsed: number;
   /** The season files that are missing. A qualifying file from before the tour's first one is not among
-   *  them: the feed didn't exist yet, nothing is lost. */
+   *  them: the feed didn't exist yet, nothing is lost. (Unless no qualifying file was read at all.) */
   gaps: SeasonGap[];
   /** Where whole seasons are missing from `rows`: see `corpusHoles`. */
   holes: CorpusHole[];
+  /** The season files that came from upstream and not from the cache. */
+  fetched: string[];
   /** Names the exact files replayed: two runs with the same fingerprint read the same bytes. */
   fingerprint: string;
 }
@@ -113,34 +128,54 @@ export interface EloCorpus {
  * recompute can go through `computeRatingsAsOfSorted` or the sweep.
  *
  * Nothing degrades in silence: a season that is missing, or whose header lacks a column the parser needs
- * (it would parse to no rows at all), is returned as a gap with its reason, and a silence too long to be
- * tennis resting as a hole.
+ * (it would parse to no rows at all), or that is of another edition than the seasons before it, is
+ * returned as a gap with its reason, and a silence too long to be tennis resting as a hole.
+ *
+ * Editions: Sackmann's files name a player by a number, the ATP mirror by the ATP's own code ("CD85").
+ * Replayed one after the other, every player of the later file is somebody new at the entrant seed, and
+ * the ratings after it are those of the day the editions changed. So such a file is left out.
  */
 export async function loadEloCorpus(tour: Tour, maxYear: number, read: SeasonReader = cachedSeasons()): Promise<EloCorpus> {
   const rows: EloMatchRow[] = [];
   const gaps: SeasonGap[] = [];
+  /** Qualifying files missing before the first one read: from before the feed began, if it ever does. */
+  const beforeQual: SeasonGap[] = [];
+  const fetched: string[] = [];
   const hash = createHash("sha256");
   let files = 0;
   let qualSeen = false;
+  let numericIds: boolean | undefined;
   for (let year = START_YEAR; year <= maxYear; year++) {
     for (const feed of ["main", "qual"] as const) {
       const file = seasonFileName(tour, year, feed);
       const season = await read(tour, year, feed);
       if (season.csv === null) {
-        if (feed === "main" || qualSeen) gaps.push({ file, reason: season.missing });
+        (feed === "main" || qualSeen ? gaps : beforeQual).push({ file, year, reason: season.missing });
         continue;
       }
+      if (season.fetched) fetched.push(file);
       const lacking = missingEloColumns(season.csv);
       if (lacking.length) {
-        gaps.push({ file, reason: `unreadable, no ${lacking.join(", ")} column` });
+        gaps.push({ file, year, reason: `unreadable, no ${lacking.join(", ")} column` });
         continue;
+      }
+      const parsed = parseEloMatchesCsv(season.csv);
+      if (parsed.length) {
+        const numeric = parsed.every((r) => /^\d+$/.test(r.winnerId));
+        numericIds ??= numeric;
+        if (numeric !== numericIds) {
+          gaps.push({ file, year, reason: "of another edition than the seasons before it (its player ids are of another kind)" });
+          continue;
+        }
       }
       if (feed === "qual") qualSeen = true;
       files++;
       hash.update(`${file}\n`).update(createHash("sha256").update(season.csv).digest());
-      rows.push(...parseEloMatchesCsv(season.csv));
+      rows.push(...parsed);
     }
   }
+  // With not one qualifying file, none of them is "from before the feed began": the feed is what is missing.
+  if (!qualSeen) gaps.push(...beforeQual);
   const replayed = sortEloRows(dedupeEloRows(rows.filter(keepForEloRow)));
   return {
     rows: replayed,
@@ -148,6 +183,7 @@ export async function loadEloCorpus(tour: Tour, maxYear: number, read: SeasonRea
     parsed: rows.length,
     gaps,
     holes: corpusHoles(replayed),
+    fetched,
     fingerprint: hash.digest("hex").slice(0, 12),
   };
 }
@@ -180,9 +216,11 @@ export function corpusHoles(sortedRows: EloMatchRow[]): CorpusHole[] {
   return holes;
 }
 
-/** What is wrong with a corpus, one line each: the season files that are missing, by reason, and the holes. */
-export function corpusWarnings(tour: Tour, { gaps, holes }: Pick<EloCorpus, "gaps" | "holes">): string[] {
+/** What a reader of the ratings has to know about a corpus, one line each: the season files that did not
+ *  come from the cache, those that are missing, by reason, and the holes. */
+export function corpusWarnings(tour: Tour, { gaps, holes, fetched }: Pick<EloCorpus, "gaps" | "holes" | "fetched">): string[] {
   const byReason = new Map<string, string[]>();
+  if (fetched.length) byReason.set("came from upstream, not from the cache", fetched);
   for (const gap of gaps) byReason.set(gap.reason, [...(byReason.get(gap.reason) ?? []), gap.file]);
   return [
     ...[...byReason].map(([reason, files]) => {
