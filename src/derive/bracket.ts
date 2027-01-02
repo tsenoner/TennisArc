@@ -59,6 +59,13 @@ export const ancestorId = (id: string, depth: number): string => id.split(".").s
 export const sectionOf = (s: Snapshot, root: SunNode, matchId: string): string =>
   ancestorId(matchNodeId(root, matchId), Math.max(2, s.rounds.length - 3));
 
+/** Whether an arc is one of a bye's two lines: the empty one, or the first-round arc of the player beside it.
+ *  Both stand for the bye (`opens`), which is no match: a press picks the player, and nothing is pending. */
+export const opensBye = (s: Snapshot, arc: Pick<SunNode, "opens"> | undefined): boolean => {
+  const m = arc && s.matches[arc.opens];
+  return !!m && isBye(m);
+};
+
 /** Build the champion-centred sunburst tree from the flat match list. */
 export function buildSunburst(s: Snapshot): SunNode {
   // Group every match under the one it feeds, so each node finds its children without a scan.

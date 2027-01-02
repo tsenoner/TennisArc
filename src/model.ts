@@ -160,15 +160,19 @@ export interface Match {
   stats: MatchStats | null;
 }
 
-/** The decided winner's playerId, or null while the match is undecided. */
+/** The decided winner's playerId, or null while the match is undecided. A bye's is whoever it holds, on
+ *  either side and whatever a source wrote (or left out) as its `winner`: that player goes through. */
 export function winnerId(m: Match): string | null {
+  if (isBye(m)) return m.p1 ?? m.p2;
   if (m.winner === "p1") return m.p1;
   if (m.winner === "p2") return m.p2;
   return null;
 }
 
-/** The decided loser's playerId, or null while the match is undecided. A bye has no loser: its other side is empty. */
+/** The decided loser's playerId, or null while the match is undecided. A bye has no loser, whatever a
+ *  source wrote on its other side: asked here once, so no caller has to remember it. */
 export function loserId(m: Match): string | null {
+  if (isBye(m)) return null;
   if (m.winner === "p1") return m.p2;
   if (m.winner === "p2") return m.p1;
   return null;

@@ -2,10 +2,12 @@
 // Every derivation has to hold for it, and a bye must never pass for a match. The draws come from
 // makeSyntheticTourSnapshot; what is expected is read off them, never written down (one seeded stream).
 import { describe, expect, it } from "vitest";
-import { colorScale, NEUTRAL, TIME_BANDS, TIME_STEPS, timeBandsOf, timeStep } from "./color";
+import { colorScale, MATCH_TIME_BANDS, NEUTRAL, TIME_BANDS, TIME_STEPS, timeBandsOf, timeStep } from "./color";
 import { buildSunburst, labelAnchors, matchNodeId, nodeAt, quarterOwners, roundAbbrev, sectionName, sectionOf, type SunNode } from "./derive/bracket";
 import { fromSide, matchInsight, openSlotName } from "./derive/insight";
-import { countryBreakdown, countsTime, cumulativeOnCourt, eliminatedSet, eloRank, eloTop, seedProgress, timeLeaderboard, timeOnCourt } from "./derive/standings";
+import {
+  countryBreakdown, countsTime, cumulativeOnCourt, eliminatedSet, eloRank, eloTop, longestMatches, seedProgress, timeLeaderboard, timeOnCourt,
+} from "./derive/standings";
 import { match as entityMatch, player as entity } from "./fixtures/entities";
 import { makeSyntheticSnapshot, makeSyntheticTourSnapshot } from "./fixtures/synthetic";
 import { layout, ringEdges } from "./layout";
@@ -35,6 +37,55 @@ describe("a bye, by the helpers every status check goes through", () => {
   it("counts no time on court", () => {
     expect(countsTime(entityMatch({ p2: null, status: "bye", winner: "p1", durationSec: 3600 }))).toEqual({ count: false, provisional: false });
   });
+  it("is read the same with its player on the other side, with no winner written, or with a rival written in", () => {
+    for (const bye of [
+      entityMatch({ p1: null, p2: "a", status: "bye", winner: "p2" }),
+      entityMatch({ p1: null, p2: "a", status: "bye", winner: null }),
+      entityMatch({ p1: "a", p2: null, status: "bye", winner: null }),
+      entityMatch({ p1: "a", p2: "b", status: "bye", winner: "p1" }),
+    ]) expect([winnerId(bye), loserId(bye)]).toEqual(["a", null]);
+  });
+});
+
+describe("a bye as another source might write it: the player second, no winner, a time and a score beside it", () => {
+  const plain = sheet32();
+  const odd: Snapshot = {
+    ...plain,
+    matches: Object.fromEntries(Object.entries(plain.matches).map(([id, m]) => [id, isBye(m)
+      ? { ...m, p1: null, p2: m.p1, winner: null, durationSec: 5400, score: [{ p1: 6, p2: 0 }, { p1: 6, p2: 0 }], setSec: [2700, 2700] }
+      : m])),
+  };
+  const tree = buildSunburst(odd), cum = cumulativeOnCourt(odd);
+
+  it("draws the empty line on the side nobody is on, and the player decided beside it", () => {
+    for (const m of byesOf(odd)) {
+      const node = nodeAt(tree, matchNodeId(tree, m.id))!;
+      const [ghost, own] = node.children;
+      expect([ghost.occupant, ghost.bye, own.occupant, own.bye]).toEqual([null, m.p2, m.p2, undefined]);
+      expect([node.occupant, node.projected]).toEqual([m.p2, false]);
+      for (const dim of ["time", "seed", "country"] as const) {
+        expect([colorScale(dim, odd).pending(own), colorScale(dim, odd).pending(ghost)]).toEqual([false, false]);
+      }
+    }
+  });
+  it("counts who is out, how far everyone got and every time exactly as the draw written the plain way", () => {
+    expect(eliminatedSet(odd)).toEqual(eliminatedSet(plain));
+    expect(seedProgress(odd)).toEqual(seedProgress(plain));
+    expect(seedProgress(odd, "elo")).toEqual(seedProgress(plain, "elo"));
+    expect(countryBreakdown(odd)).toEqual(countryBreakdown(plain));
+    expect(timeOnCourt(odd)).toEqual(timeOnCourt(plain));
+    expect(timeLeaderboard(odd, timeOnCourt(odd), 100)).toEqual(timeLeaderboard(plain, timeOnCourt(plain), 100));
+  });
+  it("gives it no time of any kind: not a match's, not a set's, not on court, and not among the longest matches", () => {
+    expect(longestMatches(odd, 1000)).toEqual(longestMatches(plain, 1000));
+    for (const m of byesOf(odd)) {
+      expect(longestMatches(odd, 1000).some((row) => row.matchId === m.id)).toBe(false);
+      expect([cum.inRound(m.p2!, 0), cum.through(m.p2!, 0), cum.partial(m.p2!, 0), cum.provisional(m.p2!, 0)]).toEqual([0, 0, false, false]);
+      expect(matchInsight(odd, m, NOW, cum)).toMatchObject({
+        status: "bye", winner: null, score: null, durationSec: null, setSec: null, courtTime: null, badges: [], p1: { id: null, name: "Bye" },
+      });
+    }
+  });
 });
 
 describe("sets a match runs to", () => {
@@ -58,6 +109,19 @@ describe("sets a match runs to", () => {
     const arc = { occupant: m!.p1, depth: s.rounds.length, projected: false };
     expect(timeStep(cum.through(m!.p1!, 0), "ATP")).toBe(0);
     expect(colorScale("time", s)(arc)).toBe(TIME_STEPS.dark[1]);
+  });
+  it("paints each single match of a men's best-of-three draw by the best-of-three bands too", () => {
+    const s = sheet32();
+    // a first-round match of an hour to an hour and a half: the second step by these bands, the first by a slam's
+    const m = Object.values(s.matches).find((x) => x.roundIndex === 0 && x.durationSec != null &&
+      x.durationSec >= MATCH_TIME_BANDS.WTA[0] * 3600 && x.durationSec < MATCH_TIME_BANDS.ATP[0] * 3600);
+    expect(m, "a first-round match of 1h to 1h30 in the fixture").toBeDefined();
+    const arc = { occupant: m!.p1, depth: s.rounds.length, projected: false };
+    expect(timeStep(m!.durationSec!, "ATP", "match")).toBe(0);
+    expect(colorScale("time", s, undefined, "seed", "dark", "match")(arc)).toBe(TIME_STEPS.dark[1]);
+    // a men's Grand Slam keeps its own: the same length is its lowest step
+    const slam = { ...s, tournament: { ...s.tournament, tier: "slam" as const, bestOf: undefined } };
+    expect(colorScale("time", slam, undefined, "seed", "dark", "match")(arc)).toBe(TIME_STEPS.dark[0]);
   });
   it("awards a live result at two sets in a men's best-of-three event, at three in a slam", () => {
     const players = [entity("a", { name: "Rafael Nadal" }), entity("b", { name: "Novak Djokovic" })];

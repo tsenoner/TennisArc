@@ -1,6 +1,6 @@
 // Tournament-wide tallies folded from the match list: court time, seeds, nations, who is out.
 import type { Match, Player, Snapshot } from "../model";
-import { isBye, isInProgress, isPlaceholderPlayer, isPlayed, loserId, winnerId } from "../model";
+import { isInProgress, isPlaceholderPlayer, isPlayed, loserId, winnerId } from "../model";
 import { eloFavourite, nationOf, surfaceElo, surname } from "./player";
 
 export interface PlayerTime {
@@ -25,7 +25,7 @@ function roundsReached(s: Snapshot): Map<string, number> {
     for (const side of ["p1", "p2"] as const) {
       const pid = m[side];
       if (!pid) continue;
-      const reached = m.winner === side ? m.roundIndex + 1 : m.roundIndex;
+      const reached = winnerId(m) === pid ? m.roundIndex + 1 : m.roundIndex;
       if (reached > (out.get(pid) ?? -1)) out.set(pid, reached);
     }
   }
@@ -138,7 +138,7 @@ export interface LeaderRow {
 export function eliminatedSet(s: Snapshot): Set<string> {
   const out = new Set<string>();
   for (const m of Object.values(s.matches)) {
-    const loser = isBye(m) ? null : loserId(m);
+    const loser = loserId(m);
     if (loser) out.add(loser);
   }
   return out;
@@ -170,14 +170,15 @@ export const eloTop = (s: Pick<Snapshot, "tournament" | "players">): number => {
   return Math.min(32, seeds || Math.max(1, Math.round(lines / 4)));
 };
 
-/** Players ranked by surface ELO, strongest first → pid → 1-based rank. Only players with an ELO. */
-export function eloRank(s: Snapshot): Map<string, number> {
+/** Players ranked by surface ELO, strongest first → pid → 1-based rank. Only players with an ELO, and of
+ *  those only the first `top` where one is given: the list and the wheel cut at the same place (eloTop). */
+export function eloRank(s: Snapshot, top = Infinity): Map<string, number> {
   const surface = s.tournament.surface;
   const ranked = Object.values(s.players)
     .map((p) => ({ id: p.id, e: surfaceElo(p, surface) }))
     .filter((x): x is { id: string; e: number } => x.e != null)
     .sort((a, b) => b.e - a.e || a.id.localeCompare(b.id)); // id tie-break → deterministic across snapshots
-  return new Map(ranked.map((x, i) => [x.id, i + 1]));
+  return new Map(ranked.slice(0, top).map((x, i) => [x.id, i + 1]));
 }
 
 /**
@@ -193,7 +194,6 @@ export function seedProgress(s: Snapshot, sort: SeedSort = "seed"): SeedProgress
   const reached = roundsReached(s);
   const upsetLosers = new Set<string>();
   for (const m of Object.values(s.matches)) {
-    if (isBye(m)) continue; // nobody lost it
     const winner = s.players[winnerId(m) ?? ""], loser = s.players[loserId(m) ?? ""];
     if (!winner || !loser) continue;
     if (eloFavourite(winner, loser, surface)?.side === "p2") upsetLosers.add(loser.id); // the loser was
@@ -203,9 +203,9 @@ export function seedProgress(s: Snapshot, sort: SeedSort = "seed"): SeedProgress
   let badge: (p: Player) => number;
   const top = eloTop(s);
   if (sort === "elo") {
-    const rank = eloRank(s);
+    const rank = eloRank(s, top);
     pool = Object.values(s.players)
-      .filter((p) => (rank.get(p.id) ?? Infinity) <= top)
+      .filter((p) => rank.has(p.id))
       .sort((a, b) => rank.get(a.id)! - rank.get(b.id)!);
     badge = (p) => rank.get(p.id)!;
   } else {

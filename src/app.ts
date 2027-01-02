@@ -10,7 +10,7 @@ import { createSearch } from "./controllers/search";
 import { createShare } from "./controllers/share";
 import { currentSnap, drawKey, initialState, shownSnap, type Selection } from "./controllers/state";
 import { whileVisible } from "./controllers/timers";
-import { ancestorId, matchNodeId, nodeAt, parentId, sectionOf } from "./derive/bracket";
+import { ancestorId, matchNodeId, nodeAt, opensBye, parentId, sectionOf } from "./derive/bracket";
 import { nationOf } from "./derive/player";
 import { msToNextSchedChange } from "./derive/schedule";
 import type { SeedSort, TimeMode } from "./derive/standings";
@@ -327,7 +327,7 @@ export function createApp(root: HTMLElement): () => void {
     }
     // A bye is no match: its empty line (data-bye) and the arc of the player it lets through both pick the
     // player, and no card of a match opens.
-    const bye = !tick && (el.dataset.bye || shown?.snap.matches[match]?.status === "bye");
+    const bye = !tick && !!shown && opensBye(shown.snap, { opens: match });
     const who = el.dataset.bye || occupant;
     if (state.colorDim === "country") {
       // The Nations lens lights a nation instead of one player's path. A player with no known country

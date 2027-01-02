@@ -131,9 +131,11 @@ function courtTimes(m: Match, status: MatchStatus, cum: CumulativeTime): MatchIn
  *  drifting clock sneak into a render pass unnoticed. `cum` is the draw's court-time table
  *  (cumulativeOnCourt), made once by the caller; without it the insight has no court time to give. */
 export function matchInsight(s: Snapshot, m: Match, nowSec: number, cum?: CumulativeTime): MatchInsight {
+  // Nobody won a bye and nothing was played in it, whatever a feed wrote beside it: read as such, it has
+  // no favourite (one player), no badge (no sets, no time) and no court time (countsTime leaves it out).
+  if (isBye(m)) m = { ...m, winner: null, score: null, durationSec: null };
   const surface = s.tournament.surface;
   const badges: string[] = [];
-  // (a bye has one player, so no favourite; no sets, so no badge from them; no time, so none from that)
   const favourite = eloFavourite(s.players[m.p1 ?? ""], s.players[m.p2 ?? ""], surface);
   // a decided winner beats a status that lags behind it (the rule isUndecidedInPlay states)
   const status: MatchStatus = m.winner && isInProgress(m.status) ? "finished" : m.status;
@@ -141,7 +143,7 @@ export function matchInsight(s: Snapshot, m: Match, nowSec: number, cum?: Cumula
   // upset, no comeback and no straight-sets win, whatever the sets read when it stopped.
   const playedOut = status === "finished";
   const upset = !!(playedOut && m.winner && favourite && m.winner !== favourite.side);
-  if (m.winner && m.score?.length && !isBye(m)) {
+  if (m.winner && m.score?.length) {
     const took = m.score.map(setWinner); // a set cut short is nobody's
     if (playedOut && took[0] === otherSide(m.winner)) badges.push("From a set down");
     if (playedOut && took.every((side) => side === m.winner)) badges.push("Straight sets");
@@ -150,7 +152,7 @@ export function matchInsight(s: Snapshot, m: Match, nowSec: number, cum?: Cumula
   }
   // Marathon/Quick describe a measured final duration — skip them while the value is provisional (a live
   // elapsed, or a suspension-healed estimate), so an estimate can't mint "Marathon" until it's confirmed.
-  if (m.durationSec != null && !m.durationProvisional && !isBye(m)) {
+  if (m.durationSec != null && !m.durationProvisional) {
     if (m.durationSec >= 10800) badges.push("Marathon");
     else if (m.status === "finished" && m.durationSec < 5400) badges.push("Quick");
   }
@@ -160,10 +162,9 @@ export function matchInsight(s: Snapshot, m: Match, nowSec: number, cum?: Cumula
 
   return {
     roundName: s.rounds[m.roundIndex]?.name ?? "", surface,
-    // nobody won a bye and nothing was played in it, whatever a feed wrote beside it
-    status, winner: isBye(m) ? null : m.winner, score: isBye(m) ? null : m.score,
-    durationSec: isBye(m) ? null : m.durationSec, durationProvisional: m.durationProvisional,
-    setSec: setTimes(m, status), courtTime: cum && !isBye(m) ? courtTimes(m, status, cum) : null,
+    status, winner: m.winner, score: m.score,
+    durationSec: m.durationSec, durationProvisional: m.durationProvisional,
+    setSec: setTimes(m, status), courtTime: cum ? courtTimes(m, status, cum) : null,
     p1: insightSide(s, m, "p1"), p2: insightSide(s, m, "p2"), favourite, upset, badges,
     aces: m.stats?.aces ?? null, doubleFaults: m.stats?.doubleFaults ?? null,
     scheduled: scheduledInfo(m, nowSec, s.tournament.slam),

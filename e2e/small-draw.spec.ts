@@ -29,9 +29,10 @@ const SIZES: Record<string, Screen> = { "320x640": { width: 320, height: 640, dp
 
 test.describe("a sheet of 32 with four byes", () => {
   test.use(onScreen(SCREENS.lap));
-  test.beforeEach(async ({ page }) => { await serve(page, SHEET_32); await open(page); });
+  test.beforeEach(async ({ page }) => { await serve(page, SHEET_32); });
 
   test("the wheel is the whole sheet, its rounds named for their own sizes", async ({ page }) => {
+    await open(page);
     await expect(page, "the page's title").toHaveTitle("Synthetic Open 2026 — TennisArc");
     expect(await page.locator("path.arc").count(), "arcs: 32 lines and every round inwards to the champion").toBe(63);
     expect(await ringNames(page), "the rounds named on the wheel").toEqual(expect.arrayContaining(["R32", "R16", "QF", "SF", "F"]));
@@ -40,6 +41,7 @@ test.describe("a sheet of 32 with four byes", () => {
   });
 
   test("a bye's empty line is no open slot: no colour, no name, and the word where it fits", async ({ page }) => {
+    await open(page);
     const empty = page.locator("path.arc.bye");
     await expect(empty, "empty lines on the wheel").toHaveCount(byesOf(SHEET_32).length);
     for (const line of await empty.all()) {
@@ -60,6 +62,7 @@ test.describe("a sheet of 32 with four byes", () => {
   });
 
   test("a press on the empty line picks the player it lets through, and opens no match", async ({ page }) => {
+    await open(page);
     const bye = byesOf(SHEET_32)[0];
     const through = SHEET_32.players[bye.p1!];
     const ink = (): Promise<string> => page.locator("text.arc-bye-word").first().evaluate((word) => getComputedStyle(word).fill + " / " + getComputedStyle(word).stroke);
@@ -84,12 +87,13 @@ test.describe("a sheet of 32 with four byes", () => {
 
   test("a link to a bye shows the player, never an empty match card", async ({ page }) => {
     const bye = byesOf(SHEET_32)[1];
-    await page.goto(`${DRAW_PATH}?match=${bye.id}`);
+    await open(page, `${DRAW_PATH}?match=${bye.id}`);
     await expect(page.locator(".player-card"), "the card a link to a bye opens").toHaveAttribute("aria-label", SHEET_32.players[bye.p1!].name);
     await expect(page.locator(".match-card")).toHaveCount(0);
   });
 
   test("by keyboard the empty line is said to be a bye", async ({ page }) => {
+    await open(page);
     const bye = byesOf(SHEET_32)[0];
     const empty = await page.locator(`path.arc.bye[data-bye="${bye.p1}"]`).getAttribute("data-id");
     await page.locator(".chart").focus();
@@ -106,6 +110,7 @@ test.describe("a sheet of 32 with four byes", () => {
   });
 
   test("a match is best of three: two or three sets, and the key reads a best-of-three draw's hours", async ({ page }) => {
+    await open(page);
     await pressArc(page, 'path.arc[data-id="r.0"]');
     await expect(page.locator(".match-card")).toHaveCount(1);
     const sets = await page.locator(".mc-score tr").first().locator("td.mc-set").count();
@@ -116,6 +121,7 @@ test.describe("a sheet of 32 with four byes", () => {
   });
 
   test("the draw says, once and quietly, that its line order is rebuilt", async ({ page }) => {
+    await open(page);
     await expect(page.locator(".draw-order")).toHaveText(/^Line order rebuilt from results/);
     await expect(page.locator(".draw-order")).toHaveCount(1);
   });
@@ -123,9 +129,10 @@ test.describe("a sheet of 32 with four byes", () => {
 
 test.describe("a sheet of 64", () => {
   test.use(onScreen(SCREENS.lap));
-  test.beforeEach(async ({ page }) => { await serve(page, SHEET_64); await open(page); });
+  test.beforeEach(async ({ page }) => { await serve(page, SHEET_64); });
 
   test("the wheel is the whole sheet, and a quarter of it can be zoomed into and left again", async ({ page }) => {
+    await open(page);
     expect(await page.locator("path.arc").count(), "arcs of the full sheet").toBe(127);
     expect(await ringNames(page), "the rounds named on the wheel").toEqual(expect.arrayContaining(["R64", "R32", "R16", "QF", "SF", "F"]));
     await expect(page.locator(".draw-order"), "a note on the line order of a draw that has its real one").toHaveCount(0);
@@ -137,7 +144,7 @@ test.describe("a sheet of 64", () => {
   });
 
   test("the list by Elo is as long as the draw has seeds", async ({ page }) => {
-    await page.goto(`${DRAW_PATH}?view=seed&sub=elo`);
+    await open(page, `${DRAW_PATH}?view=seed&sub=elo`);
     await expect(page.locator(".seed-panel h2"), "the heading of the Elo list").toHaveText("How far the top 16 by Elo got");
     await expect(page.locator(".sp-row")).toHaveCount(16);
   });

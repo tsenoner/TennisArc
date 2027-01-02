@@ -1,6 +1,7 @@
 // The wheel itself, as one self-contained SVG string, drawn in real pixels: a size of 11 is 11px on screen.
 import { arc as d3arc } from "d3-shape";
 import type { Ink } from "../color";
+import { BYE_SLOT } from "../derive/insight";
 import type { ArcSched } from "../derive/schedule";
 import { isTick, type LayoutArc } from "../layout";
 import { emitArcLabel, fitText, fontAttrs, MIN_FONT, type Forms, type LabelSink } from "./arc-label";
@@ -59,7 +60,7 @@ const lastWordApart = (t: string): string[] => {
 const schedForms = (st: ArcSched): Forms => [[st.full], [st.base], lastWordApart(st.base), [st.short]];
 
 /** What a bye's empty line says. One form: a word that doesn't fit is left out, never cut. */
-const BYE_FORMS: Forms = [["Bye"]];
+const BYE_FORMS: Forms = [[BYE_SLOT]];
 
 /** A round's name at 12 o'clock, where the wheel opens for it. `minor` rings are bands of ticks: they are
  *  named only where that doesn't crowd a ring of names. */
@@ -111,7 +112,7 @@ export function renderSunburst(
         // The empty line of a bye. Nobody was drawn on it and nobody will be, so it is no slot to fill: no
         // colour of any lens, no name, no flag, only an outline (.arc.bye) and the word a draw sheet prints
         // there, where it fits. A press on it is a press on the player who goes through beside it (data-bye).
-        if (!tick && labels) emitArcLabel(out, { ...a, occupant: null }, BYE_FORMS, " arc-bye-word");
+        if (!tick && labels) emitArcLabel(out, a, BYE_FORMS, " arc-bye-word");
         return `<path class="arc bye${tick ? " tick" : ""}" d="${d}" fill="none" data-action="inspect" data-id="${a.id}" ` +
           `data-match="${a.opens}" data-occupant="" data-bye="${escapeHtml(a.bye)}"></path>`;
       }

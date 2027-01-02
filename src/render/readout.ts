@@ -1,13 +1,12 @@
 // Naming people: the tip that follows the pointer, the pinned player's card, and the centre pill.
 import { nodeAt, roundAbbrev, type SunNode } from "../derive/bracket";
-import { fromSide, openSlotName } from "../derive/insight";
+import { BYE_SLOT, fromSide, openSlotName } from "../derive/insight";
 import { birthFacts, surfaceElo, surname, surnameOf } from "../derive/player";
 import { formatScheduled } from "../derive/schedule";
 import type { PlayerTime } from "../derive/standings";
-import { ENTRY_WORDS, isInProgress, isPlayed, isUpcoming, type Match, type Snapshot } from "../model";
+import { ENTRY_WORDS, isBye, isInProgress, isPlayed, isUpcoming, type Match, type Snapshot } from "../model";
 import { cardHead, escapeHtml, flagImg, formatDuration, seedTag, sentence } from "./html";
 import { SHARE_BUTTON, SHARE_NOTE } from "./share";
-import { isBye } from "../model";
 
 /** Everything the hover layer needs to name anyone on the wheel, fixed when the wheel is drawn. */
 export interface CardModel {
@@ -48,7 +47,7 @@ export function renderTip({ snap, tree, nowSec }: CardModel, arcId: string): str
     // the empty line of a bye: one word, and who it lets through. Not two sides and a state, as a match has.
     const next = snap.rounds[m.roundIndex + 1]?.name.toLowerCase();
     const who = surnameOf(snap, node.bye);
-    return `<b>Bye</b>` + lines([who && next ? `${who} goes through to the ${next} without a match` : ""]);
+    return `<b>${BYE_SLOT}</b>` + lines([who && next ? `${who} goes through to the ${next} without a match` : ""]);
   }
   if (!p) {
     const [a, b] = [surnameOf(snap, m.p1), surnameOf(snap, m.p2)];
@@ -77,7 +76,7 @@ export function renderPlayerCard(s: Snapshot, id: string, time: PlayerTime | und
       // A bye is one plain row: the round, and the word. Nothing to open, nobody beaten, no score.
       if (isBye(m)) {
         return `<li><div class="road road-bye"><span class="road-rd">${escapeHtml(roundAbbrev(m.roundIndex, s.rounds))}</span>` +
-          `<span class="road-who open">Bye</span><span class="road-score"></span></div></li>`;
+          `<span class="road-who open">${BYE_SLOT}</span><span class="road-score"></span></div></li>`;
       }
       const { rival, won, score, slot } = fromSide(s, m, id, nowSec);
       // Who won is said, not only coloured: in words before the rival for a screen reader, and by the

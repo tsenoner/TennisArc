@@ -1,5 +1,6 @@
-import { bestOfSets, isBye, winnerId, type Snapshot, type Tour } from "./model";
+import { bestOfSets, type Snapshot, type Tour } from "./model";
 import type { Theme } from "./theme";
+import { opensBye } from "./derive/bracket";
 import { nationOf } from "./derive/player";
 import { cumulativeOnCourt, eloRank, eloTop, type SeedSort, type TimeMode } from "./derive/standings";
 
@@ -105,7 +106,7 @@ export function inkOn(fill: string): Ink {
 
 /** The per-arc inputs a colour function reads: who occupies the arc, which ring (depth) it is,
  *  and whether the arc is a projection (no decided result feeding it yet). */
-export interface ArcColorInput { occupant: string | null; depth: number; projected: boolean; live?: boolean; suspended?: boolean; bye?: string; }
+export interface ArcColorInput { occupant: string | null; depth: number; projected: boolean; live?: boolean; suspended?: boolean; opens?: string; }
 /** Maps an arc to a fill. Every lens exposes `pending`: arcs with nothing DECIDED to colour
  *  (unknown occupant, pure projection, or zero court time on the Time lens). They get the NEUTRAL grey,
  *  and the legend names it. A projection is a guess, so it never carries a
@@ -129,9 +130,7 @@ export function colorScale(
 ): ColorFn {
   const neutral = NEUTRAL[theme];
   // Pending arcs are neutral scaffold in every lens, so `paint` only ever sees a non-null occupant.
-  const rounds = s.rounds.length;
-  const through = new Set(Object.values(s.matches).filter(isBye).map(winnerId));
-  const byeLine = (a: ArcColorInput): boolean => !!a.bye || (a.depth === rounds && !!a.occupant && through.has(a.occupant));
+  const byeLine = (a: ArcColorInput): boolean => a.opens != null && opensBye(s, { opens: a.opens });
   const lens = (paint: (a: ArcColorInput) => string, pending = undecided): ColorFn => {
     const fill = (a: ArcColorInput): string => (pending(a) ? neutral : paint(a));
     return Object.assign(fill, { pending: (a: ArcColorInput) => pending(a) && !byeLine(a), ink: (a: ArcColorInput) => inkOn(fill(a)) });
@@ -159,10 +158,9 @@ export function colorScale(
     // Both sub-modes read a 1..32 ranking — tournament seed, or strongest-by-surface-ELO — and
     // paint it in the four seeding bands (seedTierColor); anything past the top 32 goes neutral.
     // By Elo a smaller sheet lights as many as it seeds (eloTop), not 32 of its 32.
-    const eloRanks = seedSort === "elo" ? eloRank(s) : null, top = eloTop(s);
-    const eloPlace = (id: string): number | undefined => { const r = eloRanks!.get(id); return r != null && r <= top ? r : undefined; };
+    const eloRanks = seedSort === "elo" ? eloRank(s, eloTop(s)) : null;
     return lens((a) =>
-      seedTierColor(eloRanks ? eloPlace(a.occupant!) : s.players[a.occupant!]?.seed, theme) ?? neutral);
+      seedTierColor(eloRanks ? eloRanks.get(a.occupant!) : s.players[a.occupant!]?.seed, theme) ?? neutral);
   }
   // country — neutral wheel; the selected nation lights up (flags carry identity)
   return lens((a) => {

@@ -5,12 +5,12 @@ import { describe, expect, it } from "vitest";
 import { initialState, type AppState } from "../controllers/state";
 import { buildSunburst, matchNodeId, nodeAt } from "../derive/bracket";
 import { matchInsight } from "../derive/insight";
-import { seedProgress, timeOnCourt } from "../derive/standings";
+import { cumulativeOnCourt, longestMatches, seedProgress, timeOnCourt } from "../derive/standings";
 import { makeSyntheticSnapshot, makeSyntheticTourSnapshot } from "../fixtures/synthetic";
 import { isBye, type Snapshot } from "../model";
 import { DRAW_ORDER_NOTE, renderView } from "../view";
 import { matchState, renderMatchCard } from "./match";
-import { renderSeedPanel } from "./panels";
+import { renderLongestMatches, renderSeedPanel } from "./panels";
 import { renderPlayerCard, renderTip } from "./readout";
 
 const NOW_MS = Date.UTC(2026, 1, 9, 12), NOW = NOW_MS / 1000;
@@ -76,6 +76,20 @@ describe("the cards", () => {
     const html = renderMatchCard(ins, { zoomTo: null, sofaUrl: null, nowSec: NOW });
     expect(html).not.toMatch(/mc-tick|mc-won|mc-set|To be decided|Not scheduled/);
   });
+  it("give a bye no time: no row of set times, no time on court, even where a feed wrote some beside it", () => {
+    const timed = { ...bye, durationSec: 5400, score: [{ p1: 6, p2: 0 }, { p1: 6, p2: 0 }], setSec: [2700, 2700] };
+    const fed: Snapshot = { ...s, matches: { ...s.matches, [bye.id]: timed } };
+    const html = renderMatchCard(matchInsight(fed, timed, NOW, cumulativeOnCourt(fed)), { zoomTo: null, sofaUrl: null, nowSec: NOW });
+    expect(html).not.toMatch(/mc-times|mc-court|mc-set|On court/);
+    // the player's card: the bye's row has no time under it, and their total is that of the matches they played
+    const card = renderPlayerCard(fed, through.id, timeOnCourt(fed).get(through.id), NOW);
+    expect(card.match(/<li><div class="road road-bye">.*?<\/li>/)![0]).not.toContain("road-time");
+    expect(timeOnCourt(fed).get(through.id)).toEqual(timeOnCourt(s).get(through.id));
+    // and the list of the longest matches is of matches
+    const longest = renderLongestMatches(longestMatches(fed, 1000), fed.rounds);
+    expect(longest).not.toContain(`data-match="${bye.id}"`);
+    expect(longestMatches(fed, 1000)).toHaveLength(Object.values(s.matches).filter((m) => !isBye(m) && m.durationSec).length);
+  });
   it("show a set column per set played: two or three in a best-of-three final", () => {
     const final = s.matches[s.rounds[s.rounds.length - 1].matchIds[0]];
     const html = renderMatchCard(matchInsight(s, final, NOW), { zoomTo: null, sofaUrl: null, nowSec: NOW });
@@ -98,6 +112,15 @@ describe("the list and the key", () => {
     expect(list).not.toContain("legend-pending"); // a bye's two lines are not slots still to be played
     const seeds = renderView(stateFor(s, { colorDim: "seed" }), s, NOW_MS, 700).regions.list;
     expect(seeds).not.toContain("legend-pending");
+  });
+  it("read each match's length by the best-of-three bands in a men's event, and by a slam's own in a men's slam", () => {
+    const list = renderView(stateFor(s, { timeMode: "match" }), s, NOW_MS, 700).regions.list;
+    expect(list).toContain("1h to 1h30");
+    expect(list).not.toContain("4h30+");
+    const slam = makeSyntheticSnapshot({ tour: "ATP", drawSize: 16 });
+    const slamList = renderView(stateFor(slam, { timeMode: "match" }), slam, NOW_MS, 700).regions.list;
+    expect(slamList).toContain("4h30+");
+    expect(slamList).not.toContain("1h to 1h30");
   });
   it("still point at the slots that are open, in a draw that has some", () => {
     const early = makeSyntheticTourSnapshot({ tour: "ATP", drawSize: 32, byes: 4, completedRounds: 1 });
