@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { player } from "../src/fixtures/entities";
 import type { Player, Snapshot } from "../src/model";
-import { parseQualifyingCsv, parseScore, qualifyingFor, qualifyingSummary } from "./qualifying";
+import { fillEntries, parseQualifyingCsv, parseScore, qualifyingFor, qualifyingSummary } from "./qualifying";
 
 // The two sources order their columns differently (TML has `indoor`, and its rankings sit beside the
 // player); both are read by header.
@@ -206,5 +206,25 @@ describe("qualifyingFor", () => {
         draw([entrant("7", "Ann Archer", { entry: "Q" })]))!;
       expect(q[0]).toMatchObject({ winner: { id: "7" }, loser: { id: null } });
     });
+  });
+});
+
+describe("fillEntries", () => {
+  const filled = (players: Player[], rows = SECTION): (string | null)[] => {
+    const snap = draw(players);
+    snap.qualifying = qualifyingFor(parseQualifyingCsv(tml(rows)), snap);
+    fillEntries(snap);
+    return Object.values(snap.players).map((p) => p.entry);
+  };
+  const dee = (over: Partial<Player> = {}): Player => entrant("2", "Dee Dunn", { country: "DEU", ...over });
+  it("marks the qualifier and the lucky loser of a draw without marks", () => {
+    expect(filled([entrant("1", "Ann Archer"), dee(), entrant("3", "Main One")])).toEqual(["Q", "LL", null]);
+  });
+  it("leaves every mark the draw has", () => {
+    expect(filled([entrant("1", "Ann Archer", { entry: "WC" }), dee({ entry: "Q" })])).toEqual(["WC", "Q"]);
+  });
+  it("marks nobody while a place is still being played for", () => {
+    const other: Row[] = ["Gus Gray", "Hal Hart", "Ian Ives", "Jay Jude"].map((w, i) => ({ round: "Q1", w, l: `Lost ${"KLMN"[i]}` }));
+    expect(filled([entrant("1", "Ann Archer"), dee()], [...SECTION, ...other])).toEqual([null, null]);
   });
 });

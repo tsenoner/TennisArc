@@ -15,6 +15,7 @@
     "e2e:prod": "E2E_BASE_URL=https://tennisarc.vercel.app playwright test",
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.api.json",
     "ingest": "tsx ingest/index.ts",
+    "ingest:tour": "tsx ingest/tour.ts",
     "reindex": "tsx ingest/reindex.ts",
     "backfill-durations": "tsx ingest/backfill-durations.ts",
     "backfill-elo": "tsx ingest/backfill-elo.ts",

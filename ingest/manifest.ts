@@ -4,6 +4,7 @@ import { eventWindow } from "./config";
 const decided = (status: MatchStatus): boolean => isPlayed(status) || status === "walkover";
 /** The final: the one match that leads nowhere. */
 const finalOf = (snap: Snapshot): Match | undefined => Object.values(snap.matches).find((m) => m.nextMatchId === null);
+const DAY = 86_400_000;
 
 /**
  * Classify a snapshot relative to `now`, anchored to the event's calendar window (not just the
@@ -29,9 +30,9 @@ export function slamStatus(snap: Snapshot, now: Date): SlamStatus {
   return finalDecided ? "complete" : "live";
 }
 
-/** The window of an event that is not in the slam table: its own first and last day of play, opened three
- *  days early (the draw is out before the first ball) and closed two days late, as the slam windows are. */
-const DAY = 86_400_000;
+/** The window `[from, to)` of an event that is not in the slam table: its own first and last day of play,
+ *  opened three days early (the draw is out before the first ball) and closed two days after the last day
+ *  ends, as the slam windows are. */
 function datedWindow(snap: Snapshot): { from: number; to: number } | null {
   const from = Date.parse(`${snap.tournament.start}T00:00:00Z`), to = Date.parse(`${snap.tournament.end}T00:00:00Z`);
   return Number.isFinite(from) && Number.isFinite(to) ? { from: from - 3 * DAY, to: to + 3 * DAY } : null;

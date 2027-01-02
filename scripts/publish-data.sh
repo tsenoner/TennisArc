@@ -4,7 +4,9 @@
 #
 # Data layout (public/data/, all copied to the orphan `data` branch each run):
 #   index.json                          — manifest of available slams (rebuilt by `pnpm reindex`)
-#   slams/{year}/{tour}-{slam}.json     — one snapshot per slam (e.g. slams/2026/atp-roland-garros.json)
+#   slams/{year}/{tour}-{slam}.json     — one snapshot per slam (e.g. slams/2026/atp-roland-garros.json),
+#                                         and one per tour event of the 1000 / 500 / 250 tiers
+#                                         (slams/2026/atp-indian-wells.json, see step 2.5)
 #
 # Auto-persist: completed slams stay live with NO manual freeze. Each run carries forward the
 # already-published `data` branch (step 1) and rebuilds the manifest from every snapshot on disk
@@ -65,8 +67,9 @@ if [ "$REMOTE_HAS_DATA" = 1 ] && git fetch "$REMOTE" data 2>/dev/null; then
   shopt -s nullglob
   for f in "$PUB_DIR"/slams/[0-9]*/atp-*.json "$PUB_DIR"/slams/[0-9]*/wta-*.json; do
     dest="public/data/${f#"$PUB_DIR"/}"
-    mkdir -p "$(dirname "$dest")"
-    [ -e "$dest" ] || cp "$f" "$dest"
+    [ -e "$dest" ] && continue
+    mkdir -p "${dest%/*}"
+    cp "$f" "$dest"
   done
   shopt -u nullglob
 fi
@@ -96,19 +99,36 @@ INGEST_STATUS=0
 [ -n "${SKIP_INGEST:-}" ] || pnpm ingest || INGEST_STATUS=$?
 [ "$INGEST_STATUS" = 0 ] || echo "ingest failed (status $INGEST_STATUS) — publishing carry-forward anyway" >&2
 
+# 2.5 The tour's other events (ATP and WTA, 1000 / 500 / 250), built from the season result files
+#     (ingest/tour.ts). Its own step, after the ingest and independent of it: no SofaScore, no browser.
+#     Cheap on a 30-minute cadence: the files are cached under ingest/.cache/tour (git-ignored, so the
+#     runner's reset leaves it alone) and asked for again only when the copy is hours old, so most runs
+#     make no request; a finished event that has not changed is not rewritten, so the tree stays
+#     byte-identical and step 9 still skips the push. It adds files and never removes or replaces one
+#     it did not build, so the shrink guard in step 8 is untouched by it.
+#     Non-fatal, and deliberately NOT part of this script's exit status: a results host that is down
+#     delays a finished 250 by a cycle; it must never read as "the refresh is down". SKIP_TOUR=1 leaves
+#     the step out, and the daily CI run (.github/workflows/durations.yml) sets it: only ONE runner
+#     builds the tour events (this one, with its cache), so two copies of a season file of different
+#     ages can never rewrite each other's snapshots. Everywhere else they are carried forward.
+[ -n "${SKIP_TOUR:-}" ] || pnpm ingest:tour || echo "tour pass failed; publishing without it" >&2
+
 # 3. Duration pass for the current year: prefer Jeff Sackmann's official on-court minutes over
 #    SofaScore's periodN (which counts rain/curfew suspensions as play time) once his CSVs (or
 #    their mirror, see ingest/sources.ts) catch up, days after a slam. Historical years are already
 #    corrected in the seed. Non-fatal: if the CSV hosts are unreachable, publish fresh scores
 #    anyway — durations self-heal next cycle.
-pnpm backfill-durations "$(date -u +%Y)" || echo "duration pass failed; publishing without it" >&2
+THIS_YEAR="$(date -u +%Y)"
+pnpm backfill-durations "$THIS_YEAR" || echo "duration pass failed; publishing without it" >&2
 
-# 3.5 Qualifying pass for the current year (#1): the qualifying that fed each of this year's draws, from the
+# 3.5 Qualifying pass for this year and the last (#1): the qualifying that fed each of their draws, from the
 #     season files in ingest/sources.ts. The live ingest cannot carry it forward by itself (a scrape has
 #     none), so it is written here, onto the snapshot of the tournament in play as well. Most runs make no
 #     request: a season file is kept in ingest/.cache/qualifying (git-ignored) and asked for again at most
-#     once a day, a failed request included. Non-fatal, and not part of this script's exit status.
-pnpm backfill-qualifying "$(date -u +%Y)" || echo "qualifying pass failed; publishing without it" >&2
+#     once a day, a failed request included. Last year is in it for the slams that only the data branch
+#     holds: the last US Open is not in the seed until somebody commits it. Older years are in the seed.
+#     Non-fatal, and not part of this script's exit status.
+pnpm backfill-qualifying "$((THIS_YEAR - 1))" "$THIS_YEAR" || echo "qualifying pass failed; publishing without it" >&2
 
 # 4. Rebuild the manifest from every per-slam snapshot now on disk (seed + active + carried).
 pnpm reindex

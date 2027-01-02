@@ -1,6 +1,6 @@
-// A qualifying competition for the suite's draw. The seed in public/data has none (the backfill that writes
-// it is run on the published data, not on the seed), so one is made here for the players the draw itself
-// marks as qualifiers and lucky losers, and handed to the page with the draw, in place of the file.
+// A qualifying competition for the suite's draw, in place of the real one the seed has: made for the players
+// the draw marks as qualifiers and lucky losers, with the longest names and scores a row has to hold, a
+// walkover and a retirement. And the draw without any, as the draws are that no source has one for.
 import type { BrowserContext } from "@playwright/test";
 import type { QualifyingMatch, QualifyingSide, SetScore, Snapshot } from "../../src/model";
 import { fontIn } from "./app";
@@ -55,11 +55,14 @@ function build(): { snapshot: Snapshot; qualifiers: string[]; luckyLosers: strin
 /** The draw with its qualifying, and who came through it: the draw's own qualifiers and lucky losers, by id. */
 export const QUALIFYING = build();
 
-/** Hand the page the draw with its qualifying, in place of the file. Where a run rehearses a font
+const WITHOUT: Snapshot = { ...QUALIFYING.snapshot, qualifying: undefined };
+
+/** Hand the page the draw with its qualifying (or with none), in place of the file. Where a run rehearses a font
  *  (support/app.ts), the draw is held back until the font is in, as every other file of the data is. */
-export async function serveQualifying(context: BrowserContext): Promise<void> {
+export async function serveQualifying(context: BrowserContext, snapshot = QUALIFYING.snapshot): Promise<void> {
   await context.route(`**/data/${SNAPSHOT}`, async (route) => {
     await fontIn(route);
-    await route.fulfill({ json: QUALIFYING.snapshot });
+    await route.fulfill({ json: snapshot });
   });
 }
+export const serveNoQualifying = (context: BrowserContext): Promise<void> => serveQualifying(context, WITHOUT);

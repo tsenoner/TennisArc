@@ -73,10 +73,19 @@ export class HttpError extends Error {
   constructor(readonly status: number, message: string) { super(message); }
 }
 
-/** GET a text file, throwing an HttpError (`<what> HTTP <status> for <who>`) on any non-2xx answer. */
-export async function fetchText(url: string, what: string, who: string): Promise<string> {
-  // A server that accepts the connection and then says nothing must not hold the refresh for ever.
-  const res = await fetch(url, { headers: { "User-Agent": "Mozilla/5.0 TennisArc/1.0" }, signal: AbortSignal.timeout(30_000) });
+/** A tour-season's results CSV on TML, both tours: the file the tour events (1000/500/250) are built from.
+ *  Not `matchesUrl`: that one follows PROVIDER, which keeps the women on Sackmann for the slam backfills. */
+export const tourResultsUrl = (tour: Tour, year: number): string =>
+  `${TML_BASE}/${year}${tour === "WTA" ? "_wta" : ""}.csv`;
+/** The events still being played, which the season file may not hold yet. */
+export const tourOngoingUrl = (tour: Tour): string =>
+  `${TML_BASE}/${tour === "WTA" ? "wta_" : ""}ongoing_tourneys.csv`;
+
+/** GET a text file, throwing an HttpError (`<what> HTTP <status> for <who>`) on any non-2xx answer.
+ *  `timeoutMs` bounds the whole request: a server that accepts the connection and then says nothing must
+ *  not hold the refresh for ever. */
+export async function fetchText(url: string, what: string, who: string, timeoutMs = 30_000): Promise<string> {
+  const res = await fetch(url, { headers: { "User-Agent": "Mozilla/5.0 TennisArc/1.0" }, signal: AbortSignal.timeout(timeoutMs) });
   if (!res.ok) throw new HttpError(res.status, `${what} HTTP ${res.status} for ${who}`);
   // TML's women's files open with a byte-order mark, which would hide the first column's name.
   return (await res.text()).replace(/^\uFEFF/, "");

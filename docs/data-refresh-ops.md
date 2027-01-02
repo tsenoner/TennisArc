@@ -235,6 +235,12 @@ and a record lands on the one match whose two players answer to its two names �
 play on one the snapshot has already decided), and overlays live/finished status + score + winner onto the
 immutable snapshot at render time — the snapshot itself is never mutated.
 
+When Flashscore gives no scores (an HTTP error, no answer within 4 s, or something that is not a feed)
+the function still answers 200, with `{ matches: [], upstream: <status | "error"> }`, and logs
+`flashscore <feed>: <why>` to Vercel's function log. The page then keeps the snapshot's scores and, from
+the third miss in a row, says "Live scores are unavailable". **`upstream: 401` means the `x-fsign` token
+has rotated**: replace `X_FSIGN` in `api/_flashscore.ts`.
+
 A record that is in play or over and finds no match is **not** dropped silently: the page logs one
 `[live] N feed match(es) found no match in the <draw> draw (M in play): <home> – <away> [reason]`
 warning to the browser console each time the set of misses changes. `no-pairing` is routine for a

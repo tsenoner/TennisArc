@@ -5,6 +5,7 @@ import { TOURNEY } from "../src/names";
 import { applyHistoricalElo, computeRatingsAtCutoffs, replayMeta, type ComputedRatings } from "./historical-elo";
 import { corpusWarnings, loadEloCorpus, withAliases, type EloCorpus, type EloMatchRow } from "./elo-rows";
 import { ELO_CONFIG } from "./elo-config";
+import { isSlam } from "./config";
 import { DATA_DIR, listSnapshots, readSnapshot, writeSnapshot, yearArgs } from "./snapshots";
 
 // Recompute surface-aware historical Elo for every on-disk snapshot, frozen at each slam's own start
@@ -120,10 +121,15 @@ export interface BackfillResult {
 export async function backfillElo({ files, read, write, corpus, dryRun = false }: Backfill): Promise<BackfillResult> {
   const result: BackfillResult = { changed: [], stamped: [], unchanged: [], kept: [], refused: [] };
   const byTour = new Map<Tour, { file: string; snap: Snapshot }[]>();
+  let tourEvents = 0;
   for (const file of files) {
     const snap = await read(file);
+    // Only a Grand Slam is frozen here: the cutoff is found by a slam's name, and a tour event's Elo is a
+    // later piece of work (#203). Left out before any history is loaded, so a season of them costs no download.
+    if (!isSlam(snap.tournament.slam)) { tourEvents++; continue; }
     byTour.set(snap.tour, [...(byTour.get(snap.tour) ?? []), { file, snap }]);
   }
+  if (tourEvents) console.log(`${tourEvents} tour events skipped (their Elo stays as built: null)`);
 
   for (const [tour, snapshots] of byTour) {
     const loaded = await corpus(tour);

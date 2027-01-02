@@ -1,6 +1,7 @@
 // Repairs for faults already written into snapshots: a result recorded the wrong way round (#204) and
 // rounds named in another season's vocabulary (#205). Pure: the script beside this (repair-snapshots.ts)
 // does the reading, the fetching and the writing.
+import { iocToIso3 } from "./ioc";
 import {
   loserId, otherSide, roundNames, winnerId,
   type Match, type MatchStats, type Player, type Round, type SetScore, type Side, type Snapshot,
@@ -90,16 +91,6 @@ export function parseResultsCsv(csv: string, slam: string): ResultRow[] {
  *  the season's file grows as the year goes — has not seen every result, and is not one to keep. */
 export const coversSlam = (rows: ResultRow[], snap: Snapshot): boolean =>
   rows.some((r) => r.roundIndex === snap.rounds.length - 1);
-
-/** The record's country codes are the IOC's, a snapshot's are ISO 3166 alpha-3: the ones that differ, among
- *  nations with players in slam draws. A code missing here only keeps a flag from being changed. */
-const ISO_OF_IOC: Record<string, string> = {
-  ALG: "DZA", BAH: "BHS", BAR: "BRB", BUL: "BGR", CHI: "CHL", CRC: "CRI", CRO: "HRV", DEN: "DNK", ESA: "SLV",
-  GER: "DEU", GRE: "GRC", GUA: "GTM", HAI: "HTI", INA: "IDN", IRI: "IRN", LAT: "LVA", LIB: "LBN", MAD: "MDG",
-  MAS: "MYS", MON: "MCO", NED: "NLD", NGR: "NGA", PAR: "PRY", PHI: "PHL", POR: "PRT", PUR: "PRI", RSA: "ZAF",
-  SLO: "SVN", SUI: "CHE", TPE: "TWN", URU: "URY", VIE: "VNM", ZIM: "ZWE",
-};
-const isoOfIoc = (ioc: string): string => ISO_OF_IOC[ioc] ?? ioc;
 
 const sameName = (a: string, b: string): boolean => fullKey(a) === fullKey(b) || sigKey(a) === sigKey(b);
 
@@ -234,9 +225,9 @@ export function repairSnapshot(snap: Snapshot, evidence: Evidence): Repair {
     const winner = winnerId(flipped), loser = loserId(flipped);
     const worn = loser ? snap.players[loser].country : "";
     // The mirror's mark: the beaten player has the winner's country — unless the record says it is his own too.
-    if (mirrored && winner && loser && worn === snap.players[winner].country && worn !== isoOfIoc(row.loserIoc)) {
+    if (mirrored && winner && loser && worn === snap.players[winner].country && worn !== iocToIso3(row.loserIoc)) {
       const elsewhere = evidence.countryElsewhere(loser);
-      if (elsewhere && elsewhere === isoOfIoc(row.loserIoc)) {
+      if (elsewhere && elsewhere === iocToIso3(row.loserIoc)) {
         players[loser] = { ...snap.players[loser], country: elsewhere };
         line += `; ${name(loser)} ${worn} → ${elsewhere}`;
       } else {
