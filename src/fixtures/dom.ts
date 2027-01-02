@@ -33,8 +33,8 @@ export const setHidden = (hidden: boolean): void => {
 /** Flashscore's "Surname F." short-name shape, which the live overlay's name-join parses. */
 const flashName = (full: string): string => { const t = full.split(" "); return `${t[t.length - 1]} ${t[0][0]}.`; };
 
-/** The overlay join needs REAL names: the synthetic draw's "Player N" all collapse to one surname-pair
- *  key ("player:p"), so it calls them ambiguous. Tests rename one match's pair to these and serve
+/** The overlay join needs REAL names: the synthetic draw's "Player N" all fold to the one token
+ *  "player", so no feed name can single one of them out. Tests rename one match's pair to these and serve
  *  JOIN_RECORD as the matching live record. */
 export const JOIN_NAMES = ["Novak Djokovic", "Rafael Nadal"] as const;
 export const JOIN_RECORD = {

@@ -149,7 +149,7 @@ export interface Match {
   winner: "p1" | "p2" | null;
   score: SetScore[] | null;
   live: { set: number; game: string; server: "p1" | "p2" } | null;
-  /** Transient live-overlay fields (set by src/live.ts overlayLive on in-play matches only) —
+  /** Transient live-overlay fields (set by src/live.ts joinLive on in-play matches only) —
    *  never present in snapshot JSON, gone the moment the overlay marks the match finished.
    *  flash keys the /api/pbp per-match feed (id) and orients its home/away values (homeIsP1). */
   flash?: { id: string; homeIsP1: boolean };

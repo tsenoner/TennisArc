@@ -293,6 +293,36 @@ describe("selecting an in-play match lights BOTH contenders' paths", () => {
     click(root.querySelector<HTMLElement>('.sunburst path.arc[data-match="1-0"]')!);
     expect(litOccs(root)).toEqual(new Set([m.p1!, m.p2!]));
   });
+
+  it("a live feed match that finds no match in the draw is said out loud, once — not on every poll (#185)", async () => {
+    // Nobody in the synthetic draw answers to the record's names, so the card would keep the
+    // snapshot's score under a live tag with nothing to show for it.
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const served = vi.fn(() => ({ matches: [JOIN_RECORD] }));
+    installFetchStub({ index: () => LIVE_INDEX, live: served });
+
+    const root = await mountApp();
+    await waitFor(() => expect(warn).toHaveBeenCalled());
+    const [said] = warn.mock.calls[0] as [string];
+    expect(said).toContain("1 feed match(es) found no match in the");
+    expect(said).toContain("(1 in play)");
+    expect(said).toContain(`${JOIN_RECORD.home} – ${JOIN_RECORD.away} [unknown-player]`);
+    expect(root.querySelector(".sunburst path.arc.live")).toBeNull(); // and nothing was joined
+
+    // the same miss on the next overlay polls is not repeated
+    const polls = served.mock.calls.length;
+    await vi.advanceTimersByTimeAsync(31_000);
+    expect(served.mock.calls.length).toBeGreaterThan(polls);
+    expect(warn).toHaveBeenCalledTimes(1);
+
+    // nor after a read the function could not answer: that is no answer, not "no misses any more"
+    served.mockReturnValueOnce({ matches: [], upstream: 503 } as unknown as ReturnType<typeof served>);
+    const before = served.mock.calls.length;
+    await vi.advanceTimersByTimeAsync(31_000);
+    expect(served.mock.calls.length).toBeGreaterThan(before + 1);
+    expect(warn).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe("the match card", () => {
