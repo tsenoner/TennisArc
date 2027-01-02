@@ -3,7 +3,7 @@ import type { MatchInsight } from "../derive/insight";
 import { shortSurname } from "../derive/player";
 import { slotWords } from "../derive/schedule";
 import { isInProgress, isUpcoming, otherSide, setTiebreak, setWinner, type SetScore, type Side } from "../model";
-import { cardHead, escapeHtml, fitName, flagImg, icon, NEW_TAB, seedTag } from "./html";
+import { cardHead, escapeHtml, fitName, flagImg, icon, mark, NEW_TAB, seedTag } from "./html";
 import { SHARE_BUTTON, SHARE_NOTE } from "./share";
 
 export interface MatchCardOptions {
@@ -63,9 +63,6 @@ function setCell(score: SetScore[], i: number, side: Side): string {
   return `<td class="mc-set${winner === side ? " won" : ""}">${set[side]}${loser != null ? `<sup>${loser}</sup>` : ""}</td>`;
 }
 
-/** A word in a row's corner that stands for a longer one, which is its accessible name. */
-const mark = (cls: string, name: string, text = ""): string => `<span class="${cls}" role="img" aria-label="${name}">${text}</span>`;
-
 function playerRow(ins: MatchInsight, side: Side): string {
   const p = ins[side], name = escapeHtml(p.name);
   const won = ins.winner === side, lost = ins.winner === otherSide(side);
@@ -88,7 +85,7 @@ function playerRow(ins: MatchInsight, side: Side): string {
       ? `<span>${flagImg(p.country, 14, p.country)}</span><button class="mc-name" data-action="player" data-player="${escapeHtml(p.id)}" aria-label="${name}">` +
         `${fitName(p.name, p.short, shortSurname(p.short))}</button>`
       : `<span class="mc-name mc-open">${name}</span>`) +
-    seedTag(p.seed) +
+    seedTag(p) +
     (ins.live?.serving === side ? mark("mc-serve", "serving") : "") +
     (won ? mark("mc-tick", "won") : "") + end +
     `</span></th>` +
