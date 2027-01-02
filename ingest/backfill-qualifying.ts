@@ -1,7 +1,7 @@
 import { mkdir, readFile, rename, stat, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import type { Tour } from "../src/model";
-import { parseQualifyingCsv, qualifyingFor, qualifyingSummary, type QualifyingRow } from "./qualifying";
+import { fillEntries, parseQualifyingCsv, qualifyingFor, qualifyingSummary, type QualifyingRow } from "./qualifying";
 import { DATA_DIR, listSnapshots, readSnapshot, writeSnapshot, yearArgs } from "./snapshots";
 import { fetchQualifyingCsv } from "./sources";
 
@@ -24,7 +24,8 @@ const DAY_MS = 86_400_000;
 async function seasonCsv(tour: Tour, year: number): Promise<string> {
   const path = resolve(CACHE_DIR, `${tour}_${year}.csv`);
   const file = await stat(path).catch(() => null);
-  const fresh = !!file && (Date.now() - file.mtimeMs < DAY_MS || file.mtimeMs >= Date.UTC(year + 1, 0, 1));
+  const final = !!file && file.size > 0 && file.mtimeMs >= Date.UTC(year + 1, 0, 1); // a failure is never final
+  const fresh = !!file && (final || Date.now() - file.mtimeMs < DAY_MS);
   if (fresh) {
     const cached = await readFile(path, "utf8");
     if (!cached) throw new Error("not there when last asked for, less than a day ago");
@@ -63,8 +64,9 @@ async function main(): Promise<void> {
       continue;
     }
     snap.qualifying = qualifying;
+    const filled = fillEntries(snap);
     await writeSnapshot(file, snap);
-    console.log(`${file}: ${qualifyingSummary(qualifying)}`);
+    console.log(`${file}: ${qualifyingSummary(qualifying)}${filled ? `, ${filled} missing entry marks filled` : ""}`);
   }
 }
 
