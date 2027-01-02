@@ -2,8 +2,7 @@
 // not be in any of them. `pnpm repair-snapshots --check` asks the same of whatever the data dir holds.
 import { describe, expect, it } from "vitest";
 import { roundAbbrev } from "../src/derive/bracket";
-import { roundNames } from "../src/model";
-import { FRACTION_ROUND, contradictions, faults } from "./repair";
+import { faults } from "./repair";
 import { listSnapshots, readSnapshot } from "./snapshots";
 
 describe("the committed seed snapshots", async () => {
@@ -25,10 +24,7 @@ describe("the committed seed snapshots", async () => {
     const snap = await readSnapshot(file);
     const halving = snap.rounds.every((r, i) => r.size === 2 ** (snap.rounds.length - i) && r.matchIds.length * 2 === r.size);
     expect(halving).toBe(!MALFORMED.has(file));
-    expect(contradictions(snap)).toEqual([]);
-    expect(snap.rounds.filter((r) => FRACTION_ROUND.test(r.name))).toEqual([]);
-    expect(snap.rounds.map((r) => r.name)).toEqual(roundNames(snap.rounds).map((r) => r.name));
-    expect(faults(snap)).toEqual([]);
+    expect(faults(snap)).toEqual([]); // no contradicted result, and the rounds under the one set of names
     expect(snap.rounds.map((r) => roundAbbrev(r.index, snap.rounds))).toEqual(["R128", "R64", "R32", "R16", "QF", "SF", "F"]);
     expect(Object.values(snap.players).filter((p) => p.seed != null).length > 32).toBe(OVERSEEDED.has(file));
   });

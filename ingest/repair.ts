@@ -3,15 +3,14 @@
 // does the reading, the fetching and the writing.
 import {
   loserId, otherSide, roundNames, winnerId,
-  type Match, type MatchStats, type Round, type SetScore, type Side, type Snapshot,
+  type Match, type MatchStats, type Player, type Round, type SetScore, type Side, type Snapshot,
 } from "../src/model";
-import { TOURNEY, fullKey, sigKey } from "../src/names";
-import { ROUND } from "./durations";
+import { fullKey, sigKey } from "../src/names";
+import { slamCsvRows } from "./durations";
 
 // ── Round names ──────────────────────────────────────────────────────────────────────────────────
 
-/** A round named as a fraction of the final ("1/32", "1/16", "1/8"): one season's spelling of R64, R32, R16. */
-export const FRACTION_ROUND = /^\d+\/\d+$/;
+const roundLine = (rounds: Round[]): string => rounds.map((r) => r.name).join(" · ");
 
 /** The rounds under the one set of names (model.ts `roundNames`), or the same array when they already are. */
 export function renameRounds(rounds: Round[]): Round[] {
@@ -49,7 +48,7 @@ export function contradictions(snap: Snapshot): Contradiction[] {
 /** What a snapshot still has wrong, one line each: `--check` fails on any, and the corpus test expects none. */
 export function faults(snap: Snapshot): string[] {
   const out = contradictions(snap).map((c) => `${c.matchId}: ${c.kind} (next round ${c.nextMatchId})`);
-  if (renameRounds(snap.rounds) !== snap.rounds) out.push(`rounds named ${snap.rounds.map((r) => r.name).join(" · ")}`);
+  if (renameRounds(snap.rounds) !== snap.rounds) out.push(`rounds named ${roundLine(snap.rounds)}`);
   return out;
 }
 
@@ -76,34 +75,31 @@ export function parseGames(score: string): [number, number][] {
   return games;
 }
 
-/** One slam's main-draw results from a yearly matches CSV (the bare-`,` split is safe for this schema: see
- *  durations.ts `parseMatchesCsv`). */
+/** One slam's main-draw results from a yearly matches CSV. Only a Grand Slam row counts (`tourney_level` G). */
 export function parseResultsCsv(csv: string, slam: string): ResultRow[] {
-  const names = new Set(TOURNEY[slam] ?? []);
-  const lines = csv.split(/\r?\n/);
-  const header = lines[0]?.split(",") ?? [];
-  const col = (n: string): number => header.indexOf(n);
-  const [iName, iLevel, iRound, iWin, iLose, iScore, iWinIoc, iLoseIoc] = [
-    col("tourney_name"), col("tourney_level"), col("round"), col("winner_name"), col("loser_name"), col("score"),
-    col("winner_ioc"), col("loser_ioc"),
-  ];
-  if ([iName, iLevel, iRound, iWin, iLose, iScore].includes(-1)) return [];
-
-  const out: ResultRow[] = [];
-  for (const line of lines.slice(1)) {
-    const cols = line.split(",");
-    if (cols[iLevel] !== "G" || !names.has(cols[iName]?.toLowerCase() ?? "")) continue;
-    const roundIndex = ROUND[cols[iRound] ?? ""];
-    if (roundIndex === undefined) continue;
-    const score = cols[iScore] ?? "";
-    out.push({
-      roundIndex, score, games: parseGames(score),
-      winnerName: cols[iWin] ?? "", loserName: cols[iLose] ?? "",
-      winnerIoc: cols[iWinIoc] ?? "", loserIoc: cols[iLoseIoc] ?? "",
-    });
-  }
-  return out;
+  return slamCsvRows(csv, slam, ["tourney_level", "winner_name", "loser_name", "score"])
+    .filter(({ get }) => get("tourney_level") === "G")
+    .map(({ roundIndex, get }) => ({
+      roundIndex, score: get("score"), games: parseGames(get("score")),
+      winnerName: get("winner_name"), loserName: get("loser_name"),
+      winnerIoc: get("winner_ioc"), loserIoc: get("loser_ioc"),
+    }));
 }
+
+/** Whether a record holds the whole of the snapshot's slam: its final is in it. One fetched before that —
+ *  the season's file grows as the year goes — has not seen every result, and is not one to keep. */
+export const coversSlam = (rows: ResultRow[], snap: Snapshot): boolean =>
+  rows.some((r) => r.roundIndex === snap.rounds.length - 1);
+
+/** The record's country codes are the IOC's, a snapshot's are ISO 3166 alpha-3: the ones that differ, among
+ *  nations with players in slam draws. A code missing here only keeps a flag from being changed. */
+const ISO_OF_IOC: Record<string, string> = {
+  ALG: "DZA", BAH: "BHS", BAR: "BRB", BUL: "BGR", CHI: "CHL", CRC: "CRI", CRO: "HRV", DEN: "DNK", ESA: "SLV",
+  GER: "DEU", GRE: "GRC", GUA: "GTM", HAI: "HTI", INA: "IDN", IRI: "IRN", LAT: "LVA", LIB: "LBN", MAD: "MDG",
+  MAS: "MYS", MON: "MCO", NED: "NLD", NGR: "NGA", PAR: "PRY", PHI: "PHL", POR: "PRT", PUR: "PRI", RSA: "ZAF",
+  SLO: "SVN", SUI: "CHE", TPE: "TWN", URU: "URY", VIE: "VNM", ZIM: "ZWE",
+};
+const isoOfIoc = (ioc: string): string => ISO_OF_IOC[ioc] ?? ioc;
 
 const sameName = (a: string, b: string): boolean => fullKey(a) === fullKey(b) || sigKey(a) === sigKey(b);
 
@@ -129,8 +125,8 @@ export function confirmFlip(snap: Snapshot, m: Match, rows: ResultRow[]): Confir
   if (!recordedWinner || !recordedLoser) return no("a player of the match is unknown");
 
   const inRound = rows.filter((r) => r.roundIndex === m.roundIndex);
-  const agree = inRound.filter((r) => sameName(r.winnerName, recordedWinner) && sameName(r.loserName, recordedLoser));
-  if (agree.length) return no(`the record agrees with the snapshot: ${agree[0].winnerName} d. ${agree[0].loserName}`);
+  const agree = inRound.find((r) => sameName(r.winnerName, recordedWinner) && sameName(r.loserName, recordedLoser));
+  if (agree) return no(`the record agrees with the snapshot: ${agree.winnerName} d. ${agree.loserName}`);
   const turned = inRound.filter((r) => sameName(r.winnerName, recordedLoser) && sameName(r.loserName, recordedWinner));
   if (turned.length !== 1) return no(turned.length ? "more than one record fits the pair" : "no record of this pair in the round");
   const row = turned[0];
@@ -141,11 +137,13 @@ export function confirmFlip(snap: Snapshot, m: Match, rows: ResultRow[]): Confir
   const asWritten = score.map((s): [number, number] => [s[winner], s[loser]]);
   const mirrored = score.map((s): [number, number] => [s[loser], s[winner]]);
   const fitsWritten = sameGames(row.games, asWritten), fitsMirrored = sameGames(row.games, mirrored);
-  if (fitsWritten && fitsMirrored) {
-    // No sets (a walkover), or sets that read the same both ways: the score has nothing to turn, but stats would.
-    return m.stats ? no("the sets read the same both ways, so the record cannot say which way the stats face") : { verdict: "winner-only", row };
+  if (fitsWritten) {
+    // Fitting both ways means no sets (a walkover), or sets that read the same either way: the score has
+    // nothing to turn, but stats would.
+    return fitsMirrored && m.stats
+      ? no("the sets read the same both ways, so the record cannot say which way the stats face")
+      : { verdict: "winner-only", row };
   }
-  if (fitsWritten) return { verdict: "winner-only", row };
   if (fitsMirrored) return { verdict: "mirrored", row };
   return no(`the record's score (${row.score}) is not this match's in either orientation`);
 }
@@ -181,10 +179,15 @@ export function flipResult(m: Match, mirrored: boolean): Match {
 
 // ── The repair ───────────────────────────────────────────────────────────────────────────────────
 
+/** `base` with `over`'s records in place of its own — each key where it was — or `base` itself when there are none. */
+const overlay = <T>(base: Record<string, T>, over: Record<string, T>): Record<string, T> =>
+  Object.keys(over).length ? { ...base, ...over } : base;
+
 export interface Evidence {
   /** The slam's results from an independent record; empty when there is none to be had. */
   rows: ResultRow[];
-  /** A player's country as the OTHER snapshots have it, or null when they don't say. */
+  /** A player's country as the OTHER snapshots have it, or null when they don't say. They can be wrong the
+   *  same way, so it is written only when the record's own country for the player is the same one. */
   countryElsewhere: (playerId: string) => string | null;
 }
 
@@ -197,25 +200,22 @@ export interface Repair {
   left: string[];
 }
 
-const NO_EVIDENCE: Evidence = { rows: [], countryElsewhere: () => null };
-
 /**
  * Repair what can be repaired: rounds get the one set of names; a result the next round contradicts is
  * turned round when — and only when — the independent record confirms it. A mirrored match also wrote its
  * two countries mirrored, and the next round then corrected the player who advanced, so the beaten player
- * is left wearing the winner's flag: that is put right from the other snapshots. Idempotent.
+ * is left wearing the winner's flag: that is put right when the other snapshots and the record name one
+ * country for him, and reported as left when they don't. Idempotent.
  */
-export function repairSnapshot(snap: Snapshot, evidence: Evidence = NO_EVIDENCE): Repair {
+export function repairSnapshot(snap: Snapshot, evidence: Evidence): Repair {
   const changed: string[] = [], left: string[] = [];
   const name = (id: string | null): string => (id && snap.players[id]?.name) || "?";
 
   const rounds = renameRounds(snap.rounds);
-  if (rounds !== snap.rounds) {
-    changed.push(`rounds: ${snap.rounds.map((r) => r.name).join(" · ")} → ${rounds.map((r) => r.name).join(" · ")}`);
-  }
+  if (rounds !== snap.rounds) changed.push(`rounds: ${roundLine(snap.rounds)} → ${roundLine(rounds)}`);
 
-  const matches: Record<string, Match> = {};
-  const countries = new Map<string, string>();
+  // What changes, by id: laid over the snapshot's own records at the end, so every key keeps its place.
+  const matches: Record<string, Match> = {}, players: Record<string, Player> = {};
   for (const c of contradictions(snap)) {
     const m = snap.matches[c.matchId];
     const pair = `${c.matchId} ${name(m.p1)} v ${name(m.p2)}`;
@@ -223,31 +223,32 @@ export function repairSnapshot(snap: Snapshot, evidence: Evidence = NO_EVIDENCE)
     const confirmed = confirmFlip(snap, m, evidence.rows);
     if (confirmed.verdict === "unconfirmed") { left.push(`${pair}: loser advanced, not turned — ${confirmed.reason}`); continue; }
 
-    const flipped = flipResult(m, confirmed.verdict === "mirrored");
+    const mirrored = confirmed.verdict === "mirrored";
+    const flipped = flipResult(m, mirrored);
     matches[m.id] = flipped;
     const { row } = confirmed;
     let line = `${pair}: winner ${m.winner} → ${flipped.winner}` +
-      (confirmed.verdict === "mirrored" ? ", sides mirrored" : ", sets already the right way") +
+      (mirrored ? ", sides mirrored" : ", sets already the right way") +
       ` [record: ${row.winnerName} (${row.winnerIoc}) d. ${row.loserName} (${row.loserIoc}) ${row.score}]`;
 
     const winner = winnerId(flipped), loser = loserId(flipped);
-    const elsewhere = loser ? evidence.countryElsewhere(loser) : null;
-    if (confirmed.verdict === "mirrored" && winner && loser && elsewhere
-      && snap.players[loser].country === snap.players[winner].country && elsewhere !== snap.players[loser].country) {
-      countries.set(loser, elsewhere);
-      line += `; ${name(loser)} ${snap.players[loser].country} → ${elsewhere}`;
+    const worn = loser ? snap.players[loser].country : "";
+    // The mirror's mark: the beaten player has the winner's country — unless the record says it is his own too.
+    if (mirrored && winner && loser && worn === snap.players[winner].country && worn !== isoOfIoc(row.loserIoc)) {
+      const elsewhere = evidence.countryElsewhere(loser);
+      if (elsewhere && elsewhere === isoOfIoc(row.loserIoc)) {
+        players[loser] = { ...snap.players[loser], country: elsewhere };
+        line += `; ${name(loser)} ${worn} → ${elsewhere}`;
+      } else {
+        left.push(`${pair}: ${name(loser)} still has ${worn}, the winner's country — ` +
+          `the other snapshots say ${elsewhere ?? "nothing"}, the record ${row.loserIoc || "nothing"}`);
+      }
     }
     changed.push(line);
   }
 
   if (!changed.length) return { snap, changed, left };
-  const players = countries.size
-    ? Object.fromEntries(Object.entries(snap.players).map(([id, p]) => [id, countries.has(id) ? { ...p, country: countries.get(id)! } : p]))
-    : snap.players;
-  const repairedMatches = Object.keys(matches).length
-    ? Object.fromEntries(Object.entries(snap.matches).map(([id, m]) => [id, matches[id] ?? m]))
-    : snap.matches;
-  return { snap: { ...snap, players, matches: repairedMatches, rounds }, changed, left };
+  return { snap: { ...snap, players: overlay(snap.players, players), matches: overlay(snap.matches, matches), rounds }, changed, left };
 }
 
 /**

@@ -91,7 +91,35 @@ export function recoverLocalDurationSec(time: Record<string, number | undefined>
 }
 
 /** Sackmann round code → our roundIndex. Anything else (qualifying, round robin) isn't main draw. */
-export const ROUND: Record<string, number> = { R128: 0, R64: 1, R32: 2, R16: 3, QF: 4, SF: 5, F: 6 };
+const ROUND: Record<string, number> = { R128: 0, R64: 1, R32: 2, R16: 3, QF: 4, SF: 5, F: 6 };
+
+/** One main-draw row of a slam in a Sackmann-schema matches CSV: its round, and its columns by name
+ *  ("" for a column the file doesn't have). */
+export interface SlamCsvRow {
+  roundIndex: number;
+  get: (column: string) => string;
+}
+
+/** A Sackmann-schema yearly matches CSV down to one slam's main-draw rows; none when the file lacks a
+ *  `required` column. The bare-`,` split is safe for Sackmann's quote-free schema (none of the columns
+ *  used carry a comma); it would need a real CSV parser only if that upstream format ever changes. */
+export function slamCsvRows(csv: string, slam: string, required: string[]): SlamCsvRow[] {
+  const names = new Set(TOURNEY[slam] ?? []);
+  const lines = csv.split(/\r?\n/);
+  const header = lines[0]?.split(",") ?? [];
+  const iName = header.indexOf("tourney_name"), iRound = header.indexOf("round");
+  if (iName < 0 || iRound < 0 || required.some((c) => !header.includes(c))) return [];
+
+  const out: SlamCsvRow[] = [];
+  for (let i = 1; i < lines.length; i++) {
+    const cols = lines[i].split(",");
+    if (!names.has(cols[iName]?.toLowerCase() ?? "")) continue;
+    const roundIndex = ROUND[cols[iRound] ?? ""];
+    if (roundIndex === undefined) continue;
+    out.push({ roundIndex, get: (column) => cols[header.indexOf(column)] ?? "" });
+  }
+  return out;
+}
 
 export interface SlamDurationRow {
   roundIndex: number;
@@ -100,33 +128,17 @@ export interface SlamDurationRow {
   durationSec: number | null;
 }
 
-/** Parse a Sackmann yearly matches CSV down to one slam's main-draw duration rows. The bare-`,`
- *  split is safe for Sackmann's quote-free schema (none of the columns used carry a comma); it
- *  would need a real CSV parser only if that upstream format ever changes. */
+/** Parse a Sackmann yearly matches CSV down to one slam's main-draw duration rows. */
 export function parseMatchesCsv(csv: string, slam: string): SlamDurationRow[] {
-  const names = new Set(TOURNEY[slam] ?? []);
-  const lines = csv.split(/\r?\n/);
-  const header = lines[0]?.split(",") ?? [];
-  const col = (n: string): number => header.indexOf(n);
-  const [iName, iRound, iMin, iWin, iLose] =
-    [col("tourney_name"), col("round"), col("minutes"), col("winner_name"), col("loser_name")];
-  if ([iName, iRound, iMin, iWin, iLose].includes(-1)) return [];
-
-  const out: SlamDurationRow[] = [];
-  for (let i = 1; i < lines.length; i++) {
-    const cols = lines[i].split(",");
-    if (!names.has(cols[iName]?.toLowerCase() ?? "")) continue;
-    const roundIndex = ROUND[cols[iRound] ?? ""];
-    if (roundIndex === undefined) continue;
-    const min = Number(cols[iMin]);
-    out.push({
+  return slamCsvRows(csv, slam, ["minutes", "winner_name", "loser_name"]).map(({ roundIndex, get }) => {
+    const minutes = get("minutes"), min = Number(minutes);
+    return {
       roundIndex,
-      winnerName: cols[iWin] ?? "",
-      loserName: cols[iLose] ?? "",
-      durationSec: cols[iMin] && Number.isFinite(min) && min > 0 ? Math.round(min * 60) : null,
-    });
-  }
-  return out;
+      winnerName: get("winner_name"),
+      loserName: get("loser_name"),
+      durationSec: minutes && Number.isFinite(min) && min > 0 ? Math.round(min * 60) : null,
+    };
+  });
 }
 
 export interface DurationStats { fromCsv: number; keptLocal: number; dropped: number; unmatched: number }

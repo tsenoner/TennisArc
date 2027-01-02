@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { Match, MatchStatus, Player, Snapshot } from "../src/model";
-import { roundNames } from "../src/model";
+import { roundNames, setTiebreak } from "../src/model";
 import {
-  confirmFlip, contradictions, countriesElsewhere, faults, flipResult, parseGames, parseResultsCsv,
+  confirmFlip, contradictions, countriesElsewhere, coversSlam, faults, flipResult, parseGames, parseResultsCsv,
   renameRounds, repairSnapshot, type ResultRow,
 } from "./repair";
 
@@ -40,9 +40,9 @@ const draw = (semi: Partial<Match> = {}): Snapshot => ({
   ],
 });
 
-const row = (winnerName: string, loserName: string, score: string, roundIndex = 0): ResultRow =>
-  ({ roundIndex, winnerName, loserName, winnerIoc: "", loserIoc: "", score, games: parseGames(score) });
-const NADAL = row("Rafael Nadal", "John Millman", "6-3 7-6(5)");
+const row = (winnerName: string, loserName: string, score: string, roundIndex = 0, loserIoc = ""): ResultRow =>
+  ({ roundIndex, winnerName, loserName, winnerIoc: "", loserIoc, score, games: parseGames(score) });
+const NADAL = row("Rafael Nadal", "John Millman", "6-3 7-6(5)", 0, "AUS");
 const evidence = (rows: ResultRow[], countries: Record<string, string> = {}) =>
   ({ rows, countryElsewhere: (id: string) => countries[id] ?? null });
 
@@ -176,6 +176,15 @@ describe("flipResult", () => {
     expect(flipResult(m, true)).toMatchObject({ score: [{ p1: 6, p2: 7, tb: 3, tb2: 7 }], live: { server: "p2" } });
   });
 
+  it("leaves every tiebreak reading as it did, when only one player's points were stored", () => {
+    // an old snapshot: player 1's points alone, in a set they won past 7 and in one they lost
+    const m = match("0-0", "1", "2", { winner: "p1", score: [{ p1: 7, p2: 6, tb: 10 }, { p1: 6, p2: 7, tb: 4 }, { p1: 6, p2: 2 }] });
+    const flipped = flipResult(m, true);
+    expect(flipped.score).toEqual([{ p1: 6, p2: 7, tb2: 10 }, { p1: 7, p2: 6, tb2: 4 }, { p1: 2, p2: 6 }]);
+    expect(m.score!.map((_, i, all) => setTiebreak(all, i))).toEqual([{ loser: 8 }, { loser: 4 }, null]);
+    expect(flipped.score!.map((_, i, all) => setTiebreak(all, i))).toEqual([{ loser: 8 }, { loser: 4 }, null]);
+  });
+
   it("keeps every key where it was, so a rewritten file differs in the repaired fields alone", () => {
     const m = draw().matches["0-0"];
     const flipped = flipResult(m, true);
@@ -238,7 +247,7 @@ describe("repairSnapshot", () => {
 
   it("leaves a contradicted result it cannot confirm exactly as it is, and says so", () => {
     const s = draw();
-    const { snap, changed, left } = repairSnapshot(s);
+    const { snap, changed, left } = repairSnapshot(s, evidence([]));
     expect(snap.matches).toBe(s.matches);
     expect(snap.players).toBe(s.players);
     expect(changed).toEqual([expect.stringContaining("rounds:")]);
@@ -246,12 +255,43 @@ describe("repairSnapshot", () => {
     expect(contradictions(snap)).toHaveLength(1);
   });
 
-  it("leaves the countries alone when they differ already, or when the others do not say", () => {
+  it("leaves the countries alone when they differ already", () => {
     const apart = draw();
     apart.players[2].country = "AUS";
-    expect(repairSnapshot(apart, evidence([NADAL], { 2: "NZL" })).snap.players).toBe(apart.players);
-    const unknown = draw();
-    expect(repairSnapshot(unknown, evidence([NADAL])).snap.players).toBe(unknown.players);
+    const { snap, left } = repairSnapshot(apart, evidence([NADAL], { 2: "NZL" }));
+    expect(snap.players).toBe(apart.players);
+    expect(left).toEqual([]);
+  });
+
+  it("leaves two players of one country alone when the record gives the beaten one that country too", () => {
+    const spaniards = row("Rafael Nadal", "John Millman", "6-3 7-6(5)", 0, "ESP");
+    const { snap, left } = repairSnapshot(draw(), evidence([spaniards], { 2: "ESP" }));
+    expect(snap.players[2].country).toBe("ESP");
+    expect(left).toEqual([]);
+  });
+
+  // The other snapshots can be wrong the same way (a player mirrored in two of them): their word is taken
+  // only when the record's own country for the beaten player is the same one.
+  it.each([
+    ["the other snapshots do not say", {}, "AUS"],
+    ["the other snapshots name a country the record does not", { 2: "RUS" }, "AUS"],
+    ["the record has no country for him", { 2: "AUS" }, ""],
+  ])("keeps the flag and says so when %s", (_n, countries, loserIoc) => {
+    const s = draw();
+    const { snap, changed, left } = repairSnapshot(s, evidence([row("Rafael Nadal", "John Millman", "6-3 7-6(5)", 0, loserIoc)], countries));
+    expect(snap.matches["0-0"].winner).toBe("p1"); // the result is turned all the same
+    expect(snap.players).toBe(s.players);
+    expect(changed).toHaveLength(2);
+    expect(left).toEqual([expect.stringMatching(/0-0 Rafael Nadal v John Millman: John Millman still has ESP, the winner's country/)]);
+  });
+
+  it("reads the record's IOC code and the snapshots' ISO code as one country", () => {
+    const s = draw();
+    s.players[2] = { ...s.players[2], name: "Stan Wawrinka" };
+    const swiss = row("Rafael Nadal", "Stan Wawrinka", "6-3 7-6(5)", 0, "SUI");
+    const { snap, left } = repairSnapshot(s, evidence([swiss], { 2: "CHE" }));
+    expect(snap.players[2].country).toBe("CHE");
+    expect(left).toEqual([]);
   });
 
   it("does not touch the countries of a match whose sets already faced the right way", () => {
@@ -266,6 +306,16 @@ describe("repairSnapshot", () => {
     s.rounds = roundNames(s.rounds);
     expect(repairSnapshot(s, evidence([NADAL])).snap).toBe(s);
     expect(faults(s)).toEqual([]);
+  });
+});
+
+describe("coversSlam", () => {
+  const final = row("Rafael Nadal", "Roger Federer", "6-4 6-4", 1);
+
+  it("is true of a record that has the slam's final, and of no other", () => {
+    expect(coversSlam([NADAL, final], draw())).toBe(true);
+    expect(coversSlam([NADAL], draw())).toBe(false); // fetched while the slam was on
+    expect(coversSlam([], draw())).toBe(false);      // fetched before it began
   });
 });
 
