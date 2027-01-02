@@ -67,7 +67,8 @@ export function parseRoute(pathname: string, search: string): Partial<Route> {
 /**
  * Canonical relative URL (path + query, no hash) for a fully-resolved view.
  * Lowercases the tour; omits the default view (`time`) and the default/inert sub
- * so the bare path means the default view (and `?sub=match` alone is court time, one match at a time). Query keys are emitted in one order (view, sub, match, p)
+ * so the bare path means the default view (and `?sub=match` alone is court time, one
+ * match at a time). Query keys are emitted in one order (view, sub, match, p)
  * for stable, cache-friendly URLs.
  */
 export function buildRoute(r: Route): string {
@@ -86,7 +87,8 @@ export function buildRoute(r: Route): string {
  * Validate a parsed candidate against the manifest, filling defaults. The resource (tour/year/slam)
  * must actually exist; an absent/stale/partial one falls back to the tour's default slam, then to the
  * other tour, so any link still resolves to a real draw. Lens and sort were whitelisted at parse, so
- * they only need their defaults; the court-time mode is kept only under its own lens. Year 0 (the loading gate) means the manifest has no slams at all.
+ * they only need their defaults; the court-time mode is kept only under its own lens. Year 0 (the
+ * loading gate) means the manifest has no slams at all.
  * A match and a player belong to one draw: they are kept only when the link's own draw is the one
  * it resolved to, and it is the loaded draw that later says whether they exist (navigation.ts).
  */
