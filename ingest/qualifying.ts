@@ -164,24 +164,27 @@ export function qualifyingFor(rows: QualifyingRow[], snapshot: Snapshot): Qualif
   // given to the one person left of the field who can be them: a qualifier for a qualifier, a loser for a
   // lucky loser, whose name is theirs with words added or dropped, or, for a qualifier, who has their
   // country and first initial. Two people who could be the same player find nobody.
-  for (const p of Object.values(players)) {
-    if (taken.has(p.id) || (p.entry !== "Q" && p.entry !== "LL")) continue;
+  const iso = (country: string): string => IOC_TO_ISO[country] ?? country;
+  const open = Object.values(players).filter((p) => !taken.has(p.id) && (p.entry === "Q" || p.entry === "LL"));
+  const could = new Map(open.map((p) => {
     const mine = nameTokens(p.name).filter((t) => !SUFFIX.test(t));
-    const could = [...field].filter(([name, f]) => {
+    return [p.id, [...field].filter(([name, f]) => {
       if (ids.get(name) || f.qualified !== (p.entry === "Q")) return false;
       const theirs = nameTokens(name).filter((t) => !SUFFIX.test(t));
       const [short, long] = mine.length <= theirs.length ? [mine, theirs] : [theirs, mine];
       const within = short.length >= 2 && short.every((t) => long.includes(t));
-      return within || (p.entry === "Q" && !!p.country && f.country === p.country && theirs[0]?.[0] === mine[0]?.[0]);
-    });
-    if (could.length === 1) { ids.set(could[0][0], p.id); taken.add(p.id); }
-  }
+      return within || (p.entry === "Q" && !!p.country && iso(f.country) === p.country && theirs[0]?.[0] === mine[0]?.[0]);
+    }).map(([name]) => name)] as const;
+  }));
+  const wanted = new Map<string, number>();
+  for (const found of could.values()) for (const name of found) wanted.set(name, (wanted.get(name) ?? 0) + 1);
+  for (const [id, found] of could) if (found.length === 1 && wanted.get(found[0]) === 1) ids.set(found[0], id);
 
   // A country is written the way the draw writes it, and for someone in the draw it is the draw's own: a
   // player who has changed nation is listed under the one they entered this event for.
   const side = (s: QualifyingSide): QualifyingSide => {
     const id = ids.get(s.name) ?? null;
-    return { ...s, id, country: (id && players[id].country) || (IOC_TO_ISO[s.country] ?? s.country) };
+    return { ...s, id, country: (id && players[id].country) || iso(s.country) };
   };
   return own.map((r) => {
     const status = statusOf(r.score);

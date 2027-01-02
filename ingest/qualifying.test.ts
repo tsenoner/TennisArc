@@ -153,6 +153,15 @@ describe("qualifyingFor", () => {
       expect(idOf(final("Anastasiya Soboleva", "UKR"), [entrant("6", "Anastasiia Sobolieva", { entry: "Q", country: "UKR" })])).toEqual(["6", "6"]);
       expect(idOf(final("Anastasiya Soboleva", "UKR"), [entrant("6", "Anastasiia Sobolieva", { country: "UKR" })])).toEqual([null, null]); // not marked
     });
+    it("reads the file's country as the draw writes it before comparing the two", () => {
+      expect(idOf(final("Yannik Hanfman", "GER"), [entrant("6", "Yannick Hanfmann", { entry: "Q", country: "DEU" })])).toEqual(["6", "6"]);
+    });
+    it("by country and initial, finds nobody where two marked players could be the one qualifier, or two qualifiers the one player", () => {
+      const twoInDraw = [entrant("6", "Anastasiia Sobolieva", { entry: "Q", country: "UKR" }), entrant("7", "Anhelina Kalinina", { entry: "Q", country: "UKR" })];
+      expect(idOf(final("Anastasiya Soboleva", "UKR"), twoInDraw)).toEqual([null, null]);
+      const twoQualifiers: Row[] = [{ round: "Q2", w: "Anastasiya Soboleva", l: "Bea Bond", wIoc: "UKR" }, { round: "Q2", w: "Alina Shevchenko", l: "Cy Cole", wIoc: "UKR" }];
+      expect(idOf(twoQualifiers, [entrant("6", "Anastasiia Sobolieva", { entry: "Q", country: "UKR" })])).toEqual([null, null]);
+    });
     it("never gives a first-round loser a direct entrant's place for sharing a family name and an initial", () => {
       const q = qualifyingFor(parseQualifyingCsv(tml([{ round: "Q1", w: "Ann Archer", l: "Andrei Zverev" }, { round: "Q2", w: "Ann Archer", l: "Cy Cole" }])),
         draw([entrant("8", "Alexander Zverev", { seed: 3 })]))!;
