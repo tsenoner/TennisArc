@@ -2,6 +2,7 @@ import { iocToIso3 } from "./ioc";
 import { tierOf, type Player, type QualifyingMatch, type QualifyingSide, type SetScore, type Snapshot } from "../src/model";
 import { TOURNEY, fullKey, nameTokens, sigKey } from "../src/names";
 import { MAX_SANE_SEC } from "./durations";
+import { qualifyingField } from "../src/derive/qualifying";
 
 // The qualifying competition that fed a main draw (#1), from season files in Jeff Sackmann's column format
 // (which files, and where: `qualifyingUrl` in sources.ts). Both key a Grand Slam's qualifying like its main
@@ -183,6 +184,26 @@ export function qualifyingFor(rows: QualifyingRow[], snapshot: Snapshot): Qualif
       durationSec: status !== "walkover" && r.minutes != null ? Math.round(r.minutes * 60) : null,
     };
   });
+}
+
+/**
+ * Give a player with no entry mark the one their qualifying proves: Q for who won a place, LL for someone who
+ * lost in qualifying and is in the draw all the same. A mark the draw has is never changed, even where the two
+ * disagree. Nothing is filled while places are still being played for: `qualifyingFor` reads a mark as the
+ * draw's own word, and would then refuse the looser matches the later qualifiers may need. Returns how many
+ * were filled.
+ */
+export function fillEntries(snap: Snapshot): number {
+  const field = qualifyingField(snap);
+  if (!field || field.qualifiers.length < field.places) return 0;
+  let filled = 0;
+  for (const [entrants, entry] of [[field.qualifiers, "Q"], [field.luckyLosers, "LL"]] as const) {
+    for (const { who } of entrants) {
+      const p = who.id ? snap.players[who.id] : undefined;
+      if (p && !p.entry) { p.entry = entry; filled++; }
+    }
+  }
+  return filled;
 }
 
 /** What a backfill says about one draw's qualifying. */
