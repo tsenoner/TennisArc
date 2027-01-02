@@ -8,7 +8,7 @@ import { createNavigation } from "./controllers/navigation";
 import { createPointTicker } from "./controllers/points";
 import { createSearch } from "./controllers/search";
 import { createShare } from "./controllers/share";
-import { currentSnap, drawKey, initialState, shownSnap, type Selection } from "./controllers/state";
+import { ARCHIVED_INDEX, currentSnap, drawKey, initialState, shownSnap, type Selection } from "./controllers/state";
 import { whileVisible } from "./controllers/timers";
 import { ancestorId, matchNodeId, nodeAt, parentId, sectionOf } from "./derive/bracket";
 import { nationOf } from "./derive/player";
@@ -361,8 +361,13 @@ export function createApp(root: HTMLElement): () => void {
     data.prefetch(wanted);
     await index;
     if (signal.aborted) return;
-    if (state.index) nav.settle(wanted);
-    if (!state.year) { state.loadFailed = true; draw(); return; } // no manifest → Retry state
+    // A link to a draw the archived manifest has never heard of is not a link to the default draw: the
+    // data host is down, so the address stays as it is and the page says so, with a way to try again.
+    const named = wanted.tour && wanted.year && wanted.slam;
+    const unknownToArchive = named && state.archived.has(ARCHIVED_INDEX) &&
+      !state.index?.slams.some((s) => s.tour === wanted.tour && s.year === wanted.year && s.slam === wanted.slam);
+    if (state.index && !unknownToArchive) nav.settle(wanted);
+    if (!state.year) { state.loadFailed = true; draw(); return; } // no manifest, or not this draw → Retry state
     await data.firstPaint();
     data.warmOtherTour();
   }

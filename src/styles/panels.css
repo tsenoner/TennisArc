@@ -75,3 +75,7 @@
 /* The foot of the list. The label is a flex item, so (unlike the button around it) it can take ::first-letter. */
 .status-label::first-letter { text-transform: uppercase; }
 .status-final { margin-bottom: 6px; }
+/* What the page owns up to (an archived copy, no live scores): the words say it; the rule down its side
+   only sets it apart from the credits, in the ink the wheel gives a match that is held over. */
+.status-note { margin-bottom: 2px; padding: 2px 0 2px 10px; border-left: 2px solid var(--amber); color: var(--text);
+  font-size: var(--fs-s); line-height: 1.4; text-wrap: pretty; }

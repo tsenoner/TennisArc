@@ -29,6 +29,8 @@ export interface AppState extends DrawRef { // year 0 = not resolved against the
   loadFailed: boolean;      // nothing renderable AND the last fetch failed → draw() shows Retry, not a spinner
   refreshing: string | undefined;    // drawKey of the view whose manual refresh is in flight — its chip shows "updating…"
   refreshFailed: string | undefined; // drawKey of the view whose last manual refresh got no data — its chip says so
+  archived: Set<string>;             // what was last read from the archived copy because the data host didn't answer: ARCHIVED_INDEX, a drawKey
+  liveDown: string | undefined;      // drawKey of the live view whose score feed has stopped answering — its chip says so
 }
 
 /** The view a URL asks for. The resource stays unresolved (year 0, the loading state) until the
@@ -41,6 +43,7 @@ export function initialState(route: Partial<Route>, theme: Theme): AppState {
     selectedCountry: undefined, pinnedId: undefined,
     slamMenuOpen: false, helpOpen: false,
     loadFailed: false, refreshing: undefined, refreshFailed: undefined,
+    archived: new Set(), liveDown: undefined,
   };
 }
 
@@ -48,6 +51,12 @@ export const drawKey = ({ tour, year, slam }: DrawRef): string => `${tour}:${yea
 
 /** The published snapshot of the draw on screen, without the live overlay. */
 export const currentSnap = (s: AppState): Snapshot | undefined => s.snapshots[drawKey(s)];
+
+/** The manifest's place in `AppState.archived`, beside the draws'. */
+export const ARCHIVED_INDEX = "index";
+/** The data host is configured and didn't answer: the list of draws, or the draw on screen, is the copy
+ *  that ships with the site. */
+export const isArchivedView = (s: AppState): boolean => s.archived.has(ARCHIVED_INDEX) || s.archived.has(drawKey(s));
 
 export const isLiveView = (s: AppState): boolean => statusFor(s.index, s) === "live";
 

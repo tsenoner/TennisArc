@@ -1,7 +1,7 @@
 // One draw, start to finish: app state + snapshot → the HTML of each page region, plus what the hover layer
 // needs to name people on the wheel. Pure — createApp swaps the results in and owns every side effect.
 import { colorScale } from "./color";
-import { drawKey, isFinishedView, isLiveView, type AppState } from "./controllers/state";
+import { ARCHIVED_INDEX, drawKey, isArchivedView, isFinishedView, isLiveView, type AppState } from "./controllers/state";
 import {
   buildSunburst, labelAnchors, matchNodeId, nodeAt, parentId, quarterOwners, roundAbbrev, sectionName, sectionOf, siblingId, type SunNode,
 } from "./derive/bracket";
@@ -88,7 +88,10 @@ export const renderPlaceholder = (state: AppState): View => ({
   regions: {
     header: renderHeader(state),
     chart: state.loadFailed
-      ? `<div class="loading load-error"><p role="alert">The draw didn’t load. Check your connection, then try again.</p>` +
+      ? `<div class="loading load-error"><p role="alert">${state.archived.has(ARCHIVED_INDEX)
+          // the manifest came from the archive and the draw the address names is not in it (app.ts bootstrap)
+          ? "Live data is unreachable, and the archived copy doesn’t have this draw. Try again in a moment."
+          : "The draw didn’t load. Check your connection, then try again."}</p>` +
         `<button class="btn retry" data-action="retry">Try again</button></div>`
       : `<div class="loading" role="status">${RINGS}` +
         `<p class="loading-note">Loading the ${state.tour === "WTA" ? "women’s" : "men’s"} draw</p></div>`,
@@ -106,15 +109,24 @@ export const renderHeader = (state: AppState): string => renderControls({
 /** A live draw's data older than this may have missed a result: the half-hourly refresh has skipped a turn. */
 const STALE_AFTER_MS = 45 * 60_000;
 
-// Built on first use, like the order-of-play formatters (derive/schedule.ts), and viewer-local like them.
-let clockFmt: Intl.DateTimeFormat | undefined, dayFmt: Intl.DateTimeFormat | undefined;
+/** Past this a time of day says nothing: data that old is told by its date alone. */
+const DATE_ONLY_AFTER_MS = 48 * 3_600_000;
 
-/** When the data was written, on the viewer's clock: "14:32", or "24 Dec at 14:32" once that is another day. */
+// Built on first use, like the order-of-play formatters (derive/schedule.ts), and viewer-local like them.
+let clockFmt: Intl.DateTimeFormat | undefined, dayFmt: Intl.DateTimeFormat | undefined, dateFmt: Intl.DateTimeFormat | undefined;
+
+/** A day with its year, on the viewer's calendar: "13 Jul 2026". */
+const fullDate = (at: number): string =>
+  (dateFmt ??= new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric" })).format(new Date(at));
+
+/** When the data was written, on the viewer's clock: "14:32", "24 Dec at 14:32" once that is another day,
+ *  and the date alone ("24 Dec", with its year once that is another year) beyond two days. */
 function updatedAt(at: number, nowMs: number): string {
-  const then = new Date(at);
+  const then = new Date(at), now = new Date(nowMs);
+  const day = (): string => (dayFmt ??= new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short" })).format(then);
+  if (nowMs - at > DATE_ONLY_AFTER_MS) return then.getFullYear() === now.getFullYear() ? day() : fullDate(at);
   const time = (clockFmt ??= new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", hour12: false })).format(then);
-  return then.toDateString() === new Date(nowMs).toDateString() ? time
-    : `${(dayFmt ??= new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short" })).format(then)} at ${time}`;
+  return then.toDateString() === now.toDateString() ? time : `${day()} at ${time}`;
 }
 
 /** The status chip's copy: manual-refresh state wins over when the data was written. That is a clock time,
@@ -124,21 +136,37 @@ function freshnessLabel(state: AppState, snap: Snapshot, nowMs: number): string 
   const key = drawKey(state);
   if (state.refreshing === key) return "updating…";
   if (state.refreshFailed === key) return "update failed";
+  if (isArchivedView(state)) return "Try again"; // the notice above says what; this is what to do about it
   const at = Date.parse(snap.generatedAt);
   if (!Number.isFinite(at)) return "Refresh"; // no usable timestamp: just offer the action
   const stale = isLiveView(state) && nowMs - at > STALE_AFTER_MS;
   return `Updated ${updatedAt(at, nowMs)}${stale ? ", may be out of date" : ""}`;
 }
 
+/** What the page has to own up to, in words, above the chip: the data host didn't answer and this is the
+ *  copy that ships with the site; or the live feed stopped answering and a live draw is showing the
+ *  half-hourly scores. The first covers the second. Nothing to say → "". */
+function statusNotice(state: AppState, snap: Snapshot): string {
+  const at = Date.parse(snap.generatedAt);
+  const text = isArchivedView(state)
+    ? `Live data is unreachable. This is an archived copy${Number.isFinite(at) ? ` from ${fullDate(at)}` : ""}.`
+    : isLiveView(state) && state.liveDown === drawKey(state)
+      ? "Live scores are unavailable. The scores here update every 30 minutes."
+      : "";
+  return text && `<p class="status-note" role="status">${text}</p>`;
+}
+
 /** How fresh the scores are, and where they come from. A finished draw no longer changes, so an age would
- *  only look like a fault: it says "Final results", and the chip returns only to report a refresh. */
+ *  only look like a fault: it says "Final results" and the day they were last written, and the chip
+ *  returns only to report a refresh, or to offer one when the draw came from the archived copy. */
 export function renderFooter(state: AppState, snap: Snapshot, nowMs: number): string {
   const key = drawKey(state);
-  const chip = !isFinishedView(state) || state.refreshing === key || state.refreshFailed === key
+  const at = Date.parse(snap.generatedAt);
+  const chip = !isFinishedView(state) || isArchivedView(state) || state.refreshing === key || state.refreshFailed === key
     ? `<button class="status-refresh" data-action="refresh" title="Refresh now"><span class="status-label">${freshnessLabel(state, snap, nowMs)}</span>${icon("refresh")}</button>`
-    : `<p class="status-final">Final results</p>`;
+    : `<p class="status-final">Final results${Number.isFinite(at) ? `, as of ${fullDate(at)}` : ""}</p>`;
   // CC BY-NC-SA: historical durations + ELO + birthdates come from Jeff Sackmann's data
-  return chip + `<p class="credits">Match times and ratings from <a href="https://www.tennisabstract.com/" ${NEW_TAB}>Tennis Abstract</a>, ` +
+  return statusNotice(state, snap) + chip + `<p class="credits">Match times and ratings from <a href="https://www.tennisabstract.com/" ${NEW_TAB}>Tennis Abstract</a>, ` +
     `live scores from <a href="https://www.flashscore.com/" ${NEW_TAB}>Flashscore</a>. ` +
     `<a href="https://github.com/tsenoner/TennisArc/issues" ${NEW_TAB}>Report a problem</a></p>`;
 }

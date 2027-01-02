@@ -9,7 +9,7 @@ describe("fetchSnapshot", () => {
     const snap = makeSyntheticSnapshot({ tour: "WTA", drawSize: 8, seed: 2 });
     const fetchMock = vi.fn(async () => ({ ok: true, json: async () => snap } as Response));
     vi.stubGlobal("fetch", fetchMock);
-    expect(await fetchSnapshot("WTA", 2026, "roland-garros", undefined)).toEqual(snap);
+    expect(await fetchSnapshot("WTA", 2026, "roland-garros", undefined)).toEqual({ data: snap, source: "seed" });
     expect(fetchMock).toHaveBeenCalledWith("/data/slams/2026/wta-roland-garros.json", { cache: "no-cache" });
   });
 
@@ -17,18 +17,18 @@ describe("fetchSnapshot", () => {
     const snap = makeSyntheticSnapshot({ tour: "ATP", drawSize: 8, seed: 3 });
     const fetchMock = vi.fn(async () => ({ ok: true, json: async () => snap } as Response));
     vi.stubGlobal("fetch", fetchMock);
-    expect(await fetchSnapshot("ATP", 2025, "wimbledon", "https://cdn.example/")).toEqual(snap);
+    expect(await fetchSnapshot("ATP", 2025, "wimbledon", "https://cdn.example/")).toEqual({ data: snap, source: "branch" });
     expect(fetchMock).toHaveBeenCalledWith("https://cdn.example/slams/2025/atp-wimbledon.json", { cache: "no-cache" });
   });
 
-  it("falls back to the same-origin seed when the external URL fails", async () => {
+  it("falls back to the same-origin seed when the external URL fails, and says that it did", async () => {
     const seed = makeSyntheticSnapshot({ tour: "ATP", drawSize: 8, seed: 9 });
     const fetchMock = vi.fn(async (url: string) =>
       url.startsWith("https://cdn.example")
         ? ({ ok: false, status: 404 } as Response)
         : ({ ok: true, json: async () => seed } as Response));
     vi.stubGlobal("fetch", fetchMock);
-    expect(await fetchSnapshot("ATP", 2026, "us-open", "https://cdn.example")).toEqual(seed);
+    expect(await fetchSnapshot("ATP", 2026, "us-open", "https://cdn.example")).toEqual({ data: seed, source: "seed" });
     expect(fetchMock).toHaveBeenCalledWith("/data/slams/2026/atp-us-open.json", { cache: "no-cache" });
   });
 
@@ -40,7 +40,7 @@ describe("fetchSnapshot", () => {
   it("accepts schemaVersion 2 (and rejects 0)", async () => {
     const v2 = { ...makeSyntheticSnapshot({ tour: "ATP", drawSize: 8, seed: 1 }), schemaVersion: 2 };
     vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, json: async () => v2 } as Response)));
-    expect(await fetchSnapshot("ATP", 2026, "roland-garros", undefined)).toEqual(v2);
+    expect((await fetchSnapshot("ATP", 2026, "roland-garros", undefined))?.data).toEqual(v2);
     const bad = { ...v2, schemaVersion: 0 };
     vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, json: async () => bad } as Response)));
     expect(await fetchSnapshot("ATP", 2026, "roland-garros", undefined)).toBeNull();
@@ -53,8 +53,17 @@ describe("fetchIndex", () => {
   it("fetches index.json same-origin and validates shape", async () => {
     const fetchMock = vi.fn(async () => ({ ok: true, json: async () => index } as Response));
     vi.stubGlobal("fetch", fetchMock);
-    expect(await fetchIndex(undefined)).toEqual(index);
+    expect(await fetchIndex(undefined)).toEqual({ data: index, source: "seed" });
     expect(fetchMock).toHaveBeenCalledWith("/data/index.json", { cache: "no-cache" });
+  });
+
+  it("says which answered: the data host, or the site's own copy when the host didn't", async () => {
+    let hostUp = true;
+    vi.stubGlobal("fetch", vi.fn(async (url: string) =>
+      url.startsWith("https://cdn.example") && !hostUp ? ({ ok: false, status: 503 } as Response) : ({ ok: true, json: async () => index } as Response)));
+    expect((await fetchIndex("https://cdn.example"))?.source).toBe("branch");
+    hostUp = false;
+    expect((await fetchIndex("https://cdn.example"))?.source).toBe("seed");
   });
 
   it("rejects a malformed index (no slams array)", async () => {
