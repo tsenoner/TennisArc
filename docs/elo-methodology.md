@@ -34,7 +34,7 @@ For the **current** slam, the exact published numbers remain available by scrapi
 | Margin-of-victory | **none** (binary win/loss) | TA 2025-11-28: *"Elo looks at match results — period."* Exact (0.97). |
 | Surface Elo | flat `0.5·overall + 0.5·pureSurface`, every surface, every sample size; `null` if 0 surface matches | TA report page + Heavy Topspin 2017/2019: *"50/50 worked for each surface."* (0.92) |
 | Match inclusion | ATP: G/M/A/F/D + Challengers (C) + qualifying. WTA: G/PM/P/I/F/D + qualifying + ITF **≥ $50K only** (sub-$50K excluded). **Walkovers never counted; retirements only on boards since a recompute around April 2025; Olympics (O) appear uncounted.** | **Board-replay CONFIRMED** (on older boards RET/WO players move 12%/24% vs 78–79% for completed). The shipped engine follows it (`ingest/elo-rows.ts`). |
-| Entrant seed | **TA's actual seed: single ~1155 (ATP) / ~1200 (WTA) per tour, NO Challenger/qualifying split** (its "low 1200s"). | ⚠ The shipped engine instead uses a fitted, split pair per tour (`ingest/elo-config.ts`), an artifact of the 1968 reconstruction — NOT TA's seed; single-seed migration pending. (board replay, 0.85) |
+| Entrant seed | **TA's actual seed: single ~1155 (ATP) / ~1200 (WTA) per tour, NO Challenger/qualifying split** (its "low 1200s"). | ⚠ The shipped engine instead uses a fitted, split pair per tour (`ELO_CONFIG` in `ingest/elo-config.ts`: **1400 / 1200 ATP, 1350 / 1130 WTA**, tour-level debut / Challenger-or-qualifying debut), an artifact of the 1968 reconstruction — NOT TA's seed; single-seed migration pending. (board replay, 0.85) |
 | Injury/absence model | **TA's actual mechanism: a discrete round (multiple-of-5) DISPLAY dock** (~−100, range −90…−115) on a *currently-absent* player rated ≥1900, applied once ~8wk idle; usually one-time (occasionally a round step toward ~−150); **reversed by a round +100/+105 around return or simply dropped once active**; frozen between. No history-baked curve, no K-recovery, no combine-and-differential. COVID 2020-03…2021-12 suspended. | ⚠ Concept (≥1900 gate, ~−100, ~8wk) confirmed; the *mechanism* overturns the prior model. The shipped engine still runs the old curve + ×1.5-K-recovery + combine-and-differential `TA_LAYOFF_DOCK` (pending). (board replay, 0.88) |
 | History start | **1968** (full Sackmann history) | Tour-level exists 1968+ (Challengers 2008+, qualifying 2011+, so the deep past is tour-level only). The deeper burn-in matures the scale; the seed is re-fit for this start. |
 
@@ -47,8 +47,9 @@ For the **current** slam, the exact published numbers remain available by scrapi
 | ATP | 1550 | 1170 | +2 / **11** | 12 | 13 | **90** | 47/50 | Draper +88 |
 | WTA | 1400 | 1090 | +2 / **7** | 8 | 9 | 65 | 49/50 | Pliskova −79 |
 
-> **The table above is the from-scratch engine as of 2026-06-14, before its match scope and seeds changed; for
-> the shipped one see [`issue-25-findings.md`](issue-25-findings.md). Either is the weaker path.** The
+> **The table above is the from-scratch engine as of 2026-06-14, before its match scope and seeds changed: the
+> seeds it lists (1550/1170, 1400/1090) are NOT the shipped ones, which are 1400/1200 (ATP) and 1350/1130 (WTA).
+> For the shipped engine's accuracy see [`issue-25-findings.md`](issue-25-findings.md). Either is the weaker path.** The
 > authoritative reproduction is the **board-replay**: per-transition median-of-medians **0.10 (ATP) / 0.04 (WTA)**,
 > **byte-exact in clean windows** (see [`elo-formula.md`](elo-formula.md) / findings §0). The from-scratch
 > numbers (meanAbs 11/7, the Draper/Pliskova outliers below) are artifacts of reconstructing from 1968 with
@@ -73,7 +74,8 @@ Per-individual analysis shows the field is well-fit (most players ~5–10 Elo; A
 ```bash
 npx tsx research/elo/calibrate.ts                 # re-fit the seed vs the live board (network)
 # transcribe the winning seeds into ingest/elo-config.ts
-pnpm backfill-elo && pnpm reindex               # recompute all snapshots (network), rebuild the index
+pnpm backfill-elo --dry-run                     # what would change, per snapshot; writes nothing
+pnpm backfill-elo && pnpm reindex               # recompute all snapshots from the season-file cache, rebuild the index
 ELO_FIXTURE=1 npx vitest run research/elo/ta-elo.fixture.test.ts   # opt-in regression guard (UTC pinned in vite.config.ts)
 ```
 
@@ -81,4 +83,4 @@ TA updates ~weekly, so the fixture reference (`research/fixtures/ta-elo-referenc
 
 ## Storage note
 
-The frozen Elo is currently embedded per-snapshot. A planned normalized build-time store (`docs/superpowers/plans/2026-06-14-data-storage-normalization.md`) would lift it into a derived artifact and replay history once instead of per-snapshot — independent of this Elo work.
+The frozen Elo is currently embedded per-snapshot. `pnpm backfill-elo` already replays each tour's history once for all of its snapshots (`computeRatingsAtCutoffs`); a planned normalized build-time store (`docs/superpowers/plans/2026-06-14-data-storage-normalization.md`) would lift the ratings into a derived artifact — independent of this Elo work.
