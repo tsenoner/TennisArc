@@ -165,7 +165,8 @@ async function main(): Promise<void> {
       if (csv !== null) filesRead++;
       const rows = mergeRows(csv ? parseTourCsv(csv) : [], ongoing, year);
       if (!rows.length) continue;
-      const { events, skipped } = eventsOf(tour, rows);
+      const { events, skipped, notes } = eventsOf(tour, rows);
+      for (const note of notes) console.log(`tour: ${tour} ${year}: ${note}`);
       for (const s of skipped) console.log(`tour: ${tour} ${year} ${s.name}: skipped (${s.why})`);
       const t = await ingestEvents(events, now.toISOString());
       for (const k of Object.keys(total) as (keyof TourTally)[]) total[k] += t[k];

@@ -108,7 +108,9 @@ INGEST_STATUS=0
 #     it did not build, so the shrink guard in step 8 is untouched by it.
 #     Non-fatal, and deliberately NOT part of this script's exit status: a results host that is down
 #     delays a finished 250 by a cycle; it must never read as "the refresh is down". SKIP_TOUR=1 leaves
-#     the step out.
+#     the step out, and the daily CI run (.github/workflows/durations.yml) sets it: only ONE runner
+#     builds the tour events (this one, with its cache), so two copies of a season file of different
+#     ages can never rewrite each other's snapshots. Everywhere else they are carried forward.
 [ -n "${SKIP_TOUR:-}" ] || pnpm ingest:tour || echo "tour pass failed; publishing without it" >&2
 
 # 3. Duration pass for the current year: prefer Jeff Sackmann's official on-court minutes over

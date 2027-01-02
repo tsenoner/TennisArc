@@ -11,7 +11,7 @@ export function row(round: string, winner: Partial<TourSide> & { id: string }, l
   const side = (s: Partial<TourSide> & { id: string }): TourSide =>
     ({ name: s.id, seed: null, entry: null, ioc: "FRA", rank: null, ...s });
   return {
-    tourneyId: "2026-1", tourneyName: "Testville", surface: "Hard", indoor: false, level: "250", date: 20260105,
+    tourneyId: "2026-1", tourneyName: "Testville", surface: "Hard", drawSize: null, indoor: false, level: "250", date: 20260105,
     matchNum: 0, round, bestOf: 3, score: "6-4 6-4", minutes: 90, winner: side(winner), loser: side(loser),
     aces: null, doubleFaults: null, ...over,
   };

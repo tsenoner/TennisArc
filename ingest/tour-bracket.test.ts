@@ -126,6 +126,45 @@ describe("buildBracket", () => {
     expect(() => buildBracket(event(holed))).toThrowError(/s3 is in SF with no win in QF/);
   });
 
+  it("is not put on a bigger sheet by a row from an earlier round that leads nowhere", () => {
+    const { snapshot: s, notes } = buildBracket(event([...EIGHT, row("R16", p("zz"), p("yy"))]));
+    expect([s.tournament.drawSize, Object.values(s.matches).filter((m) => m.status === "bye").length]).toEqual([8, 0]);
+    expect(notes).toEqual(["1 row(s) lead nowhere in the draw and were left out"]);
+  });
+
+  it("refuses rows that skip a round, and a sheet the file's draw size contradicts", () => {
+    const skipped = [EIGHT[0], ...EIGHT.filter((r) => r.round === "QF")]; // a final and quarter-finals, no semi-finals
+    expect(() => buildBracket(event(skipped))).toThrowError(/won in QF and the results from the final down stop at F/);
+    const noFirstRound = EIGHT.filter((r) => r.round !== "QF").map((r) => ({ ...r, drawSize: 8 }));
+    expect(() => buildBracket(event(noFirstRound))).toThrowError(/a draw of 8 and its rows make a sheet of 4/);
+  });
+
+  it("claims a bye only while the draw has byes to give: a lost first-round row is not one", () => {
+    // seven players named on a sheet of eight, and the file says the draw was eight: nobody had a bye
+    const lostRow = EIGHT.filter((r) => !(r.round === "QF" && r.winner.id === "s2")).map((r) => ({ ...r, drawSize: 8 }));
+    const { snapshot: s, notes } = buildBracket(event(lostRow));
+    expect(Object.values(s.matches).filter((m) => m.status === "bye")).toEqual([]);
+    expect(s.matches["0-3"]).toMatchObject({ p1: "s2", p2: null, status: "finished", winner: "p1", score: null, durationSec: null, stats: null });
+    expect(notes).toEqual(["no QF result for s2, and the draw's 0 byes are taken: shown as through the round with opponent and score unknown, not as a bye"]);
+    // a draw of six has two byes, and the seeds take them: the third player without a result has a lost row
+    const six = EIGHT.filter((r) => !(r.round === "QF" && ["s1", "s2", "s3"].includes(r.winner.id))).map((r) => ({ ...r, drawSize: 6 }));
+    const t = buildBracket(event(six)).snapshot;
+    expect(Object.values(t.matches).filter((m) => m.roundIndex === 0).map((m) => [m.p1, m.status]).sort()).toEqual(
+      [["s1", "bye"], ["s2", "bye"], ["s3", "finished"], ["s4", "finished"]]);
+    // where the file names the sheet instead of the field, a single player without a result is not a bye
+    const one = lostRow.map((r) => ({ ...r, drawSize: null }));
+    expect(Object.values(buildBracket(event(one)).snapshot.matches).filter((m) => m.status === "bye")).toEqual([]);
+    // and more lost rows than an accident explains is a file not ready to be read
+    const many = EIGHT.filter((r) => r.round !== "QF" || r.winner.id === "s1").map((r) => ({ ...r, drawSize: 8 }));
+    expect(() => buildBracket(event(many))).toThrowError(/too many rows are missing/);
+  });
+
+  it("puts a draw's best seed on the last line when that seed is 2: seed 1 withdrew, or the file gives him none", () => {
+    const noOne = EIGHT.map((r) => ({ ...r, winner: r.winner.id === "s1" ? { ...r.winner, seed: null } : r.winner, loser: r.loser.id === "s1" ? { ...r.loser, seed: null } : r.loser }));
+    const lines = linesOf(buildBracket(event(noOne)).snapshot);
+    expect([lines.get("s2"), lines.get("s3"), lines.get("s4")]).toEqual([8, 6, 3]);
+  });
+
   it("leaves out a row that leads nowhere, and does not date the event by it", () => {
     const stray = row("QF", p("zz"), p("yy"), { date: 20251201 });
     const { snapshot: s, notes } = buildBracket(event([...EIGHT, stray, EIGHT[3]]));
@@ -203,7 +242,7 @@ describe("the line order against real draws", () => {
       }
     }
     expect(draws).toBeGreaterThan(50);
-    expect(holed.length).toBeLessThanOrEqual(3);
+    expect(holed.length).toBeLessThanOrEqual(4); // three with a match that has no winner, one with 30 first-round matches without one
     expect(hit / of).toBeGreaterThan(0.95);
   });
 });

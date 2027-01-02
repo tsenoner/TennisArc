@@ -1,5 +1,6 @@
 import { ENTRY_WORDS, type EntryType, type Tier, type Tour } from "../src/model";
 import { isSlam } from "./config";
+import { isCountryCode } from "./ioc";
 
 // The tour's other events (1000 / 500 / 250), read from the season result files in Jeff Sackmann's column
 // format (TML publishes one per tour per year, see sources.ts). This file turns a CSV into rows, groups the
@@ -14,6 +15,7 @@ export interface TourRow {
   tourneyId: string;   // "2026-404": the season, then the event's number on that tour
   tourneyName: string;
   surface: string;
+  drawSize: number | null; // draw_size as written: the players in the draw in some rows (28), the sheet in others (32)
   indoor: boolean | null;
   level: string;       // tourney_level as written
   date: number;        // YYYYMMDD: the day of the match where the file dates rows by day, else the event's start
@@ -62,6 +64,7 @@ export function parseTourCsv(csv: string): TourRow[] {
     const minutes = Number(get("minutes"));
     out.push({
       tourneyId: get("tourney_id"), tourneyName: get("tourney_name"), surface: get("surface"),
+      drawSize: int(get("draw_size")),
       indoor: get("indoor") === "I" ? true : get("indoor") === "O" ? false : null,
       level: get("tourney_level"), date, matchNum: int(get("match_num")) ?? 0, round: get("round"),
       bestOf: int(get("best_of")) ?? 3, score: get("score"),
@@ -129,21 +132,77 @@ export interface SkippedEvent { tourneyId: string; name: string; why: string }
 /** The season a tourney id belongs to: the number before its first hyphen ("2026-404" → 2026). */
 export const seasonOf = (tourneyId: string): number | null => int(tourneyId.split("-")[0]);
 
+/** The value most of `items` have; of two equally common, the one that sorts first, so the answer does not
+ *  hang on the order of the rows. */
+function commonest(items: string[]): string {
+  const count = new Map<string, number>();
+  for (const i of items) count.set(i, (count.get(i) ?? 0) + 1);
+  return [...count].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1))[0][0];
+}
+
+/**
+ * Give a side with no country code (a blank, or something that is not one) the code the same player has
+ * in another row of the file: the one nearest in date, since a player can change nation mid-season. A
+ * player with no code anywhere stays without one.
+ */
+export function fillCountries(rows: TourRow[]): TourRow[] {
+  const known = new Map<string, { date: number; ioc: string }[]>();
+  for (const r of rows) for (const s of [r.winner, r.loser]) {
+    if (!isCountryCode(s.ioc)) continue;
+    const list = known.get(s.id);
+    if (list) list.push({ date: r.date, ioc: s.ioc }); else known.set(s.id, [{ date: r.date, ioc: s.ioc }]);
+  }
+  const fill = (s: TourSide, date: number): TourSide => {
+    const seen = isCountryCode(s.ioc) ? undefined : known.get(s.id);
+    if (!seen) return s;
+    const nearest = seen.reduce((a, b) => (Math.abs(b.date - date) < Math.abs(a.date - date) ? b : a));
+    return { ...s, ioc: nearest.ioc };
+  };
+  return rows.map((r) => {
+    const winner = fill(r.winner, r.date), loser = fill(r.loser, r.date);
+    return winner === r.winner && loser === r.loser ? r : { ...r, winner, loser };
+  });
+}
+
 /**
  * Group a tour's rows into its events and give each its slug. Grouping is by `tourney_id` and never by
  * date: the files date rows by day, so one event spans several. Events outside the three tiers are left
  * out silently (they are most of the file: every Davis Cup tie is one); an event inside them that cannot
  * be a draw is returned in `skipped` with the reason.
  *
+ * An event is what MOST of the rows under its id say it is: its name and level are the commonest pair,
+ * never the first row's. A row that says otherwise is misfiled (the 2026 men's file holds one Munich
+ * first-round row under Rome's id). It is taken out of the event it sits in, and read as a row of the
+ * event it names when exactly one event of the file has that name and level — every column but the id
+ * agrees it belongs there; otherwise it is dropped. Either way `notes` says so.
+ *
  * Two events in one city in one season (Adelaide and Cologne in 2020-21) land on one slug. The earlier
  * one, by its first row's date and then by id, keeps the slug and the later ones take `-2`, `-3`: the
  * first is never renamed by the second turning up in the file weeks later.
  */
-export function eventsOf(tour: Tour, rows: TourRow[]): { events: TourEvent[]; skipped: SkippedEvent[] } {
+export function eventsOf(tour: Tour, rows: TourRow[]): { events: TourEvent[]; skipped: SkippedEvent[]; notes: string[] } {
+  const what = (r: TourRow): string => `${r.tourneyName}|${r.level}`;
   const byId = new Map<string, TourRow[]>();
-  for (const r of rows) {
+  for (const r of fillCountries(rows)) {
     const list = byId.get(r.tourneyId);
     if (list) list.push(r); else byId.set(r.tourneyId, [r]);
+  }
+  const identity = new Map([...byId].map(([id, list]) => [id, commonest(list.map(what))]));
+  const idsOf = new Map<string, string[]>();
+  for (const [id, key] of identity) idsOf.set(key, [...(idsOf.get(key) ?? []), id]);
+  const notes: string[] = [];
+  for (const [id, list] of [...byId]) {
+    const misfiled = list.filter((r) => what(r) !== identity.get(id));
+    if (!misfiled.length) continue;
+    byId.set(id, list.filter((r) => what(r) === identity.get(id)));
+    for (const r of misfiled) {
+      const homes = idsOf.get(what(r)) ?? [];
+      const row = `${r.tourneyName} ${r.round} row (${r.winner.name} d. ${r.loser.name}) under ${identity.get(id)!.split("|")[0]}'s id ${id}`;
+      if (homes.length === 1) {
+        byId.get(homes[0])!.push({ ...r, tourneyId: homes[0] });
+        notes.push(`a ${row}: read as a row of ${r.tourneyName} (${homes[0]})`);
+      } else notes.push(`a ${row}: left out (${homes.length ? "more than one event" : "no event"} of that name and level)`);
+    }
   }
   const events: TourEvent[] = [], skipped: SkippedEvent[] = [];
   for (const [tourneyId, list] of byId) {
@@ -165,5 +224,5 @@ export function eventsOf(tour: Tour, rows: TourRow[]): { events: TourEvent[]; sk
     taken.set(key, n);
     if (n > 1) e.slug = `${e.slug}-${n}`;
   }
-  return { events, skipped };
+  return { events, skipped, notes };
 }

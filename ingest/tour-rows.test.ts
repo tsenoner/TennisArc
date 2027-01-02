@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { fixture, row } from "./fixtures/tour-rows";
-import { eventName, eventSlug, eventsOf, parseTourCsv, seasonOf, tierOfLevel } from "./tour-rows";
+import { eventName, eventSlug, eventsOf, fillCountries, parseTourCsv, seasonOf, tierOfLevel } from "./tour-rows";
 
 const ATP = parseTourCsv(fixture("2026.csv")), WTA = parseTourCsv(fixture("2026_wta.csv"));
 
@@ -91,6 +91,26 @@ describe("eventsOf", () => {
     expect(skipped.map((s) => s.name)).toEqual(["United Cup", "Wimbledon"]);
     expect(skipped[0].why).toMatch(/round-robin/);
     expect(skipped[1].why).toMatch(/Grand Slam/);
+  });
+
+  it("takes an event's name and level from most of its rows, and reads a misfiled row as the event it names", () => {
+    const a = { id: "a" }, b = { id: "b" }, c = { id: "c" };
+    const rome = { tourneyId: "2026-416", tourneyName: "Rome Masters", level: "M" }, munich = { tourneyId: "2026-308", tourneyName: "Munich", level: "500" };
+    const misfiled = row("SF", a, c, { ...munich, tourneyId: "2026-416" }); // first in the file, under Rome's id
+    const { events, notes } = eventsOf("ATP", [misfiled, row("F", a, b, rome), row("SF", a, c, rome), row("F", a, b, munich)]);
+    expect(events.map((e) => `${e.slug}/${e.tier}/${e.rows.length}`).sort()).toEqual(["munich/500/2", "rome/1000/2"]);
+    expect(events.find((e) => e.slug === "munich")!.rows.every((r) => r.tourneyId === "2026-308")).toBe(true);
+    expect(notes).toEqual(["a Munich SF row (a d. c) under Rome Masters's id 2026-416: read as a row of Munich (2026-308)"]);
+    // with no event of that name in the file the row is dropped, and said to be
+    const alone = eventsOf("ATP", [misfiled, row("F", a, b, rome), row("SF", a, c, rome)]);
+    expect(alone.events.map((e) => `${e.slug}/${e.rows.length}`)).toEqual(["rome/2"]);
+    expect(alone.notes[0]).toMatch(/left out \(no event of that name and level\)/);
+  });
+
+  it("fills a blank or broken country code from the player's nearest other row", () => {
+    const x = (ioc: string) => ({ id: "x", ioc }), y = { id: "y", ioc: "ESP" };
+    const rows = fillCountries([row("F", x(""), y, { date: 20260110 }), row("SF", x("RUS"), y, { date: 20260109 }), row("QF", x("2H"), y, { date: 20260801 }), row("R16", x("KAZ"), y, { date: 20260730 }), row("F", { id: "z", ioc: "" }, y)]);
+    expect(rows.map((r) => r.winner.ioc)).toEqual(["RUS", "RUS", "KAZ", "KAZ", ""]);
   });
 
   it("gives the later of two events in one city and season a numbered slug, whatever the file order", () => {
