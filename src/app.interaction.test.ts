@@ -238,6 +238,35 @@ describe("lens and sort", () => {
     pop("/atp/2026/roland-garros?view=seed");
     expect($('[data-sort="elo"]')!.getAttribute("aria-pressed")).toBe("false");
   });
+  it("the court-time switch swaps the list, recolours the wheel, writes the URL, and Back restores it", async () => {
+    await mount();
+    const fills = () => [...document.querySelectorAll(".arc")].map((a) => a.getAttribute("fill")).join();
+    const summed = fills();
+    expect($(".leaderboard h2")!.textContent).toBe("Most time on court");
+    click('[data-action="time-mode"][data-mode="match"]');
+    expect(url()).toBe("/atp/2026/roland-garros?sub=match");
+    expect($('[data-mode="match"]')!.getAttribute("aria-pressed")).toBe("true");
+    expect($(".leaderboard h2")!.textContent).toBe("Longest matches");
+    expect($(".legend")!.textContent).toContain("Length of each match");
+    expect(fills()).not.toBe(summed);
+    // another lens has no use for it; coming back finds the mode as it was left
+    lens("seed");
+    expect(url()).toBe("/atp/2026/roland-garros?view=seed");
+    lens("time");
+    expect(url()).toBe("/atp/2026/roland-garros?sub=match");
+    pop("/atp/2026/roland-garros");
+    expect($('[data-mode="total"]')!.getAttribute("aria-pressed")).toBe("true");
+    expect($(".leaderboard h2")!.textContent).toBe("Most time on court");
+    expect(fills()).toBe(summed);
+  });
+  it("a row of the longest matches opens that match, and the address keeps the mode beside it", async () => {
+    await mount("/atp/2026/roland-garros?sub=match");
+    const row = $<HTMLElement>(".lm-row")!;
+    click(row);
+    expect(url()).toBe(`/atp/2026/roland-garros?sub=match&match=${row.dataset.match}`);
+    expect($(".match-card")).not.toBeNull();
+    expect($(".leaderboard h2")!.textContent).toBe("Longest matches"); // the list stays as it was under the card
+  });
   it("leaving the country lens drops the nation", async () => {
     await mount();
     lens("country");

@@ -26,9 +26,9 @@ describe("renderQualifyingRoad", () => {
     // what a screen reader is given (the visible "Q1" is hidden from it)
     const spoken = rows.map((li) => { li.querySelectorAll("[aria-hidden]").forEach((n) => n.remove()); return text(li); });
     expect(spoken).toEqual([
-      "Qualifying round 1: beat Eve Ellis seed 19, 6-4 6-3, 1h20",
-      "Qualifying round 2: beat Fay Ford, 6-3 2-0 retired, 1h20",
-      "Final qualifying round: lost to Ann Archer seed 3, 7-6(5) 4-6 6-7(8), 1h20",
+      "Qualifying round 1: beat Eve Ellis seed 19, 6-4 6-3 in 1h20",
+      "Qualifying round 2: beat Fay Ford, 6-3 2-0 retired in 1h20",
+      "Final qualifying round: lost to Ann Archer seed 3, 7-6(5) 4-6 6-7(8) in 1h20",
     ]);
     expect(rows.map((li) => li.querySelector(".road")!.classList.contains("won"))).toEqual([true, true, false]);
   });

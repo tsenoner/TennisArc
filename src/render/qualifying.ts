@@ -30,7 +30,7 @@ function stepRow(s: Snapshot, { match: m, won, rival }: QualifyingStep): string 
     : scoreLine(m.score, won ? "p1" : "p2").split(" ").map((set) => `<span class="road-set">${escapeHtml(set)}</span>`).join(" ") +
       (m.status === "retired" ? ` <span aria-hidden="true">ret.</span><span class="sr-only">retired</span>` : "");
   const time = m.durationSec != null
-    ? `<span class="road-time"><span class="sr-only">, </span>${formatDuration(m.durationSec)}</span>` : "";
+    ? `<span class="road-time"><span class="sr-only"> in </span>${formatDuration(m.durationSec)}</span>` : "";
   return `<li><div class="road qual${won ? " won" : ""}">` +
     `<span class="road-rd"><span aria-hidden="true" title="${round}">Q${m.round}</span><span class="sr-only">${round}: </span></span>` +
     `<span class="road-line">` +

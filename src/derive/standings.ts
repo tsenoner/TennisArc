@@ -1,7 +1,7 @@
 // Tournament-wide tallies folded from the match list: court time, seeds, nations, who is out.
 import type { Match, Player, Snapshot } from "../model";
 import { isInProgress, isPlaceholderPlayer, isPlayed, loserId, winnerId } from "../model";
-import { eloFavourite, nationOf, surfaceElo, surname } from "./player";
+import { eloFavourite, nationOf, surfaceElo, surname, surnameOf } from "./player";
 
 export interface PlayerTime {
   sec: number;
@@ -62,6 +62,15 @@ export function timeOnCourt(s: Snapshot): Map<string, PlayerTime> {
 export interface CumulativeTime {
   /** Cumulative on-court seconds a player had accrued *through* the given round index (inclusive). */
   through(playerId: string, round: number): number;
+  /** On-court seconds of the ONE match a player played in the given round; 0 where there was none, or none
+   *  with a time (a walkover, a match not played yet, a duration the sources don't have). */
+  inRound(playerId: string, round: number): number;
+  /** Whether the time through that round leans on a figure that isn't final: a match still in play, or a
+   *  duration that is an estimate (countsTime's `provisional`). */
+  provisional(playerId: string, round: number): boolean;
+  /** Whether the time through that round is short of the truth: a match played by then has no duration on
+   *  record, so the sum undercounts (what PlayerTime's `complete` says of the whole tournament). */
+  partial(playerId: string, round: number): boolean;
   max: number; // largest end-of-tournament total, for the colour domain
 }
 
@@ -73,18 +82,27 @@ export interface CumulativeTime {
 export function cumulativeOnCourt(s: Snapshot): CumulativeTime {
   const numRounds = s.rounds.length;
   const prefix = new Map<string, number[]>(); // playerId → per-round seconds (later prefix-summed)
+  // playerId → the first round whose match makes every later sum provisional, or short
+  const provisionalFrom = new Map<string, number>(), partialFrom = new Map<string, number>();
   const ensure = (pid: string): number[] => {
     let a = prefix.get(pid);
     if (!a) { a = new Array(Math.max(1, numRounds)).fill(0); prefix.set(pid, a); }
     return a;
   };
+  const from = (first: Map<string, number>, pid: string, round: number): void => {
+    if (round < (first.get(pid) ?? Infinity)) first.set(pid, round);
+  };
   for (const m of Object.values(s.matches)) {
-    const { count } = countsTime(m);
-    if (!count || m.durationSec == null) continue;
+    const { count, provisional } = countsTime(m);
+    if (!count) continue;
     if (m.roundIndex < 0 || m.roundIndex >= numRounds) continue;
     for (const side of ["p1", "p2"] as const) {
       const pid = m[side];
-      if (pid) ensure(pid)[m.roundIndex] += m.durationSec; // ≤ 1 match per player per round
+      if (!pid) continue;
+      if (m.durationSec != null) ensure(pid)[m.roundIndex] += m.durationSec; // ≤ 1 match per player per round
+      // the same three cases timeOnCourt tells apart, kept per round
+      if (provisional) from(provisionalFrom, pid, m.roundIndex);
+      else if (m.durationSec == null) from(partialFrom, pid, m.roundIndex);
     }
   }
   let max = 1;
@@ -92,12 +110,15 @@ export function cumulativeOnCourt(s: Snapshot): CumulativeTime {
     for (let r = 1; r < arr.length; r++) arr[r] += arr[r - 1]; // in-place prefix sum
     if (arr[arr.length - 1] > max) max = arr[arr.length - 1];
   }
+  // a ring past the last round (the centre, which the champion holds) reads as the final
+  const clamp = (round: number): number => Math.max(0, Math.min(round, numRounds - 1));
+  const at = (pid: string, r: number): number => prefix.get(pid)?.[r] ?? 0; // before the first round: nothing
   return {
-    through: (pid, round) => {
-      const arr = prefix.get(pid);
-      if (!arr) return 0;
-      return arr[Math.max(0, Math.min(round, arr.length - 1))];
-    },
+    through: (pid, round) => at(pid, clamp(round)),
+    // one round's own seconds are the step between two sums
+    inRound: (pid, round) => at(pid, clamp(round)) - at(pid, clamp(round) - 1),
+    provisional: (pid, round) => (provisionalFrom.get(pid) ?? Infinity) <= round,
+    partial: (pid, round) => (partialFrom.get(pid) ?? Infinity) <= round,
     max,
   };
 }
@@ -122,6 +143,8 @@ export function eliminatedSet(s: Snapshot): Set<string> {
 }
 
 export type SeedSort = "seed" | "elo";
+/** What the Court time lens shows: each player's time summed so far, or the length of each single match. */
+export type TimeMode = "total" | "match";
 
 export interface SeedRow {
   rank: number;           // the badge number: seed# (seed sort) or ELO position 1..32 (elo sort)
@@ -238,4 +261,28 @@ export function timeLeaderboard(s: Snapshot, time: Map<string, PlayerTime>, limi
     })
     .sort((a, b) => b.sec - a.sec)
     .slice(0, limit);
+}
+
+export interface LongMatchRow {
+  matchId: string;
+  roundIndex: number;
+  /** The two family names, in the draw's order (player 1, player 2). */
+  names: [string, string];
+  sec: number;
+  provisional: boolean;
+}
+
+/** The draw's longest matches, longest first: every match played (to its end or to a retirement) whose
+ *  duration is on record. A walkover has no time, a match in play has no final one, and a match the sources
+ *  didn't time can't be placed, so none of those is listed. */
+export function longestMatches(s: Snapshot, limit = 10): LongMatchRow[] {
+  const name = (id: string | null): string => surnameOf(s, id) || id || "";
+  return Object.values(s.matches)
+    .filter((m) => isPlayed(m.status) && m.durationSec != null && m.durationSec > 0)
+    .sort((a, b) => b.durationSec! - a.durationSec! || b.roundIndex - a.roundIndex || a.slot - b.slot)
+    .slice(0, limit)
+    .map((m) => ({
+      matchId: m.id, roundIndex: m.roundIndex, names: [name(m.p1), name(m.p2)],
+      sec: m.durationSec!, provisional: m.durationProvisional,
+    }));
 }

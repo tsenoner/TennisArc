@@ -167,3 +167,30 @@ describe("while there is no draw to show", () => {
     expect(regions.chart).toContain('<button class="btn retry" data-action="retry">Try again</button>');
   });
 });
+
+describe("court time on the page", () => {
+  const text = (html: string): string => html.replace(/<[^>]*>/g, "");
+  it("the match card gets the draw's court time: through a played match, before one still to come", () => {
+    const snap = makeSyntheticSnapshot({ tour: "ATP", drawSize: 16, seed: 3, completedRounds: 1 });
+    const card = (matchId: string): string =>
+      text(renderView({ ...stateFor(snap, "live"), selected: { matchId, nodeId: "" } }, snap, NOW, 700).regions.card);
+    expect(card("0-0")).toMatch(/On court so far: \S+ [\dhm\u00a0]+ · \S+ [\dhm\u00a0]+/);
+    expect(card("1-0")).toMatch(/On court before this match: \S+ [\dhm\u00a0]+ · \S+ [\dhm\u00a0]+/);
+    expect(card("2-0")).not.toContain("On court"); // nobody is in it yet
+  });
+  it("one match at a time: the key, the list and the wheel's colours all follow the mode", () => {
+    const snap = makeSyntheticSnapshot({ tour: "ATP", drawSize: 16, seed: 3 });
+    const page = (timeMode: AppState["timeMode"]) => renderView({ ...stateFor(snap, "complete"), timeMode }, snap, NOW, 700).regions;
+    const [total, match] = [page("total"), page("match")];
+    expect(total.list).toContain("Hours on court so far");
+    expect(total.list).toContain("Most time on court</h2>");
+    expect(match.list).toContain("Length of each match");
+    expect(match.list).toContain("Longest matches</h2>");
+    expect(match.list).not.toContain("Most time on court");
+    expect(match.chart).not.toBe(total.chart);
+    // under another lens the mode changes nothing
+    const seeds = (timeMode: AppState["timeMode"]) =>
+      renderView({ ...stateFor(snap, "complete"), colorDim: "seed", timeMode }, snap, NOW, 700).regions;
+    expect(seeds("match")).toEqual(seeds("total"));
+  });
+});
