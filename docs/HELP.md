@@ -67,8 +67,24 @@ suspended one, and a **time** written on an arc is when that match is due to sta
 and beating a strong opponent moves it far more than beating a weak one. Newcomers start
 in the low 1200s; the all-time greats peak above 2500.
 
-TennisArc reproduces [Tennis Abstract's Elo](https://www.tennisabstract.com/blog/2019/12/03/an-introduction-to-tennis-elo/).
-After each match, a player's rating updates by:
+The ratings TennisArc shows are **from before the tournament, and stay as they are until it
+is over**. They are never updated match by match, so a player's number is the same in the
+final as in the first round:
+
+- **The tournament in progress** shows [Tennis Abstract's](https://tennisabstract.com/) own
+  weekly ratings. They follow its board until the first match begins and are then frozen for
+  the whole tournament.
+- **Past tournaments** show our own replay of every tour match, stopped before the first
+  round. A tournament that ended recently keeps Tennis Abstract's ratings until the replay
+  has caught up with it.
+
+The **Elo** list under **Seeds** says which of the two you are looking at, and the day the
+ratings are from. Where that day is after the tournament began, the ratings were read from
+Tennis Abstract while it was being played — as they were before TennisArc froze them — and can
+include its results, until our replay replaces them.
+
+Our replay reproduces [Tennis Abstract's Elo](https://www.tennisabstract.com/blog/2019/12/03/an-introduction-to-tennis-elo/).
+In it, each match moves a player's rating by:
 
 ```
 expected = 1 / (1 + 10^((opponentElo - myElo) / 400))
@@ -85,7 +101,7 @@ surfaceElo = 0.5 * overallElo + 0.5 * (rating built from that surface only)
 
 That's why a clay specialist's "Clay ELO" can sit well above their hard-court number.
 
-→ Live ratings: [ATP board](https://tennisabstract.com/reports/atp_elo_ratings.html) ·
+→ Tennis Abstract's current ratings: [ATP board](https://tennisabstract.com/reports/atp_elo_ratings.html) ·
 [WTA board](https://tennisabstract.com/reports/wta_elo_ratings.html)
 
 ## Win probability
