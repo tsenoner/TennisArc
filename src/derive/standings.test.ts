@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { buildSunburst, type SunNode } from "./bracket";
 import { matchInsight } from "./insight";
-import { countryBreakdown, countsTime, cumulativeOnCourt, eloRank, seedProgress, timeLeaderboard, timeOnCourt } from "./standings";
+import { countryBreakdown, countsTime, cumulativeOnCourt, eloRank, longestMatches, seedProgress, timeLeaderboard, timeOnCourt } from "./standings";
 import { player } from "../fixtures/entities";
 import { makeSyntheticSnapshot } from "../fixtures/synthetic";
 
@@ -178,6 +178,57 @@ describe("cumulativeOnCourt", () => {
   it("returns 0 for an unknown player", () => {
     const s = makeSyntheticSnapshot({ tour: "ATP", drawSize: 8, seed: 1 });
     expect(cumulativeOnCourt(s).through("nobody", 0)).toBe(0);
+  });
+  it("gives the one match of a round as well: the step the running total took there", () => {
+    const s = makeSyntheticSnapshot({ tour: "ATP", drawSize: 8, seed: 3 });
+    const cum = cumulativeOnCourt(s);
+    const champ = s.matches["2-0"][s.matches["2-0"].winner!]!;
+    for (let r = 0; r < 3; r++) {
+      const played = Object.values(s.matches).find((m) => m.roundIndex === r && (m.p1 === champ || m.p2 === champ))!;
+      expect(cum.inRound(champ, r)).toBe(played.durationSec);
+      expect(cum.inRound(champ, r)).toBe(cum.through(champ, r) - (r ? cum.through(champ, r - 1) : 0));
+    }
+    expect(cum.inRound(champ, 99)).toBe(s.matches["2-0"].durationSec); // past the last round: the final
+    // a first-round loser played nothing later, and a walkover has no time
+    const out = s.matches["0-0"][s.matches["0-0"].winner === "p1" ? "p2" : "p1"]!;
+    expect(cum.inRound(out, 1)).toBe(0);
+    s.matches["0-0"] = { ...s.matches["0-0"], status: "walkover" };
+    expect(cumulativeOnCourt(s).inRound(out, 0)).toBe(0);
+    expect(cumulativeOnCourt(s).inRound("nobody", 0)).toBe(0);
+  });
+});
+
+describe("longestMatches", () => {
+  const s = () => makeSyntheticSnapshot({ tour: "ATP", drawSize: 16, seed: 4 });
+  it("lists the matches played, longest first, ten at most, each with its round and its two family names", () => {
+    const snap = s(), rows = longestMatches(snap);
+    const all = Object.values(snap.matches).sort((a, b) => b.durationSec! - a.durationSec!);
+    expect(rows).toHaveLength(10);
+    expect(rows.map((r) => r.sec)).toEqual(all.slice(0, 10).map((m) => m.durationSec));
+    const top = snap.matches[rows[0].matchId];
+    expect(rows[0]).toEqual({
+      matchId: top.id, roundIndex: top.roundIndex, sec: top.durationSec, provisional: false,
+      names: [snap.players[top.p1!].name.split(" ").pop(), snap.players[top.p2!].name.split(" ").pop()],
+    });
+    expect(longestMatches(snap, 3)).toHaveLength(3);
+  });
+  it("leaves out a walkover, a match with no time on record, and one not over", () => {
+    const snap = s(), [a, b, c] = longestMatches(snap).map((r) => r.matchId);
+    snap.matches[a] = { ...snap.matches[a], status: "walkover" };
+    snap.matches[b] = { ...snap.matches[b], durationSec: null };
+    snap.matches[c] = { ...snap.matches[c], status: "live", winner: null };
+    const ids = longestMatches(snap, 99).map((r) => r.matchId);
+    expect(ids).toHaveLength(Object.keys(snap.matches).length - 3);
+    for (const id of [a, b, c]) expect(ids).not.toContain(id);
+  });
+  it("keeps a retirement, and carries an estimate's mark", () => {
+    const snap = s(), [a, b] = longestMatches(snap).map((r) => r.matchId);
+    snap.matches[a] = { ...snap.matches[a], status: "retired" };
+    snap.matches[b] = { ...snap.matches[b], durationProvisional: true };
+    expect(longestMatches(snap).slice(0, 2)).toMatchObject([{ matchId: a, provisional: false }, { matchId: b, provisional: true }]);
+  });
+  it("is empty for a draw nobody has played in", () => {
+    expect(longestMatches(makeSyntheticSnapshot({ tour: "ATP", drawSize: 8, seed: 1, completedRounds: 0 }))).toEqual([]);
   });
 });
 
