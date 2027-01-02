@@ -1,8 +1,9 @@
-import { describe, it, expect, vi, afterEach } from "vitest";
+import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
 import handler from "../api/pbp";
 import { fakeRes } from "./api-helpers";
 import { BETWEEN_GAMES } from "./flashscore-mhs.sample";
 
+beforeEach(() => { vi.spyOn(console, "error").mockImplementation(() => {}); });
 afterEach(() => vi.restoreAllMocks());
 
 describe("/api/pbp handler", () => {

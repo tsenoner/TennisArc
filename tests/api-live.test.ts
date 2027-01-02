@@ -17,23 +17,40 @@ describe("/api/live handler", () => {
     expect((res.body as any).matches.map((m: any) => m.id)).toEqual(["aaa1", "aaa2", "aaa3", "aaa4"]);
     expect(res.headers["Cache-Control"]).toContain("s-maxage=10");
   });
-  it("400s when params are missing", async () => {
-    const res = fakeRes();
-    await handler({ query: {} }, res);
-    expect(res.statusCode).toBe(400);
+  it("400s on a missing or malformed tour or slam, without asking upstream", async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    for (const query of [{}, { tour: "atp" }, { tour: "itf", slam: "wimbledon" }, { tour: "atp", slam: "Wimbledon&x=1" }, { tour: "atp", slam: "a".repeat(41) }]) {
+      const res = fakeRes();
+      await handler({ query }, res);
+      expect(res.statusCode, JSON.stringify(query)).toBe(400);
+    }
+    expect(fetchMock).not.toHaveBeenCalled();
   });
-  it("fails soft to empty matches on upstream 401", async () => {
-    vi.stubGlobal("fetch", vi.fn(async () => ({ ok: false, status: 401, text: async () => "" })));
+  it.each([
+    ["the token is refused", async () => ({ ok: false, status: 401, text: async () => "" }), 401],
+    ["the network fails", async () => { throw new Error("network"); }, "error"],
+    ["an error page comes as 200", async () => ({ ok: true, status: 200, text: async () => "<html>Sorry</html>" }), "error"],
+  ])("says so, and logs it, when %s", async (_, fetched, upstream) => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.stubGlobal("fetch", vi.fn(fetched));
     const res = fakeRes();
     await handler({ query: { tour: "atp", slam: "wimbledon" } }, res);
     expect(res.statusCode).toBe(200);
-    expect((res.body as any).matches).toEqual([]);
+    expect(res.body).toEqual({ matches: [], upstream });
+    expect(res.headers["Cache-Control"]).toBe("public, s-maxage=10");
+    expect(logged).toHaveBeenCalledOnce();
   });
-  it("fails soft on a thrown fetch", async () => {
-    vi.stubGlobal("fetch", vi.fn(async () => { throw new Error("network"); }));
+  it("names no failure when the feed has no match of this draw", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, status: 200, text: async () => "SA÷2¬~" })));
     const res = fakeRes();
-    await handler({ query: { tour: "wta", slam: "wimbledon" } }, res);
-    expect(res.statusCode).toBe(200);
-    expect((res.body as any).matches).toEqual([]);
+    await handler({ query: { tour: "atp", slam: "wimbledon" } }, res);
+    expect(res.body).toEqual({ matches: [] });
+  });
+  it("gives the feed a few seconds, not for ever", async () => {
+    const fetchMock = vi.fn(async (_url: string, _init: RequestInit) => ({ ok: true, status: 200, text: async () => feed }));
+    vi.stubGlobal("fetch", fetchMock);
+    await handler({ query: { tour: "atp", slam: "wimbledon" } }, fakeRes());
+    expect(fetchMock.mock.calls[0][1].signal).toBeInstanceOf(AbortSignal);
   });
 });

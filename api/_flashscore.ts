@@ -9,9 +9,32 @@ const FEED_HOST = "https://global.flashscore.ninja/2/x/feed";
 const X_FSIGN = "SW9D1eZo";
 const UA = "TennisArc/1.0 (+https://tennisarc.vercel.app)";
 
-/** Fetch one feed by code with the standard auth headers. */
-export const fetchFeed = (code: string): Promise<Response> =>
-  fetch(`${FEED_HOST}/${code}`, { headers: { "x-fsign": X_FSIGN, "user-agent": UA } });
+/** How long a feed may take. The client asks again every 15 s, so an answer later than this helps nobody. */
+const FEED_TIMEOUT_MS = 4000;
+
+/** A feed's text, or why there is none: the HTTP status it answered (401 once X_FSIGN has rotated), or
+ *  "error" for a network failure, a timeout, or an answer that is not a feed. */
+export type Feed = { body: string } | { upstream: number | "error" };
+
+/** Fetch one feed by code with the standard auth headers. Never throws; a failure is logged, because the
+ *  functions answer 200 all the same and nothing else would say that the source is gone. */
+export async function readFeed(code: string): Promise<Feed> {
+  const failed = (upstream: number | "error", why: string): Feed => {
+    console.error(`flashscore ${code}: ${why}`);
+    return { upstream };
+  };
+  try {
+    const r = await fetch(`${FEED_HOST}/${code}`, {
+      headers: { "x-fsign": X_FSIGN, "user-agent": UA }, signal: AbortSignal.timeout(FEED_TIMEOUT_MS),
+    });
+    if (!r.ok) return failed(r.status, `HTTP ${r.status}`);
+    const body = await r.text();
+    // every record of a feed is written KEY÷value; an error page sent as 200 has none
+    return !body || body.includes("÷") ? { body } : failed("error", "the answer is not a feed");
+  } catch (err) {
+    return failed("error", err instanceof Error ? err.message : String(err));
+  }
+}
 
 const num = (v: string): number => { const n = Number(v); return Number.isFinite(n) ? n : 0; };
 
