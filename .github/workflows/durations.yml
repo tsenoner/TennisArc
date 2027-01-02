@@ -31,4 +31,7 @@ jobs:
       # authenticates via actions/checkout's persist-credentials extraheader (URL-scoped, so it is
       # inherited by the git worktree the script publishes from). This is owner-repo only — a fork's
       # GITHUB_TOKEN can't push to tsenoner/TennisArc, so the scheduled job there would 403.
-      - run: SKIP_INGEST=1 scripts/publish-data.sh
+      # SKIP_TOUR=1: the tour events (step 2.5) are built by ONE runner, the residential one, which keeps
+      # the season files cached. This job has no cache, and two runners holding different copies of a
+      # season file would rewrite each other's snapshots; here they are only carried forward.
+      - run: SKIP_INGEST=1 SKIP_TOUR=1 scripts/publish-data.sh

@@ -1,3 +1,4 @@
+import { iocToIso3 } from "./ioc";
 import { tierOf, type Player, type QualifyingMatch, type QualifyingSide, type SetScore, type Snapshot } from "../src/model";
 import { TOURNEY, fullKey, nameTokens, sigKey } from "../src/names";
 import { MAX_SANE_SEC } from "./durations";
@@ -9,22 +10,6 @@ import { qualifyingField } from "../src/derive/qualifying";
 // event plays two rounds, Q1 and Q2.
 // Neither source may be redistributed raw, so the files are read and never stored in the repo or published;
 // what is written into a snapshot is the derived list of results.
-
-/** The files write a country as the Olympic movement does, the draw as ISO 3166 does (SofaScore's alpha-3).
- *  These are the codes that differ, among the nations that play tour-level qualifying. */
-const IOC_TO_ISO3: Record<string, string> = {
-  ALG: "DZA", BAH: "BHS", BAR: "BRB", BUL: "BGR", CHI: "CHL", CRC: "CRI", CRO: "HRV", DEN: "DNK", ESA: "SLV",
-  GER: "DEU", GRE: "GRC", GUA: "GTM", HAI: "HTI", INA: "IDN", IRI: "IRN", KSA: "SAU", LAT: "LVA", LIB: "LBN",
-  MAS: "MYS", MON: "MCO", NED: "NLD", NGR: "NGA", PAR: "PRY", PHI: "PHL", POR: "PRT", PUR: "PRI", RSA: "ZAF",
-  SLO: "SVN", SUI: "CHE", TPE: "TWN", URU: "URY", VIE: "VNM", ZIM: "ZWE",
-};
-/** An IOC country code as ISO alpha-3; a code that is the same in both, or unknown, comes back as written.
- *  The tour-events ingest (#246) has this function, with a fuller table, as `iocToIso3` in ingest/ioc.ts:
- *  once that is on main, this and the table above give way to `import { iocToIso3 } from "./ioc"`. */
-const iocToIso3 = (ioc: string): string => {
-  const code = ioc.trim().toUpperCase();
-  return IOC_TO_ISO3[code] ?? code;
-};
 
 /** A qualifying row of a season file, as the file has it. */
 export interface QualifyingRow {
