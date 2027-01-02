@@ -70,9 +70,18 @@ export async function cachedCsv(
 export const builtFromResults = (snap: Snapshot): boolean =>
   snap.tournament.drawOrder === "rebuilt" && snap.tournament.sofaUniqueTournamentId === 0;
 
-/** The same snapshot but for its stamp and its qualifying: what decides whether a rebuilt event is worth
- *  writing again. The qualifying is not this builder's (the qualifying pass writes it onto the file later
- *  in the same cycle), so its presence is no difference, and a rewrite keeps it. */
+/** What the qualifying pass put on the file at `existing`, carried onto a rebuilt event: the qualifying, and
+ *  the entry marks it proves where the result rows give a player none. That pass runs later in the same
+ *  cycle, so without this every cycle would take both off and put them back. */
+function withQualifying(snap: Snapshot, existing: Snapshot | null): Snapshot {
+  if (!existing?.qualifying) return snap;
+  const players = Object.fromEntries(Object.entries(snap.players).map(([id, p]) =>
+    [id, { ...p, entry: p.entry ?? existing.players[id]?.entry ?? null }]));
+  return { ...snap, players, qualifying: existing.qualifying };
+}
+
+/** The same snapshot but for its stamp: what decides whether a rebuilt event is worth writing again. The
+ *  qualifying is left out because it sits elsewhere in the file, and `withQualifying` made it the same. */
 const sameContent = (a: Snapshot, b: Snapshot): boolean => {
   const own = (s: Snapshot): string => JSON.stringify({ ...s, generatedAt: "", qualifying: undefined });
   return own(a) === own(b);
@@ -85,10 +94,10 @@ export type WriteOutcome = "written" | "unchanged" | "foreign" | "slam";
  * built from results (whatever wrote it knows the real draw); or it already says the same thing, in
  * which case the old stamp stays and the published tree does not change.
  */
-export async function writeEvent(snap: Snapshot, stampIso: string, dir = DATA_DIR): Promise<WriteOutcome> {
-  const { slam, year } = snap.tournament;
+export async function writeEvent(built: Snapshot, stampIso: string, dir = DATA_DIR): Promise<WriteOutcome> {
+  const { slam, year } = built.tournament;
   if (isSlam(slam)) return "slam";
-  const file = snapshotPath(snap.tour, year, slam);
+  const file = snapshotPath(built.tour, year, slam);
   let existing: Snapshot | null;
   try {
     existing = await readSnapshot(file, dir);
@@ -96,11 +105,10 @@ export async function writeEvent(snap: Snapshot, stampIso: string, dir = DATA_DI
     if ((err as NodeJS.ErrnoException).code !== "ENOENT") return "foreign"; // unreadable: not ours to overwrite
     existing = null;
   }
-  if (existing) {
-    if (!builtFromResults(existing)) return "foreign"; // only what this builder wrote is its to replace
-    if (sameContent(existing, snap)) return "unchanged";
-  }
-  await writeSnapshot(file, { ...snap, generatedAt: stampIso, ...(existing?.qualifying && { qualifying: existing.qualifying }) }, dir);
+  if (existing && !builtFromResults(existing)) return "foreign"; // only what this builder wrote is its to replace
+  const snap = withQualifying(built, existing);
+  if (existing && sameContent(existing, snap)) return "unchanged";
+  await writeSnapshot(file, { ...snap, generatedAt: stampIso }, dir);
   return "written";
 }
 

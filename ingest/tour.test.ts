@@ -114,15 +114,17 @@ describe("writeEvent", () => {
     expect((await readSnapshot(file, dir)).generatedAt).toBe("2027-01-03T00:00:00.000Z");
   });
 
-  it("leaves the qualifying another pass wrote onto its file alone: no rewrite for it, and kept through one", async () => {
+  it("leaves what the qualifying pass wrote onto its file alone: no rewrite for it, and kept through one", async () => {
     await writeEvent(built(), STAMP, dir);
-    const withQualifying = { ...(await readSnapshot(file, dir)), qualifying: [] };
+    const first = await readSnapshot(file, dir);
+    const [id] = Object.keys(first.players);
+    const withQualifying: Snapshot = { ...first, players: { ...first.players, [id]: { ...first.players[id], entry: "Q" } }, qualifying: [] };
     await writeSnap(dir, 2026, "atp-testville.json", withQualifying);
     expect(await writeEvent(built(), "2027-01-03T00:00:00.000Z", dir)).toBe("unchanged");
     expect(await readSnapshot(file, dir)).toEqual(withQualifying);
     const corrected = buildBracket(event([row("F", a, b, { score: "7-5 6-4" })])).snapshot;
     expect(await writeEvent(corrected, "2027-01-04T00:00:00.000Z", dir)).toBe("written");
-    expect(await readSnapshot(file, dir)).toMatchObject({ generatedAt: "2027-01-04T00:00:00.000Z", qualifying: [] });
+    expect(await readSnapshot(file, dir)).toMatchObject({ generatedAt: "2027-01-04T00:00:00.000Z", qualifying: [], players: { [id]: { entry: "Q" } } });
   });
 
   it("never replaces a snapshot it did not build", async () => {
