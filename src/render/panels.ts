@@ -1,10 +1,11 @@
 // The list beside the wheel: what a live draw has on (or who won a finished one), then the three lens lists:
-// most time on court, seeds, nations. A player row pins that player; a match row opens that match.
+// court time (most time on court, or the longest matches), seeds, nations. A player row pins that player; a
+// match row opens that match.
 import { roundAbbrev } from "../derive/bracket";
 import { OPEN_SLOT, scoreLine } from "../derive/insight";
 import { formatBirthday, surname } from "../derive/player";
 import { scheduledInfo, slotWords } from "../derive/schedule";
-import type { LeaderRow, NationRow, SeedProgress } from "../derive/standings";
+import type { LeaderRow, LongMatchRow, NationRow, SeedProgress, TimeMode } from "../derive/standings";
 import {
   isUndecidedInPlay, isUpcoming, otherSide, setTiebreak, setWinner, winnerId,
   type EloMeta, type Match, type Round, type SetScore, type Side, type Snapshot,
@@ -107,36 +108,54 @@ const playerRow = (id: string, cls: string, pinned: string | null): string =>
   `class="${cls}${pinned === id ? " row-pinned" : ""}" data-action="player" data-player="${escapeHtml(id)}" ` +
   `data-occupant="${escapeHtml(id)}" aria-pressed="${pinned === id}"`;
 
-export function renderLeaderboard(rows: LeaderRow[], pinned: string | null): string {
-  // Fewer than 3 fully-covered players means the source has no real duration data for this event —
-  // a 1-2 row "leaderboard" misleads more than it informs, so say so instead of ranking them.
-  const sparse = rows.length < 3;
+/** The court-time lens's own switch, heading its list as Seed | Elo heads the seeds: what the colours
+ *  count (each player's time summed so far, or the length of each single match) and which list follows. */
+const timeToggle = (mode: TimeMode): string =>
+  `<div class="seg wide" role="group" aria-label="Court time shows">` +
+  segBtn("time-mode", "mode", "total", "Total so far", mode === "total") +
+  segBtn("time-mode", "mode", "match", "This match", mode === "match") +
+  `</div>`;
+
+/** Either court-time list: the switch, the heading, then a row per entry (rank, who, a bar as long as its
+ *  share of the longest, the time). `open` is a row's button attributes, `who` what it says of whom.
+ *  Fewer than 3 rows means the source has no real duration data for this event: a list of one or two is
+ *  no ranking and misleads more than it informs, so the panel says so instead. */
+function timePanel<R extends { sec: number; provisional: boolean }>(
+  mode: TimeMode, title: string, rows: R[], open: (r: R) => string, who: (r: R) => string,
+): string {
   const max = Math.max(1, ...rows.map((r) => r.sec));
-  const items = sparse
-    ? ""
-    : rows
-        .map((r, i) => {
-          const w = Math.round((r.sec / max) * 100);
-          return (
-            `<li><button ${playerRow(r.playerId, "row lb-row", pinned)}>` +
-            `<span class="rank">${i + 1}</span>` +
-            `<span class="row-who">${flagImg(r.country, 11, r.country)}${fitName(r.name, r.short)}` +
-            `</span>` +
-            `<span class="bar" aria-hidden="true"><i style="width:${w}%"></i></span>` +
-            // the digits and the star each in an element of its own: a place each, and a box each to measure
-            `<span class="lb-time"><span class="lb-dur">${formatDuration(r.sec)}</span>${r.provisional ? `<span class="lb-est">*</span>` : ""}</span>` +
-            `</button></li>`
-          );
-        })
-        .join("");
+  const items = rows.map((r, i) =>
+    `<li><button ${open(r)}>` +
+    `<span class="rank">${i + 1}</span>` +
+    `<span class="row-who">${who(r)}</span>` +
+    `<span class="bar" aria-hidden="true"><i style="width:${Math.round((r.sec / max) * 100)}%"></i></span>` +
+    // the digits and the star each in an element of its own: a place each, and a box each to measure
+    `<span class="lb-time"><span class="lb-dur">${formatDuration(r.sec)}</span>${r.provisional ? `<span class="lb-est">*</span>` : ""}</span>` +
+    `</button></li>`).join("");
   return (
-    `<section class="panel leaderboard"><h2>Most time on court</h2>` +
-    (sparse
-      ? `<div class="panel-empty">No match times for this draw yet</div>`
-      : `<ol>${items}</ol>`) +
+    `<section class="panel leaderboard">${timeToggle(mode)}<h2>${title}</h2>` +
+    (rows.length < 3 ? `<div class="panel-empty">No match times for this draw yet</div>` : `<ol>${items}</ol>`) +
     `</section>`
   );
 }
+
+export const renderLeaderboard = (rows: LeaderRow[], pinned: string | null): string =>
+  timePanel("total", "Most time on court", rows,
+    (r) => playerRow(r.playerId, "row lb-row", pinned),
+    (r) => flagImg(r.country, 11, r.country) + fitName(r.name, r.short));
+
+/** The court-time lens with "This match" picked: the draw's longest matches, a row each that opens the
+ *  match, with the round after the two names. The row would read out as two names and a letter, so the
+ *  button says it in a sentence, as "On court now" does. */
+export const renderLongestMatches = (rows: LongMatchRow[], rounds: Round[]): string =>
+  timePanel("match", "Longest matches", rows,
+    (r) => {
+      const label = `${rounds[r.roundIndex]?.name ?? "Match"}: ${r.names.join(" against ")}, ` +
+        `${r.provisional ? "about " : ""}${formatDuration(r.sec)}`;
+      return `class="row lb-row lm-row" data-action="open-match" data-match="${escapeHtml(r.matchId)}" aria-label="${escapeHtml(label)}"`;
+    },
+    (r) => `<span class="lm-names">${escapeHtml(r.names.join(" – "))}</span>` +
+      `<span class="lm-rd">${escapeHtml(roundAbbrev(r.roundIndex, rounds))}</span>`);
 
 /** Whose ratings the Elo list ranks by and the day they are from: a rating with no date reads as one that
  *  follows the matches on the wheel, and ours never does. */

@@ -1,7 +1,7 @@
 import type { Snapshot, Tour } from "./model";
 import type { Theme } from "./theme";
 import { nationOf } from "./derive/player";
-import { cumulativeOnCourt, eloRank, type SeedSort } from "./derive/standings";
+import { cumulativeOnCourt, eloRank, type SeedSort, type TimeMode } from "./derive/standings";
 
 export type ColorDim = "time" | "seed" | "country";
 export const COLOR_DIMS: ColorDim[] = ["time", "seed", "country"];
@@ -25,13 +25,26 @@ export const TIME_STEPS = {
  *  colour means the same hours in every draw of a tour; per tour, because women play best of three and
  *  the men's bands would leave most of their draw in the lowest step. The key prints the hours. */
 export const TIME_BANDS: Record<Tour, readonly number[]> = { ATP: [3, 6, 10, 15], WTA: [2, 4, 6, 9] };
+/** The same five steps when the lens shows the length of each single match (TimeMode "match"): the hour
+ *  at which each further step starts. One match is a fraction of a tournament's hours, so on the bands
+ *  above every arc would sit in the lowest step; per tour for the same reason as there. */
+export const MATCH_TIME_BANDS: Record<Tour, readonly number[]> = { ATP: [1.5, 2.5, 3.5, 4.5], WTA: [1, 1.5, 2, 2.5] };
+const timeBands = (tour: Tour, mode: TimeMode): readonly number[] => (mode === "match" ? MATCH_TIME_BANDS : TIME_BANDS)[tour];
 /** Which of the five steps a court time falls in, 0 (least) to 4. */
-export const timeStep = (sec: number, tour: Tour): number =>
-  TIME_BANDS[tour].filter((hours) => sec >= hours * 3600).length;
-/** The five steps in words, least to most: "under 3h", "3 to 6h", … "15h+". */
-export function timeBandLabels(tour: Tour): string[] {
-  const b = TIME_BANDS[tour];
-  return [`under ${b[0]}h`, ...b.slice(1).map((to, i) => `${b[i]} to ${to}h`), `${b[b.length - 1]}h+`];
+export const timeStep = (sec: number, tour: Tour, mode: TimeMode = "total"): number =>
+  timeBands(tour, mode).filter((hours) => sec >= hours * 3600).length;
+/** Hours as the lists write a time: "3h", "1h30". */
+const clock = (hours: number): string => {
+  const min = Math.round(hours * 60);
+  return `${Math.floor(min / 60)}h${min % 60 ? String(min % 60).padStart(2, "0") : ""}`;
+};
+/** The five steps in words, least to most: "under 3h", "3 to 6h", … "15h+"; where a band starts on a half
+ *  hour both ends are written out: "under 1h30", "1h30 to 2h30", … "4h30+". */
+export function timeBandLabels(tour: Tour, mode: TimeMode = "total"): string[] {
+  const b = timeBands(tour, mode);
+  const whole = b.every(Number.isInteger);
+  const range = (from: number, to: number): string => (whole ? `${from} to ${to}h` : `${clock(from)} to ${clock(to)}`);
+  return [`under ${clock(b[0])}`, ...b.slice(1).map((to, i) => range(b[i], to)), `${clock(b[b.length - 1])}+`];
 }
 
 /** Seeds: four fixed steps of one violet family (a different hue from the clay of court time, so the two
@@ -105,7 +118,9 @@ const inPlay = (a: ArcColorInput): boolean => !!(a.live || a.suspended);
 /** Nothing decided to colour yet: an unknown occupant, or a projection that isn't in play. */
 const undecided = (a: ArcColorInput): boolean => !a.occupant || (a.projected && !inPlay(a));
 
-export function colorScale(dim: ColorDim, s: Snapshot, selectedCountry?: string, seedSort: SeedSort = "seed", theme: Theme = "dark"): ColorFn {
+export function colorScale(
+  dim: ColorDim, s: Snapshot, selectedCountry?: string, seedSort: SeedSort = "seed", theme: Theme = "dark", timeMode: TimeMode = "total",
+): ColorFn {
   const neutral = NEUTRAL[theme];
   // Pending arcs are neutral scaffold in every lens, so `paint` only ever sees a non-null occupant.
   const lens = (paint: (a: ArcColorInput) => string, pending = undecided): ColorFn => {
@@ -117,16 +132,23 @@ export function colorScale(dim: ColorDim, s: Snapshot, selectedCountry?: string,
     // Each arc is coloured by its occupant's cumulative court time *through that ring's round* —
     // the outer ring (R128) is their first match and the hours build inward — rather than one
     // flat per-player total. Ring → round: the outer leaf ring is round 0, the centre the final.
+    // "match" mode reads the same ring as the one match its occupant played in that round: the match the
+    // arc stands for. Same steps, its own bands (MATCH_TIME_BANDS).
     const cum = cumulativeOnCourt(s);
     const steps = TIME_STEPS[theme];
+    // A match in play hatches the arc its winner will hold, a ring further in than the two who are playing
+    // it, and that ring's own match is still to come. So in "match" mode the hatched arc reads the round
+    // being played: the running length of the match it is drawn for, the same step as its two players'.
+    const byMatch = timeMode === "match";
+    const read = byMatch ? cum.inRound : cum.through;
     const courtTime = (a: ArcColorInput): number =>
-      cum.through(a.occupant!, s.rounds.length - a.depth);
+      read(a.occupant!, s.rounds.length - a.depth - (byMatch && inPlay(a) ? 1 : 0));
     // Time is a measured fact, so this lens also holds back a DECIDED occupant still on zero minutes
     // (a walkover advance, or the unplayed entrant leaves of round 0): they read as the NEUTRAL grey,
     // never the lowest step — that is a real low value, and painting the unplayed half with it makes
     // it look like a dead zone. An in-play match keeps its step even at zero recorded time: it is
     // real, current play that simply has no duration logged yet.
-    return lens((a) => steps[timeStep(courtTime(a), s.tour)], (a) => undecided(a) || (!inPlay(a) && courtTime(a) <= 0));
+    return lens((a) => steps[timeStep(courtTime(a), s.tour, timeMode)], (a) => undecided(a) || (!inPlay(a) && courtTime(a) <= 0));
   }
   if (dim === "seed") {
     // Both sub-modes read a 1..32 ranking — tournament seed, or strongest-by-surface-ELO — and
