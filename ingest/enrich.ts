@@ -47,6 +47,19 @@ function buildScore(home?: SofaScoreSide, away?: SofaScoreSide): SetScore[] | nu
   return sets.length ? sets : null;
 }
 
+/** How long each of the first `sets` sets took, from the feed's per-set `time.periodN`, or undefined when
+ *  any of them is missing or not a length of time: a row of set times with a hole in it would only be
+ *  guessed at, so a match either has them all or has none. */
+function setSeconds(time: Record<string, number | undefined>, sets: number): number[] | undefined {
+  const out: number[] = [];
+  for (let n = 1; n <= sets; n++) {
+    const sec = time[`period${n}`];
+    if (sec == null || !(sec > 0)) return undefined;
+    out.push(Math.round(sec));
+  }
+  return out.length ? out : undefined;
+}
+
 function allItems(stats: SofaStats): Map<string, StatItem> {
   const list = stats.statistics ?? [];
   const all = list.find((s) => s.period === "ALL") ?? (list.length === 1 ? list[0] : undefined);
@@ -145,6 +158,12 @@ export function enrichMatch(
     provisional = true;
   }
 
+  // The sets' own times are kept only where the match total above is the plain sum of them: the match is
+  // over, that sum was trusted (durationSec is not null), and no set carries a stoppage. A healed total is
+  // an estimate of the whole match and says nothing true about the one set it replaced, so that match
+  // keeps its total and no set times.
+  const setSec = finished && durationSec != null && !suspensionHealed && score ? setSeconds(time, score.length) : undefined;
+
   // Sticky suspension record: currently paused, OR a finished match whose per-set time still carries the
   // suspension-inflated set. Persistence across refreshes is carryForwardSuspended's job (below) — it ORs
   // any prior-refresh flag onto the freshly-normalized match so it survives once SofaScore drops the
@@ -180,6 +199,7 @@ export function enrichMatch(
     ...m, status, winner,
     score,
     durationSec, durationProvisional: provisional, wasSuspended,
+    setSec, // undefined where unknown, which the written snapshot then leaves out
     scheduledStart, scheduledPrecise, scheduledCourt,
     sofaCustomId: ev.customId ?? m.sofaCustomId,
     // A suspended match is paused mid-play, so its /statistics payload is as partial as a live match's —

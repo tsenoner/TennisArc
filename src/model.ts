@@ -123,6 +123,10 @@ export interface Match {
   serving?: "p1" | "p2";
   durationSec: number | null; // Σ per-set seconds (provisional while live)
   durationProvisional: boolean;
+  /** Seconds each set took, in set order, as long as `score`. Kept only where the feed measured every set
+   *  of a match that is over and no stoppage sits inside one (enrichMatch decides that). Absent = unknown:
+   *  every snapshot written before the field existed, and every match the feed times only as a whole. */
+  setSec?: number[];
   /** Sticky: set once a stoppage is observed (live, when SofaScore stops updating the event) or
    *  inferred (a finished match whose per-set time.periodN carries a suspension-inflated set). Persists
    *  across refreshes (carryForwardSuspended) so a finished-but-once-suspended match stays flagged even
