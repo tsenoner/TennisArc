@@ -1,8 +1,10 @@
-import { afterEach, describe, it, expect, vi } from "vitest";
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import {
-  dedupeEloRows, fetchSeason, keepForEloRow, loadEloRows, parseEloMatchesCsv, sortEloRows,
+  cachedSeasons, corpusWarnings, dedupeEloRows, eloCacheDir, fetchSeason, keepForEloRow, loadEloCorpus, loadEloRows,
+  missingEloColumns, parseEloMatchesCsv, seasonFileName, sortEloRows,
   type EloMatchRow, type SeasonReader,
 } from "./elo-rows";
 
@@ -92,39 +94,175 @@ describe("sortEloRows", () => {
   });
 });
 
+const header = "tourney_name,surface,tourney_date,winner_id,loser_id,winner_name,loser_name,round,tourney_level,score";
+const none = (missing = "not published upstream (404)") => ({ csv: null, missing });
+
+/** Two seasons, 2023 and 2024, each with a tour-level file and a qualifying file; nothing before them. */
+const twoSeasons: SeasonReader = async (_tour, year, feed) => {
+  if (year < 2023) return none();
+  return {
+    csv: feed === "main"
+      ? [header, `Open,Hard,${year}0101,1,2,W A,L B,F,A,6-4 6-4`, `Open,Hard,${year}0101,1,3,W A,L C,SF,A,6-4 6-4`].join("\n")
+      : [header, `Open,Hard,${year}0101,3,4,L C,L D,Q1,A,6-4 6-4`, `Open,Hard,${year}0101,5,6,E F,G H,Q1,A,W/O`, `Itf,Clay,${year}0201,7,8,I J,K L,R32,25,6-0 6-0`].join("\n"),
+  };
+};
+
 describe("loadEloRows", () => {
-  const header = "tourney_name,surface,tourney_date,winner_id,loser_id,winner_name,loser_name,round,tourney_level,score";
+  afterEach(() => { vi.restoreAllMocks(); });
 
   it("reads both files of every season and returns the countable rows in play order", async () => {
-    const read = vi.fn<SeasonReader>(async (_tour, year, feed) => {
-      if (year < 2023) return null;
-      return feed === "main"
-        ? [header, `Open,Hard,${year}0101,1,2,W A,L B,F,A,6-4 6-4`, `Open,Hard,${year}0101,1,3,W A,L C,SF,A,6-4 6-4`].join("\n")
-        : [header, `Open,Hard,${year}0101,3,4,L C,L D,Q1,A,6-4 6-4`, `Open,Hard,${year}0101,5,6,E F,G H,Q1,A,W/O`, `Itf,Clay,${year}0201,7,8,I J,K L,R32,25,6-0 6-0`].join("\n");
-    });
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const read = vi.fn<SeasonReader>(twoSeasons);
     const loaded = await loadEloRows("WTA", 2024, read);
     expect(loaded.map((r) => `${r.tourneyDate} ${r.round}`)).toEqual([
       "20230101 Q1", "20230101 SF", "20230101 F", "20240101 Q1", "20240101 SF", "20240101 F",
     ]);
     expect(read).toHaveBeenCalledWith("WTA", 1968, "main");
     expect(read).toHaveBeenLastCalledWith("WTA", 2024, "qual");
+    // The tour-level seasons before 2023 are a hole in the history, and the run says so, once.
+    expect(warn.mock.calls).toEqual([
+      ["WTA corpus: 55 season files not published upstream (404): WTA_1968.csv, WTA_1969.csv, WTA_1970.csv … WTA_2022.csv"],
+    ]);
+  });
+});
+
+describe("loadEloCorpus", () => {
+  it("counts what it read and sets the qualifying files from before coverage apart from real gaps", async () => {
+    const corpus = await loadEloCorpus("WTA", 2024, twoSeasons);
+    expect(corpus.files).toBe(4);
+    expect(corpus.parsed).toBe(10); // before scope: the walkover and the $25K ITF row are still in
+    expect(corpus.rows).toHaveLength(6);
+    expect(corpus.gaps).toHaveLength(110);
+    expect(corpus.gaps.filter((g) => g.preCoverage).map((g) => g.file)).toEqual(
+      Array.from({ length: 55 }, (_, i) => `WTA_qc_${1968 + i}.csv`),
+    );
+  });
+
+  it("warns about a qualifying file that goes missing once the feed has started", async () => {
+    const read: SeasonReader = async (tour, year, feed) =>
+      year === 2024 && feed === "qual" ? none("not in the cache, and the run is offline") : twoSeasons(tour, year, feed);
+    const corpus = await loadEloCorpus("ATP", 2024, read);
+    expect(corpus.gaps.at(-1)).toEqual({ file: "ATP_qc_2024.csv", reason: "not in the cache, and the run is offline", preCoverage: false });
+    expect(corpusWarnings("ATP", corpus)).toContain(
+      "ATP corpus: 1 season file not in the cache, and the run is offline: ATP_qc_2024.csv",
+    );
+  });
+
+  it("reports a file whose header lacks a required column instead of reading it as empty", async () => {
+    const read: SeasonReader = async (tour, year, feed) =>
+      year === 2024 && feed === "main"
+        ? { csv: "tourney_name,surface,tourney_date,winner_name,loser_name,round,tourney_level\nOpen,Hard,20240101,W A,L B,F,A" }
+        : twoSeasons(tour, year, feed);
+    const corpus = await loadEloCorpus("ATP", 2024, read);
+    expect(corpus.files).toBe(3);
+    expect(corpusWarnings("ATP", corpus)).toContain(
+      "ATP corpus: 1 season file unreadable, no winner_id, loser_id column: ATP_2024.csv",
+    );
+  });
+
+  it("fingerprints the files it read: the same bytes give the same one, a changed byte another", async () => {
+    const same = await loadEloCorpus("WTA", 2024, twoSeasons);
+    const again = await loadEloCorpus("WTA", 2024, twoSeasons);
+    const edited = await loadEloCorpus("WTA", 2024, async (tour, year, feed) => {
+      const season = await twoSeasons(tour, year, feed);
+      return season.csv && year === 2024 && feed === "main" ? { csv: season.csv.replace("6-4 6-4", "6-4 6-3") } : season;
+    });
+    const shorter = await loadEloCorpus("WTA", 2023, twoSeasons);
+    expect(same.fingerprint).toMatch(/^[0-9a-f]{12}$/);
+    expect(again.fingerprint).toBe(same.fingerprint);
+    expect(edited.fingerprint).not.toBe(same.fingerprint);
+    expect(shorter.fingerprint).not.toBe(same.fingerprint);
+  });
+});
+
+describe("missingEloColumns", () => {
+  it("names the required columns a header lacks, and none for a complete one", () => {
+    expect(missingEloColumns(`${header}\r\nrow`)).toEqual([]);
+    expect(missingEloColumns("tourney_name,tourney_date,winner_id,loser_id,winner_name,loser_name")).toEqual(["round", "tourney_level"]);
+    expect(missingEloColumns("")).toHaveLength(8);
   });
 });
 
 describe("fetchSeason", () => {
-  afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+  afterEach(() => { vi.unstubAllGlobals(); });
   const answer = (status: number) => vi.stubGlobal("fetch", async () => new Response("csv", { status }));
 
-  it("reads an unpublished season (404) as null", async () => {
-    vi.spyOn(console, "warn").mockImplementation(() => {});
+  it("reads an unpublished season (404) as missing, with the reason", async () => {
     answer(404);
-    expect(await fetchSeason("WTA", 1969, "main")).toBeNull();
-    expect(await fetchSeason("WTA", 1969, "qual")).toBeNull();
+    expect(await fetchSeason("WTA", 1969, "main")).toEqual({ csv: null, missing: "not published upstream (404)" });
+    expect(await fetchSeason("WTA", 1969, "qual")).toEqual({ csv: null, missing: "not published upstream (404)" });
   });
 
   it("propagates any other failure instead of truncating the history", async () => {
     answer(500);
     await expect(fetchSeason("ATP", 2020, "main")).rejects.toThrow("main matches CSV HTTP 500 for ATP 2020");
     await expect(fetchSeason("ATP", 2020, "qual")).rejects.toThrow("HTTP 500");
+  });
+});
+
+describe("cachedSeasons", () => {
+  let dir: string;
+  beforeEach(() => { dir = mkdtempSync(join(tmpdir(), "elo-cache-")); });
+  afterEach(() => { rmSync(dir, { recursive: true, force: true }); vi.unstubAllEnvs(); });
+  const upstream = () => vi.fn<SeasonReader>(async (tour, year) => ({ csv: `${tour} ${year} from upstream` }));
+  // Spelled out, so that a shell with ELO_OFFLINE set, or a new year, can't change what these tests see.
+  const online = { offline: false, openYear: 2027 };
+
+  it("reads a season from the cache without asking upstream", async () => {
+    writeFileSync(join(dir, "WTA_qc_2019.csv"), "cached");
+    const fetch = upstream();
+    expect(await cachedSeasons({ dir, fetch, ...online })("WTA", 2019, "qual")).toEqual({ csv: "cached" });
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("fetches a season the cache lacks and keeps it, so the next run reads the same bytes", async () => {
+    const fetch = upstream();
+    const read = cachedSeasons({ dir, fetch, ...online });
+    expect(await read("ATP", 2019, "main")).toEqual({ csv: "ATP 2019 from upstream" });
+    expect(readFileSync(join(dir, "ATP_2019.csv"), "utf8")).toBe("ATP 2019 from upstream");
+    expect(await read("ATP", 2019, "main")).toEqual({ csv: "ATP 2019 from upstream" });
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not keep the season still being played, which would freeze it half-way", async () => {
+    const fetch = upstream();
+    const read = cachedSeasons({ dir, fetch, ...online });
+    expect(await read("ATP", 2027, "main")).toEqual({ csv: "ATP 2027 from upstream" });
+    await read("ATP", 2027, "main");
+    expect(existsSync(join(dir, "ATP_2027.csv"))).toBe(false);
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not record a 404, and reads an empty file left by an earlier version as unpublished", async () => {
+    const fetch = vi.fn<SeasonReader>(async () => none());
+    const read = cachedSeasons({ dir, fetch, ...online });
+    expect(await read("WTA", 2019, "main")).toEqual(none());
+    expect(existsSync(join(dir, "WTA_2019.csv"))).toBe(false);
+    writeFileSync(join(dir, "ATP_qc_1970.csv"), "");
+    expect(await read("ATP", 1970, "qual")).toEqual(none("recorded in the cache as unpublished"));
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("never asks upstream when offline: a season outside the cache is missing", async () => {
+    const fetch = upstream();
+    expect(await cachedSeasons({ dir, fetch, offline: true })("ATP", 2019, "main")).toEqual(
+      none("not in the cache, and the run is offline"),
+    );
+    expect(fetch).not.toHaveBeenCalled();
+    expect(existsSync(join(dir, "ATP_2019.csv"))).toBe(false);
+  });
+
+  it("takes its directory and the offline switch from the environment", async () => {
+    vi.stubEnv("ELO_CACHE_DIR", dir);
+    vi.stubEnv("ELO_OFFLINE", "1");
+    expect(eloCacheDir()).toBe(dir);
+    writeFileSync(join(dir, seasonFileName("WTA", 2020, "main")), "cached");
+    const fetch = upstream();
+    const read = cachedSeasons({ fetch });
+    expect(await read("WTA", 2020, "main")).toEqual({ csv: "cached" });
+    expect(await read("WTA", 2021, "main")).toEqual(none("not in the cache, and the run is offline"));
+    expect(fetch).not.toHaveBeenCalled();
+    vi.stubEnv("ELO_CACHE_DIR", "");
+    expect(eloCacheDir()).toBe(resolve(process.cwd(), "ingest/.cache/elo"));
   });
 });
