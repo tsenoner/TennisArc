@@ -81,12 +81,16 @@ export function cachedSeasons({
   };
 }
 
-/** A season file the corpus went without. */
+/** A season file the corpus went without, though it should be there. */
 export interface SeasonGap {
   file: string;
   reason: string;
-  /** A qualifying file from before the tour's first one: the feed didn't exist yet, nothing is lost. */
-  preCoverage: boolean;
+}
+
+/** A stretch of the corpus in which nothing was played, both ends a `tourneyDate`. */
+export interface CorpusHole {
+  from: number;
+  to: number;
 }
 
 export interface EloCorpus {
@@ -95,7 +99,11 @@ export interface EloCorpus {
   /** Season files read, and the rows in them before scope and de-duplication. */
   files: number;
   parsed: number;
+  /** The season files that are missing. A qualifying file from before the tour's first one is not among
+   *  them: the feed didn't exist yet, nothing is lost. */
   gaps: SeasonGap[];
+  /** Where whole seasons are missing from `rows`: see `corpusHoles`. */
+  holes: CorpusHole[];
   /** Names the exact files replayed: two runs with the same fingerprint read the same bytes. */
   fingerprint: string;
 }
@@ -105,7 +113,8 @@ export interface EloCorpus {
  * recompute can go through `computeRatingsAsOfSorted` or the sweep.
  *
  * Nothing degrades in silence: a season that is missing, or whose header lacks a column the parser needs
- * (it would parse to no rows at all), is returned as a gap with its reason.
+ * (it would parse to no rows at all), is returned as a gap with its reason, and a silence too long to be
+ * tennis resting as a hole.
  */
 export async function loadEloCorpus(tour: Tour, maxYear: number, read: SeasonReader = cachedSeasons()): Promise<EloCorpus> {
   const rows: EloMatchRow[] = [];
@@ -117,10 +126,13 @@ export async function loadEloCorpus(tour: Tour, maxYear: number, read: SeasonRea
     for (const feed of ["main", "qual"] as const) {
       const file = seasonFileName(tour, year, feed);
       const season = await read(tour, year, feed);
-      const lacking = season.csv === null ? [] : missingEloColumns(season.csv);
-      if (season.csv === null || lacking.length) {
-        const reason = season.csv === null ? season.missing : `unreadable, no ${lacking.join(", ")} column`;
-        gaps.push({ file, reason, preCoverage: season.csv === null && feed === "qual" && !qualSeen });
+      if (season.csv === null) {
+        if (feed === "main" || qualSeen) gaps.push({ file, reason: season.missing });
+        continue;
+      }
+      const lacking = missingEloColumns(season.csv);
+      if (lacking.length) {
+        gaps.push({ file, reason: `unreadable, no ${lacking.join(", ")} column` });
         continue;
       }
       if (feed === "qual") qualSeen = true;
@@ -129,25 +141,56 @@ export async function loadEloCorpus(tour: Tour, maxYear: number, read: SeasonRea
       rows.push(...parseEloMatchesCsv(season.csv));
     }
   }
+  const replayed = sortEloRows(dedupeEloRows(rows.filter(keepForEloRow)));
   return {
-    rows: sortEloRows(dedupeEloRows(rows.filter(keepForEloRow))),
+    rows: replayed,
     files,
     parsed: rows.length,
     gaps,
+    holes: corpusHoles(replayed),
     fingerprint: hash.digest("hex").slice(0, 12),
   };
 }
 
-/** One warning per reason a season file is missing that should be there. */
-export function corpusWarnings(tour: Tour, { gaps }: Pick<EloCorpus, "gaps">): string[] {
-  const byReason = new Map<string, string[]>();
-  for (const gap of gaps) {
-    if (!gap.preCoverage) byReason.set(gap.reason, [...(byReason.get(gap.reason) ?? []), gap.file]);
+/** YYYYMMDD -> integer UTC day number, for gap arithmetic. */
+export const dayNumber = (yyyymmdd: number): number =>
+  Math.round(Date.UTC(Math.floor(yyyymmdd / 10000), (Math.floor(yyyymmdd / 100) % 100) - 1, yyyymmdd % 100) / 86_400_000);
+
+/** The longest either tour has gone between two matches is an off-season of 44 days, but for the 2020
+ *  shutdown. A longer silence is not tennis resting: it is seasons missing from the corpus. */
+const MAX_QUIET_DAYS = 60;
+/** March to August 2020, when COVID stopped both tours: the one real silence in the history. */
+const SHUTDOWN_2020 = { from: 20200301, to: 20200831 };
+
+/**
+ * The stretches of a sorted corpus in which nothing was played, because the seasons in between are
+ * missing: a cache that stops mid-year with a later season fetched on top of it, or a lost season file.
+ * Every rating after a hole is wrong, and not by a little: the whole field seems to come back from a long
+ * layoff and the best players are docked for it.
+ */
+export function corpusHoles(sortedRows: EloMatchRow[]): CorpusHole[] {
+  const holes: CorpusHole[] = [];
+  for (let i = 1; i < sortedRows.length; i++) {
+    const from = sortedRows[i - 1].tourneyDate;
+    const to = sortedRows[i].tourneyDate;
+    if (to === from || dayNumber(to) - dayNumber(from) <= MAX_QUIET_DAYS) continue;
+    if (from >= SHUTDOWN_2020.from && to <= SHUTDOWN_2020.to) continue;
+    holes.push({ from, to });
   }
-  return [...byReason].map(([reason, files]) => {
-    const named = files.length > 4 ? `${files.slice(0, 3).join(", ")} … ${files.at(-1)}` : files.join(", ");
-    return `${tour} corpus: ${files.length} season file${files.length === 1 ? "" : "s"} ${reason}: ${named}`;
-  });
+  return holes;
+}
+
+/** What is wrong with a corpus, one line each: the season files that are missing, by reason, and the holes. */
+export function corpusWarnings(tour: Tour, { gaps, holes }: Pick<EloCorpus, "gaps" | "holes">): string[] {
+  const byReason = new Map<string, string[]>();
+  for (const gap of gaps) byReason.set(gap.reason, [...(byReason.get(gap.reason) ?? []), gap.file]);
+  return [
+    ...[...byReason].map(([reason, files]) => {
+      const named = files.length > 4 ? `${files.slice(0, 3).join(", ")} … ${files.at(-1)}` : files.join(", ");
+      return `${tour} corpus: ${files.length} season file${files.length === 1 ? "" : "s"} ${reason}: ${named}`;
+    }),
+    ...holes.map(({ from, to }) => `${tour} corpus: nothing between ${from} and ${to}, the seasons in between are missing`),
+  ];
 }
 
 /** Every countable match of a tour up to `maxYear`, in replay order; what is missing goes to the console. */

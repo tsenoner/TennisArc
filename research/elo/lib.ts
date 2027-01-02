@@ -9,8 +9,8 @@ import { resolve } from "node:path";
 import { fullKey } from "../../src/names";
 import type { Tour } from "../../src/model";
 import { winProbability } from "../../src/derive/player";
-import { AMBIGUITY_DOMINANCE, kFactor, dayNumber } from "../../ingest/historical-elo";
-import { isRetirement, keepForEloScope, loadEloRows, RET_ELO_ERA_START, roundRank, type EloMatchRow } from "../../ingest/elo-rows";
+import { AMBIGUITY_DOMINANCE, kFactor } from "../../ingest/historical-elo";
+import { dayNumber, isRetirement, keepForEloScope, loadEloRows, RET_ELO_ERA_START, roundRank, type EloMatchRow } from "../../ingest/elo-rows";
 import { BOARDS_JSON, CSV_CACHE } from "../paths";
 import type { Board, BoardPlayer } from "./parse-boards";
 
@@ -144,7 +144,7 @@ export function loadMatches(tour: "ATP" | "WTA", fromYear = 2014): Match[] {
     .filter((f) => Number(f.match(/_(\d{4})\.csv$/)?.[1] ?? 0) >= fromYear)
     .sort();
   if (!files.length)
-    throw new Error(`no ${tour} season files in ${CSV_CACHE} — fetch them first: npx tsx research/elo/calibrate.ts`);
+    throw new Error(`no ${tour} season files in ${CSV_CACHE} — how to get them: "Run" in research/elo/README.md`);
   const out: Match[] = [];
   let idx = 0;
   for (const f of files) {

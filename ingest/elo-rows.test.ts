@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import {
-  cachedSeasons, corpusWarnings, dedupeEloRows, eloCacheDir, fetchSeason, keepForEloRow, loadEloCorpus, loadEloRows,
+  cachedSeasons, corpusHoles, corpusWarnings, dedupeEloRows, eloCacheDir, fetchSeason, keepForEloRow, loadEloCorpus, loadEloRows,
   missingEloColumns, parseEloMatchesCsv, seasonFileName, sortEloRows,
   type EloMatchRow, type SeasonReader,
 } from "./elo-rows";
@@ -119,30 +119,29 @@ describe("loadEloRows", () => {
     ]);
     expect(read).toHaveBeenCalledWith("WTA", 1968, "main");
     expect(read).toHaveBeenLastCalledWith("WTA", 2024, "qual");
-    // The tour-level seasons before 2023 are a hole in the history, and the run says so, once.
+    // The tour-level seasons before 2023 are missing, and the run says so, once; and these two seasons
+    // are a single week each, with a year of nothing between them.
     expect(warn.mock.calls).toEqual([
       ["WTA corpus: 55 season files not published upstream (404): WTA_1968.csv, WTA_1969.csv, WTA_1970.csv … WTA_2022.csv"],
+      ["WTA corpus: nothing between 20230101 and 20240101, the seasons in between are missing"],
     ]);
   });
 });
 
 describe("loadEloCorpus", () => {
-  it("counts what it read and sets the qualifying files from before coverage apart from real gaps", async () => {
+  it("counts what it read, and does not take the qualifying files from before coverage for gaps", async () => {
     const corpus = await loadEloCorpus("WTA", 2024, twoSeasons);
     expect(corpus.files).toBe(4);
     expect(corpus.parsed).toBe(10); // before scope: the walkover and the $25K ITF row are still in
     expect(corpus.rows).toHaveLength(6);
-    expect(corpus.gaps).toHaveLength(110);
-    expect(corpus.gaps.filter((g) => g.preCoverage).map((g) => g.file)).toEqual(
-      Array.from({ length: 55 }, (_, i) => `WTA_qc_${1968 + i}.csv`),
-    );
+    expect(corpus.gaps.map((g) => g.file)).toEqual(Array.from({ length: 55 }, (_, i) => `WTA_${1968 + i}.csv`));
   });
 
   it("warns about a qualifying file that goes missing once the feed has started", async () => {
     const read: SeasonReader = async (tour, year, feed) =>
       year === 2024 && feed === "qual" ? none("not in the cache, and the run is offline") : twoSeasons(tour, year, feed);
     const corpus = await loadEloCorpus("ATP", 2024, read);
-    expect(corpus.gaps.at(-1)).toEqual({ file: "ATP_qc_2024.csv", reason: "not in the cache, and the run is offline", preCoverage: false });
+    expect(corpus.gaps.at(-1)).toEqual({ file: "ATP_qc_2024.csv", reason: "not in the cache, and the run is offline" });
     expect(corpusWarnings("ATP", corpus)).toContain(
       "ATP corpus: 1 season file not in the cache, and the run is offline: ATP_qc_2024.csv",
     );
@@ -172,6 +171,35 @@ describe("loadEloCorpus", () => {
     expect(again.fingerprint).toBe(same.fingerprint);
     expect(edited.fingerprint).not.toBe(same.fingerprint);
     expect(shorter.fingerprint).not.toBe(same.fingerprint);
+  });
+});
+
+describe("corpusHoles", () => {
+  const played = (...dates: number[]) => dates.map((tourneyDate) => row({ tourneyDate }));
+
+  it("finds a stretch of more than two months with no match", () => {
+    expect(corpusHoles(played(20260518, 20260601, 20260601, 20270104, 20270111))).toEqual([{ from: 20260601, to: 20270104 }]);
+    expect(corpusHoles(played(20260518, 20260601, 20260608))).toEqual([]);
+    expect(corpusHoles([])).toEqual([]);
+  });
+
+  it("lets an off-season pass, and the 2020 shutdown", () => {
+    expect(corpusHoles(played(20141121, 20150104))).toEqual([]); // 44 days: the longest off-season on record
+    expect(corpusHoles(played(20200309, 20200817))).toEqual([]); // 161 days, but nobody played
+    expect(corpusHoles(played(20190309, 20190817))).toEqual([{ from: 20190309, to: 20190817 }]); // the same silence a year earlier
+  });
+
+  it("is reported by the corpus that has one, and warned about", async () => {
+    // A cache that stops in June 2026 with the 2027 season fetched on top of it.
+    const read: SeasonReader = async (_tour, year, feed) => {
+      if (feed === "qual" || (year !== 2026 && year !== 2027)) return none();
+      return { csv: [header, `Open,Hard,${year === 2026 ? 20260601 : 20270104},1,2,W A,L B,F,A,6-4 6-4`].join("\n") };
+    };
+    const corpus = await loadEloCorpus("ATP", 2027, read);
+    expect(corpus.holes).toEqual([{ from: 20260601, to: 20270104 }]);
+    expect(corpusWarnings("ATP", corpus).at(-1)).toBe(
+      "ATP corpus: nothing between 20260601 and 20270104, the seasons in between are missing",
+    );
   });
 });
 

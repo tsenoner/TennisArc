@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { player } from "../src/fixtures/entities";
 import type { PlayerElo, Snapshot, Tour } from "../src/model";
-import { applyRatings, backfillElo, corpusHoles, slamCutoff, type Backfill } from "./backfill-elo";
+import { applyRatings, backfillElo, slamCutoff, type Backfill } from "./backfill-elo";
 import { ELO_CONFIG } from "./elo-config";
-import { RET_ELO_ERA_START, sortEloRows, type EloCorpus, type EloMatchRow } from "./elo-rows";
+import { corpusHoles, RET_ELO_ERA_START, sortEloRows, type EloCorpus, type EloMatchRow } from "./elo-rows";
+import { snap } from "./fixtures/snapshot";
 import { applyHistoricalElo, computeRatingsAsOfSorted, replayMeta, type ComputedElo } from "./historical-elo";
 
 const row = (over: Partial<EloMatchRow>): EloMatchRow => ({
@@ -12,10 +13,8 @@ const row = (over: Partial<EloMatchRow>): EloMatchRow => ({
 });
 
 const snapshot = (tour: Tour, slam: string, year: number, names = ["Alpha One", "Beta Two"]): Snapshot => ({
-  schemaVersion: 1, generatedAt: "", tour,
-  tournament: { slam, name: slam, year, surface: "Grass", sofaUniqueTournamentId: 0, sofaSeasonId: 0, drawSize: 128 },
+  ...snap(tour, year, slam, slam, "Grass", ""),
   players: Object.fromEntries(names.map((name, i) => [`p${i}`, player(`p${i}`, { name })])),
-  matches: {}, rounds: [],
 });
 
 /** Two players who meet four times a month from 2023 to 2025, one match in five a retirement, with a slam
@@ -32,7 +31,9 @@ const history = sortEloRows([
   row({ tourneyName: "Wimbledon", tourneyDate: 20250630, round: "F", level: "G", surface: "Grass" }),
 ]);
 
-const corpusOf = (rows: EloMatchRow[]): EloCorpus => ({ rows, files: 2, parsed: rows.length, gaps: [], fingerprint: "0123456789ab" });
+const corpusOf = (rows: EloMatchRow[]): EloCorpus => ({
+  rows, files: 2, parsed: rows.length, gaps: [], holes: corpusHoles(rows), fingerprint: "0123456789ab",
+});
 
 describe("slamCutoff", () => {
   const rows = [
@@ -59,21 +60,6 @@ describe("slamCutoff", () => {
     expect(slamCutoff(rows, "us-open", 2025)).toBeNull();
     expect(slamCutoff(rows, "wimbledon", 2024)).toBeNull();
     expect(slamCutoff(rows, "no-such-slam", 2024)).toBeNull();
-  });
-});
-
-describe("corpusHoles", () => {
-  const played = (...dates: number[]) => dates.map((tourneyDate) => row({ tourneyDate }));
-
-  it("finds a stretch of more than two months with no match, and nothing in a full history", () => {
-    expect(corpusHoles(history)).toEqual([]);
-    expect(corpusHoles(played(20260518, 20260601, 20260601, 20270104, 20270111))).toEqual([{ from: 20260601, to: 20270104 }]);
-  });
-
-  it("lets an off-season pass, and the 2020 shutdown", () => {
-    expect(corpusHoles(played(20141121, 20150104))).toEqual([]); // 44 days: the longest off-season on record
-    expect(corpusHoles(played(20200309, 20200817))).toEqual([]); // 161 days, but nobody played
-    expect(corpusHoles(played(20190309, 20190817))).toEqual([{ from: 20190309, to: 20190817 }]); // the same silence a year earlier
   });
 });
 
@@ -289,10 +275,7 @@ describe("backfillElo", () => {
       files: [...disk.keys()], read: async (file) => structuredClone(disk.get(file)!), write,
       corpus: async () => ({
         ...corpusOf(history),
-        gaps: [
-          { file: "ATP_qc_1968.csv", reason: "not published upstream (404)", preCoverage: true },
-          { file: "ATP_2019.csv", reason: "not published upstream (404)", preCoverage: false },
-        ],
+        gaps: [{ file: "ATP_2019.csv", reason: "not published upstream (404)" }],
       }),
     });
     expect(lines.warn).toEqual(["ATP corpus: 1 season file not published upstream (404): ATP_2019.csv"]);
