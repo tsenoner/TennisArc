@@ -1,6 +1,7 @@
 import { eloProvenance } from "../src/derive/player";
-import { isPlaceholderPlayer, isUpcoming, type Player, type PlayerElo, type Snapshot, type Tour } from "../src/model";
+import { isPlaceholderPlayer, type Player, type PlayerElo, type Snapshot, type Tour } from "../src/model";
 import { fullKey } from "../src/names";
+import { anyMatchBegun } from "./draw-ready";
 import { fetchText } from "./sources";
 
 const ELO_URL: Record<Tour, string> = {
@@ -45,6 +46,15 @@ export function parseEloTable(html: string): Map<string, EloEntry> {
   return out;
 }
 
+const isRating = (v: number | null): v is number => v != null && Number.isFinite(v);
+
+/** The board's row for a player, by normalized name — when the row carries a rating. One whose rating
+ *  didn't parse is no listing: written over a player, it would blank the rating they had. */
+function listing(board: Map<string, EloEntry>, p: Player): EloEntry | undefined {
+  const entry = board.get(fullKey(p.name));
+  return entry && isRating(entry.elo.overall) ? entry : undefined;
+}
+
 /**
  * Mutate `players`: attach ELO from `elo` by normalized name. A player the board doesn't list keeps the
  * rating they have: a name that stops matching must not blank a rating that was already published. With
@@ -60,7 +70,7 @@ export function applyElo(
   const unmatched: string[] = [];
   for (const p of Object.values(players)) {
     if (onlyMissing && p.elo != null) continue;
-    const entry = elo.get(fullKey(p.name));
+    const entry = listing(elo, p);
     if (entry) {
       p.elo = entry.elo;
       matched++;
@@ -73,16 +83,24 @@ export function applyElo(
 
 /** Why a parsed board can't be the real weekly board, or null when it looks like one. The page is scraped
  *  with regular expressions, so a layout change shows up as a short table, shifted columns or numbers that
- *  are no ratings — and any of those would otherwise be published as the field's strength. The bounds are
- *  wide: the real boards list several hundred players between about 1100 and 2400. */
+ *  are no ratings — and any of those would otherwise be published as the field's strength, and frozen for
+ *  the tournament. The bounds are wide: the real boards list several hundred players between about 1000
+ *  and 2400, every one of them rated on every surface.
+ *
+ *  Each surface column is held to the same test as the overall one, because the lists and the favourites
+ *  go by the surface ratings. The overall column alone doesn't tell: the page's layout up to 2024 had it
+ *  where it is today, with a blank cell where clay is now read and other numbers under hard and grass. */
 export function validateBoard(board: Map<string, EloEntry>): string | null {
-  const overall = [...board.values()].map((e) => e.elo.overall).filter((v): v is number => v != null && Number.isFinite(v));
   if (board.size < 150) return `only ${board.size} rows (a weekly board has at least 150)`;
-  if (overall.length < 0.8 * board.size) return `only ${overall.length} of ${board.size} rows have an overall rating`;
-  const off = overall.find((v) => v < 800 || v > 3000);
-  if (off !== undefined) return `an overall rating of ${off} is outside 800–3000`;
-  const top = Math.max(...overall);
-  if (top < 1900 || top > 2800) return `the top overall rating, ${top}, is outside 1900–2800`;
+  for (const column of ["overall", "hard", "clay", "grass"] as const) {
+    const a = column === "overall" ? "an" : "a";
+    const rated = [...board.values()].map((e) => e.elo[column]).filter(isRating);
+    if (rated.length < 0.8 * board.size) return `only ${rated.length} of ${board.size} rows have ${a} ${column} rating`;
+    const off = rated.find((v) => v < 800 || v > 3000);
+    if (off !== undefined) return `${a} ${column} rating of ${off} is outside 800–3000`;
+    const top = Math.max(...rated);
+    if (column === "overall" && (top < 1900 || top > 2800)) return `the top overall rating, ${top}, is outside 1900–2800`;
+  }
   return null;
 }
 
@@ -109,7 +127,7 @@ export interface FreezeResult {
  * keeps what backfill-elo wrote). Outside the edition's own window that is all — the board is today's, and
  * belongs to no other tournament. Inside it, before any match has begun the board is written over the
  * whole field; once one has, only players who still have no rating take one (a late entrant, or a field
- * whose first board arrived late).
+ * whose first board arrived late — which is then marked `afterStart`, being no pre-tournament board).
  */
 export async function freezeElo(
   snap: Snapshot,
@@ -127,34 +145,37 @@ export async function freezeElo(
     const meta = eloProvenance(prior);
     if (meta) snap.tournament.eloMeta = meta;
   }
-  const result = (board: FreezeResult["board"], reason?: string, matched = 0, unmatched = 0): FreezeResult =>
-    ({ carried, board, reason, matched, unmatched });
+  const off = (board: "skipped" | "rejected", reason: string): FreezeResult =>
+    ({ carried, board, reason, matched: 0, unmatched: 0 });
 
-  if (!inWindow) return result("skipped", "outside the tournament's window");
+  if (!inWindow) return off("skipped", "outside the tournament's window");
   // A replay is of another day and made another way; the board is never mixed into one.
-  if (snap.tournament.eloMeta?.source === "replay") return result("skipped", "the ratings are a replay");
-  const started = Object.values(snap.matches).some((m) => !isUpcoming(m.status));
+  if (snap.tournament.eloMeta?.source === "replay") return off("skipped", "the ratings are a replay");
+  const started = anyMatchBegun(snap);
   const real = Object.values(snap.players).filter((p) => !isPlaceholderPlayer(p));
-  if (started && real.every((p) => p.elo != null)) return result("skipped", "frozen since the first match");
+  if (started && real.every((p) => p.elo != null)) return off("skipped", "frozen since the first match");
 
   let board: Map<string, EloEntry>;
   try {
     board = await loadBoard();
   } catch (err) {
-    return result("rejected", `the board could not be read: ${err instanceof Error ? err.message : String(err)}`);
+    return off("rejected", `the board could not be read: ${err instanceof Error ? err.message : String(err)}`);
   }
   const invalid = validateBoard(board);
-  if (invalid) return result("rejected", invalid);
+  if (invalid) return off("rejected", invalid);
 
-  // The field's first board, or one written over everybody: if most names miss, the page or the name
-  // matching has changed, and half a rated field is worse than the one already published.
-  const whole = !started || !snap.tournament.eloMeta;
-  const listed = real.filter((p) => board.has(fullKey(p.name))).length;
-  if (whole && listed * 2 < real.length) return result("rejected", `only ${listed} of ${real.length} players are on the board`);
+  // Does this board date the field — is it written over everybody, or the field's first? If most names
+  // miss such a board, the page or the name matching has changed, and half a rated field is worse than the
+  // one already published.
+  const dates = !started || !snap.tournament.eloMeta;
+  const listed = real.filter((p) => listing(board, p)).length;
+  if (dates && listed * 2 < real.length) return off("rejected", `only ${listed} of ${real.length} players are on the board`);
 
   const { matched, unmatched } = applyElo(snap.players, board, { onlyMissing: started });
-  if (whole && matched) snap.tournament.eloMeta = { source: "ta-board", asOf: now.toISOString().slice(0, 10) };
-  return result(started ? "filled" : "applied", undefined, matched, unmatched.length);
+  if (dates && matched) {
+    snap.tournament.eloMeta = { source: "ta-board", asOf: now.toISOString().slice(0, 10), ...(started && { afterStart: true as const }) };
+  }
+  return { carried, board: started ? "filled" : "applied", matched, unmatched: unmatched.length };
 }
 
 /** Fetch + parse the current Tennis Abstract Elo table for a tour (plain HTTPS, no Cloudflare). */

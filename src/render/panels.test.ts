@@ -80,6 +80,15 @@ describe("renderSeedPanel", () => {
       "Elo · pre-tournament, as of 30 Jun",
     ]);
     expect(caption(eloList({ source: "replay", asOf: null }))?.[1]).toBe("Elo · pre-tournament");
+    // a board read once play was under way is dated all the same, and not called frozen or pre-tournament
+    const late = eloList({ source: "ta-board", asOf: "2026-07-13", afterStart: true });
+    expect(caption(late)).toEqual([
+      "Tennis Abstract's weekly ratings, read after this tournament had begun — they can include its results.",
+      "Elo · Tennis Abstract, as of 13 Jul",
+    ]);
+    expect(late).toContain('title="Surface Elo"');
+    expect(late).not.toContain("before the tournament");
+    expect(eloList({ source: "ta-board", asOf: "2026-08-24" })).toContain('title="Surface Elo before the tournament"');
     expect(eloList(null)).not.toContain("sp-src");
     expect(eloList(undefined)).not.toContain("sp-src");
     expect(renderSeedPanel(prog, SLAM_ROUNDS, null, false, { source: "ta-board", asOf: "2026-08-24" })).not.toContain("sp-src");
