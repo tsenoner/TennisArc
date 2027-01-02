@@ -11,7 +11,18 @@ const sofa = vi.hoisted(() => ({
 }));
 const ta = vi.hoisted(() => ({ fetchElo: vi.fn() }));
 // Our own replay reads the Elo cache and may download season files: never in a test.
-const live = vi.hoisted(() => ({ liveReplay: vi.fn() }));
+// The replay is mocked whole: the real one would top the corpus up from TML. What freezeElo remembers
+// between runs is kept in memory here, and on disk beside the Elo cache in production.
+const live = vi.hoisted(() => {
+  const tried = new Map<string, string[]>();
+  return {
+    liveReplay: vi.fn(),
+    toppedUpSince: vi.fn(async () => false),
+    replayAttempts: (snap: { tour: string }) => ({
+      get: () => tried.get(snap.tour) ?? [], set: (ids: string[]) => { tried.set(snap.tour, ids); }, at: () => undefined,
+    }),
+  };
+});
 vi.mock("./elo-live", () => live);
 vi.mock("./sofascore", () => sofa);
 vi.mock("./elo", async (original) => ({ ...(await original<object>()), ...ta }));
@@ -66,6 +77,7 @@ beforeEach(async () => {
   sofa.fetchTeamCountry.mockImplementation(async (_page, id: number) => (id % 2 ? "GER" : null));
   ta.fetchElo.mockImplementation(async () => board());
   live.liveReplay.mockImplementation(async () => ({ unusable: "no corpus in this test" }));
+  live.toppedUpSince.mockImplementation(async () => false);
 });
 afterEach(async () => {
   vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllEnvs(); vi.resetModules(); vi.clearAllMocks();
@@ -222,6 +234,25 @@ describe("pnpm ingest", () => {
       expect(snap.tournament.eloMeta).toEqual({ source: "replay", asOf: "2027-01-20", computed: "2027-01-19" });
       expect(ta.fetchElo).not.toHaveBeenCalled();
       expect(log).toContain("australian-open ATP: ELO replay not used (the corpus has a hole before it, from 20260601 to 20261101) — falling back to the ratings already published");
+    });
+
+    it("ends as it would have when the replay or the top-up throws: the same ratings, the same stamp, the same exit status", async () => {
+      live.liveReplay.mockImplementation(async () => replayed());
+      const { files } = await ingest();
+      const before = await snapshot(files[0]);
+      live.liveReplay.mockImplementation(async () => { throw new Error("ENOSPC: no space left on device"); });
+      live.toppedUpSince.mockImplementation(async () => { throw new Error("EIO"); });
+      for (const now of ["2027-01-19T18:00:00.000Z", "2027-01-20T06:00:00.000Z"]) { // the day's replay stands; then a new day's replay fails
+        vi.resetModules();
+        const run = await ingest({}, new Date(now));
+        expect(run.exitCode).toBe(0);
+        expect(run.files).toEqual(files);
+        const after = await snapshot(files[0]);
+        expect(Object.values(after.players).map((p) => p.elo)).toEqual(Object.values(before.players).map((p) => p.elo));
+        expect(after.tournament.eloMeta).toEqual(before.tournament.eloMeta);
+      }
+      expect(live.toppedUpSince).toHaveBeenCalled();
+      expect(live.liveReplay.mock.calls.length).toBeGreaterThan(2);
     });
   });
 

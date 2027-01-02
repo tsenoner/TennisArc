@@ -142,12 +142,20 @@ export interface FreezeResult {
 export async function freezeElo(
   snap: Snapshot,
   prior: Snapshot | null,
-  { now, inWindow, loadBoard, loadReplay }: {
+  { now, inWindow, loadBoard, loadReplay, tried, newRows }: {
     now: Date;
     inWindow: boolean;
     loadBoard: () => Promise<Map<string, EloEntry>>;
     /** Our own replay of the field's ratings, at `cutoff` when given, else at the edition's first day. */
     loadReplay?: (cutoff?: number) => Promise<ReplayOffer>;
+    /** Which players a replay as of `asOf` was already asked about and did not know, kept between runs
+     *  outside the snapshot. With it, an entrant placed in the draw after the day's replay is rated in the
+     *  next run, and a player the table will never list is asked about once. Lost, it costs one replay.
+     *  Neither function may throw. */
+    tried?: { get: (asOf?: string | null) => string[]; set: (ids: string[], asOf?: string | null) => void };
+    /** Has the match history gained rows since the field was last rated? Asked only before the first
+     *  match, when the day's replay would otherwise stand. */
+    newRows?: () => Promise<boolean>;
   },
 ): Promise<FreezeResult> {
   let carried = 0;
@@ -178,9 +186,16 @@ export async function freezeElo(
   if (loadReplay) {
     const unrated = real.filter((p) => p.elo == null);
     const replayed = meta?.source === "replay";
-    if (!started && replayed && meta.computed === today) {
+    // A player nobody has asked the table about yet: an entrant placed in the draw since the last replay.
+    // One it was asked about and doesn't list is not asked about again, run after run.
+    const asked = tried && new Set(tried.get(meta?.asOf));
+    const unasked = unrated.some((p) => !asked?.has(p.id));
+    const brought = async (): Promise<boolean> => {
+      try { return (await newRows?.()) ?? false; } catch { return false; }
+    };
+    if (!started && replayed && meta.computed === today && !(asked && unasked) && !(await brought())) {
       own.replay = "fresh";
-    } else if (!started || (unrated.length && (replayed || !meta))) {
+    } else if (!started || (unasked && (replayed || !meta))) {
       const at = started && replayed && meta.asOf ? Number(meta.asOf.replaceAll("-", "")) : undefined;
       let offer: ReplayOffer;
       try {
@@ -205,6 +220,7 @@ export async function freezeElo(
           own.replayMatched = matched;
           if (!started) snap.tournament.eloMeta = { ...replayMeta(offer.cutoff), computed: today };
           else if (!meta && matched) snap.tournament.eloMeta = replayMeta(offer.cutoff);
+          tried?.set(real.filter((p) => p.elo == null).map((p) => p.id), snap.tournament.eloMeta?.asOf);
         }
       }
     }

@@ -38,7 +38,11 @@ The engine is built from `JeffSackmann/tennis_atp` + `tennis_wta` yearly match C
 > The live ingest adds to the cache (see [`docs/elo-methodology.md`](../docs/elo-methodology.md), "The
 > tournament in play"): for the season of this year and the one before it writes `<file>.topup.csv` (later rows,
 > beside a file it keeps), `<file>.replaced-<date>` (the copy a superset replaced) and `topup-state.json`. It
-> never changes an older season. **The clone the 30-minute refresh runs in needs this cache too**: copy
+> never changes an older season. Two more small files are its memory between runs, and may be deleted at any
+> time (the cost is one more replay, or a few requests asked again): `live-state.json` (which players a replay
+> was already asked about, per tournament) and `unpublished.json` (lower-level files upstream answered 404
+> for, asked again after a week). A file TML itself made is replaced by TML's newer copy; a file from
+> Sackmann's repos never is. **The clone the 30-minute refresh runs in needs this cache too**: copy
 > `ingest/.cache/elo` into it once. Without it the clone downloads a corpus of its own over a few runs, and
 > rates the field from TML's edition of the men's history, not from the one the published ratings were built on.
 >

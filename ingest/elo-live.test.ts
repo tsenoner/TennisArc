@@ -1,6 +1,9 @@
-import { describe, expect, it, vi } from "vitest";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { freezeElo, type EloEntry, type ReplayOffer } from "./elo";
-import { firstDay, replayAt } from "./elo-live";
+import { firstDay, halfToppedUp, liveReplay, replayAt, replayAttempts, toppedUpSince } from "./elo-live";
 import { BUDGET_SPENT, corpusHoles, LEFT_TO_TOP_UP, OTHER_EDITION, sortEloRows, type EloCorpus, type EloMatchRow, type SeasonGap } from "./elo-rows";
 import { computeRatingsAsOfSorted, type ComputedElo } from "./historical-elo";
 import { ELO_CONFIG } from "./elo-config";
@@ -111,6 +114,162 @@ describe("freezeElo with our own replay", () => {
     await freezeElo(s, null, { now: MORNING, inWindow: false, loadBoard: noBoard, loadReplay });
     expect(loadReplay).not.toHaveBeenCalled();
     expect(overall(s)).toEqual([null, null, null, null]);
+  });
+});
+
+describe("freezeElo remembers whom the replay was asked about", () => {
+  /** What `replayAttempts` keeps in a file beside the cache, kept here in a variable. */
+  const memory = () => {
+    let kept: { ids: string[]; asOf: string | null } | undefined;
+    return {
+      get: (asOf?: string | null): string[] => (kept && kept.asOf === (asOf ?? null) ? kept.ids : []),
+      set: (ids: string[], asOf?: string | null): void => { kept = { ids, asOf: asOf ?? null }; },
+    };
+  };
+  const ON = { inWindow: true, loadBoard: noBoard };
+
+  it("before the first match, rates an entrant placed after the day's replay, and asks once about one no table lists", async () => {
+    const tried = memory();
+    const first = field(false, NAMES.slice(0, 3));
+    await freezeElo(first, null, { ...ON, now: MORNING, loadReplay: offers(FIRST), tried });
+    // The same day a qualifier is placed in the draw: the day's replay is no longer all there is to know.
+    const placed = field(false), again = offers({ ...FIRST, "Di Deuce": 1700.5 });
+    expect(await freezeElo(placed, first, { ...ON, now: SAME_DAY, loadReplay: again, tried })).toMatchObject({ replay: "applied" });
+    expect(overall(placed)).toEqual([2200.4, 2100.3, 2000.2, 1700.5]);
+    // An entrant the table doesn't list is asked about once...
+    const unlisted = field(false, [...NAMES, "No Body"]), asked = offers({ ...FIRST, "Di Deuce": 1700.5 });
+    await freezeElo(unlisted, placed, { ...ON, now: SAME_DAY, loadReplay: asked, tried });
+    expect(asked).toHaveBeenCalledTimes(1);
+    // ... and not again that day, run after run.
+    const next = field(false, [...NAMES, "No Body"]), unused = offers({});
+    expect(await freezeElo(next, unlisted, { ...ON, now: SAME_DAY, loadReplay: unused, tried })).toMatchObject({ replay: "fresh" });
+    expect(unused).not.toHaveBeenCalled();
+    expect(overall(next)).toEqual([2200.4, 2100.3, 2000.2, 1700.5, null]);
+  });
+
+  it("once a match has begun, never loads the corpus again for a player it was already asked about", async () => {
+    const tried = memory();
+    const prior = field(false);
+    await freezeElo(prior, null, { ...ON, now: MORNING, loadReplay: offers(FIRST), tried }); // Di Deuce is in no table
+    const s = field(true), unused = offers(FIRST);
+    await freezeElo(s, prior, { ...ON, now: WEEK_TWO, loadReplay: unused, tried });
+    expect(unused).not.toHaveBeenCalled();
+    // A late entrant is somebody new to ask about: once, at the day the field was rated at.
+    const late = field(true, [...NAMES, "Lou Lucky"]), asked = offers({ ...FIRST, "Lou Lucky": 1650 });
+    expect(await freezeElo(late, s, { ...ON, now: WEEK_TWO, loadReplay: asked, tried })).toMatchObject({ replay: "filled", replayMatched: 1 });
+    expect(asked).toHaveBeenCalledWith(20270117);
+    expect(overall(late)).toEqual([2200.4, 2100.3, 2000.2, null, 1650]);
+    const after = field(true, [...NAMES, "Lou Lucky"]), idle = offers({});
+    await freezeElo(after, late, { ...ON, now: WEEK_TWO, loadReplay: idle, tried });
+    expect(idle).not.toHaveBeenCalled();
+    expect(after.tournament.eloMeta).toEqual(prior.tournament.eloMeta);
+    expect(Object.keys(after.tournament.eloMeta!).sort()).toEqual(["asOf", "computed", "source"]); // no bookkeeping in the snapshot
+  });
+
+  it("before the first match, rates the field again the same day when the match history has gained rows, and only then", async () => {
+    const prior = field(false);
+    await freezeElo(prior, null, { ...ON, now: MORNING, loadReplay: offers(FIRST) });
+    const quiet = field(false), unused = offers({}), nothingNew = vi.fn(async () => false);
+    expect(await freezeElo(quiet, prior, { ...ON, now: SAME_DAY, loadReplay: unused, newRows: nothingNew })).toMatchObject({ replay: "fresh" });
+    expect(nothingNew).toHaveBeenCalledTimes(1);
+    expect(unused).not.toHaveBeenCalled();
+    const s = field(false), moved = offers({ "Ann Ace": 2210.1, "Bea Break": 2090.6, "Cy Chip": 2000.2 });
+    expect(await freezeElo(s, prior, { ...ON, now: SAME_DAY, loadReplay: moved, newRows: async () => true })).toMatchObject({ replay: "applied" });
+    expect(overall(s)).toEqual([2210.1, 2090.6, 2000.2, null]);
+    // A question that fails is no news; and once a match has begun nobody asks it.
+    const failing = field(false);
+    expect(await freezeElo(failing, prior, { ...ON, now: SAME_DAY, loadReplay: unused, newRows: async () => { throw new Error("EIO"); } })).toMatchObject({ replay: "fresh" });
+    const begun = field(true), never = vi.fn(async () => true);
+    await freezeElo(begun, prior, { ...ON, now: WEEK_TWO, loadReplay: unused, newRows: never, tried: { get: () => ["Di Deuce"], set: () => {} } });
+    expect(never).not.toHaveBeenCalled();
+    expect(unused).not.toHaveBeenCalled();
+    expect(overall(begun)).toEqual([2200.4, 2100.3, 2000.2, null]);
+  });
+
+  it("asks again when a replay could not be used: nothing was learnt about anybody", async () => {
+    const tried = memory();
+    const prior = field(false, NAMES.slice(0, 3));
+    await freezeElo(prior, null, { ...ON, now: MORNING, loadReplay: offers(FIRST), tried });
+    for (let run = 0; run < 2; run++) {
+      const s = field(true), broken = vi.fn(async (): Promise<ReplayOffer> => ({ unusable: "the top-up did not finish" }));
+      await freezeElo(s, prior, { ...ON, now: WEEK_TWO, loadReplay: broken, tried });
+      expect(broken).toHaveBeenCalledTimes(1);
+      expect(overall(s)).toEqual([2200.4, 2100.3, 2000.2, null]);
+    }
+  });
+});
+
+describe("replayAttempts: the memory beside the cache", () => {
+  const dir = (): string => mkdtempSync(join(tmpdir(), "elo-live-"));
+
+  it("keeps the asked-about players of one edition and one cutoff, and nothing else", () => {
+    const d = dir(), s = field(false);
+    const tried = replayAttempts(s, d);
+    expect(tried.get("2027-01-17")).toEqual([]);
+    tried.set(["Di Deuce"], "2027-01-17");
+    expect(replayAttempts(s, d).get("2027-01-17")).toEqual(["Di Deuce"]);
+    expect(replayAttempts(s, d).get("2027-01-18")).toEqual([]);                                  // another cutoff: another table
+    expect(replayAttempts({ ...s, tour: "WTA" }, d).get("2027-01-17")).toEqual([]);              // another field
+    replayAttempts({ ...s, tour: "WTA" }, d).set(["Eve Edge"], null);
+    expect(replayAttempts(s, d).get("2027-01-17")).toEqual(["Di Deuce"]);
+    expect(replayAttempts({ ...s, tour: "WTA" }, d).get(undefined)).toEqual(["Eve Edge"]);
+  });
+
+  it("never throws: a broken or missing state is an empty one, and a directory it can't write to costs nothing", () => {
+    const d = dir(), s = field(false);
+    writeFileSync(join(d, "live-state.json"), "{ not json");
+    expect(replayAttempts(s, d).get("2027-01-17")).toEqual([]);
+    writeFileSync(join(d, "live-state.json"), "null");
+    expect(replayAttempts(s, d).get("2027-01-17")).toEqual([]);
+    writeFileSync(join(d, "a-file"), "");
+    const lost = replayAttempts(s, join(d, "a-file", "below"));
+    expect(() => lost.set(["Di Deuce"], "2027-01-17")).not.toThrow();
+    expect(lost.get("2027-01-17")).toEqual([]);
+  });
+});
+
+describe("toppedUpSince", () => {
+  afterEach(() => { vi.unstubAllEnvs(); });
+
+  it("says whether the top-up wrote a file of the tour after a time, from its state alone when offline", async () => {
+    const d = mkdtempSync(join(tmpdir(), "elo-live-"));
+    vi.stubEnv("ELO_CACHE_DIR", d);
+    vi.stubEnv("ELO_OFFLINE", "1");
+    expect(await toppedUpSince("ATP", MORNING, undefined)).toBe(false); // no state: nothing was ever written
+    writeFileSync(join(d, "topup-state.json"), JSON.stringify({ seen: {}, wrote: { "ATP_2026.csv": "2027-01-14T09:00:00.000Z", "WTA_2026.csv": "2027-01-14T21:00:00.000Z" } }));
+    expect(await toppedUpSince("ATP", MORNING, "2027-01-14T09:00:05.000Z")).toBe(false);
+    expect(await toppedUpSince("WTA", MORNING, "2027-01-14T09:00:05.000Z")).toBe(true);
+    expect(await toppedUpSince("ATP", MORNING, undefined)).toBe(true);  // when the field was rated is not known: rate it again
+  });
+});
+
+describe("liveReplay never fails the ingest and never holds it up", () => {
+  const empty: EloCorpus = { rows: [], files: 0, parsed: 0, gaps: [], holes: [], fetched: [], fingerprint: "" };
+  const s = field(false);
+
+  it.each<[string, () => Promise<EloCorpus>, string[], string]>([
+    ["the loader throws", async () => { throw new Error("EACCES: permission denied"); }, [], "the corpus could not be loaded: EACCES: permission denied"],
+    ["a download times out", async () => { throw new DOMException("The operation was aborted due to timeout", "TimeoutError"); }, [], "the corpus could not be loaded: The operation was aborted due to timeout"],
+    ["the corpus is empty", async () => empty, [], "the corpus is empty"],
+    ["a top-up of this tour was left unfinished", async () => empty, ["WTA_2026.csv", "ATP_qc_2026.csv"], "the top-up of ATP_qc_2026.csv did not finish, the corpus is between two states"],
+  ])("is unusable, with the reason, when %s", async (_, load, pending, why) => {
+    expect(await liveReplay(s, MORNING, undefined, { load, pending: () => pending })).toEqual({ unusable: why });
+  });
+
+  it("is unusable when the state of the top-up can't be read either", async () => {
+    const pending = (): string[] => { throw new Error("EIO"); };
+    expect(await liveReplay(s, MORNING, undefined, { load: async () => empty, pending })).toEqual({ unusable: "the corpus could not be loaded: EIO" });
+  });
+
+  it("gives up when it has no answer in time", async () => {
+    const began = Date.now();
+    const never = (): Promise<EloCorpus> => new Promise(() => {});
+    expect(await liveReplay(s, MORNING, undefined, { load: never, pending: () => [], maxMs: 30 })).toEqual({ unusable: "it had no answer after 0.03 s" });
+    expect(Date.now() - began).toBeLessThan(2000);
+  });
+
+  it("minds only the unfinished top-ups of its own tour, up to the tournament's season", () => {
+    expect(halfToppedUp("ATP", 2027, ["WTA_2026.csv", "ATP_2028.csv", "ATP_qc_2027.csv", "ATP_2026.csv"])).toEqual(["ATP_qc_2027.csv", "ATP_2026.csv"]);
   });
 });
 

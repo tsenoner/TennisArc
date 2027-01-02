@@ -5,7 +5,7 @@ import { openContext, fetchTournament, resolveSeasonId, fetchTeamCountry } from 
 import { normalizeCuptrees } from "./normalize";
 import { enrichMatch, carryForwardCountries, carryForwardSuspended, fillMissingCountries } from "./enrich";
 import { fetchElo, freezeElo } from "./elo";
-import { liveReplay } from "./elo-live";
+import { liveReplay, replayAttempts, toppedUpSince } from "./elo-live";
 import { fetchPlayers, applyBirthdates } from "./players";
 import { writeManifest } from "./reindex";
 import { readSnapshot, writeSnapshot } from "./snapshots";
@@ -92,11 +92,14 @@ async function ingestTour(cfg: SlamConfig, tour: Tour, now: Date): Promise<Snaps
  *  January's slam in September would be stamped with September's ratings. */
 async function attachElo(snap: Snapshot, prior: Snapshot | null, label: string, now: Date): Promise<void> {
   const inWindow = inEventWindow(snap.tournament.slam, snap.tournament.year, now);
+  const tried = replayAttempts(snap);
   const { carried, board, reason, matched, unmatched, replay, replayReason, replayMatched } = await freezeElo(snap, prior, {
     now,
     inWindow,
     loadBoard: () => fetchElo(snap.tour),
     loadReplay: (cutoff) => liveReplay(snap, now, cutoff),
+    tried,
+    newRows: () => toppedUpSince(snap.tour, now, tried.at()),
   });
   const kept = `${carried} rating(s) kept from the last snapshot`;
   const meta = snap.tournament.eloMeta;
